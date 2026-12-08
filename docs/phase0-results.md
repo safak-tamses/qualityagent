@@ -6,7 +6,7 @@
 | 1b. Gerçek SonarQube for IDE, candidate worktree dosyalarını analiz ediyor mu? (go/no-go) | **Bekliyor: hedef ortam** | VS Code + SonarQube for IDE + geçerli `SONARQUBE_TOKEN` gerekli. Komut: `qa-spike worktree-matrix . <bulgulu-dosya>` ve `qa-spike buffer-test <dosya>`. |
 | 2. Claude Code `Stop` → gate → `block`/`reason` → düzeltme → PASS | **Doğrulandı (2026-12-08)** | Ayrıntılar aşağıda. |
 | 3. Copilot (VS Code agent hooks) | **Bekliyor: hedef ortam** | `qa-hook install copilot` → `.github/hooks/qualityagent.json`. `Stop` sonrası `stop_hook_active=true` gözlendiğinde Core adapter'ı otomatik olarak "doğrulandı" işaretler. |
-| 4. LLM Gateway, iki gerçek istemci | **Kısmen: resmi `openai` SDK doğrulandı (2026-12-08)** | Ayrıntılar aşağıda (Adım 4). Kalan: | Gateway gerçek daemon üzerinden doğrulandı. Sahte OpenAI-compatible upstream ile final tutma, enjeksiyon, yeniden ekleme, SSE keep-alive, limit/BLOCK/revert çalıştı. Continue ve Cline ile deneme hedef ortamda yapılmalı; istemci başına final sinyali profili buraya kaydedilmeli. |
+| 4. LLM Gateway, iki gerçek istemci | **Kısmen: resmi `openai` SDK doğrulandı (2026-12-08)** | Ayrıntılar aşağıda (Adım 4). Kalan: Continue ve Cline ile gerçek şirket LLM'ine karşı deneme; istemci başına final sinyali profili buraya kaydedilmeli. |
 | 5. Lazy baseline fingerprint karşılaştırması | **Doğrulandı (otomatik test)** | `qa-findings` ve `qa-orchestrator` AT-09/AT-10 (önceden var olan bulgu engellemez; satır kayması "yeni" sayılmaz). |
 
 ## Adım 2: Gerçek Claude Code ile hook döngüsü
