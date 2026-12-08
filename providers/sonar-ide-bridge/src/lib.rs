@@ -129,6 +129,10 @@ impl SonarIdeProvider {
             c.envs(&env);
             c.env("SONARQUBE_TOKEN", &token);
             c.env("SONARQUBE_IDE_PORT", port.to_string());
+            // Jar modunda zorunlu (Docker imajı kendisi ayarlar): sunucunun yerel deposu.
+            if !env.contains_key("STORAGE_PATH") {
+                c.env("STORAGE_PATH", qa_ipc::home_dir().join("sonar-mcp-storage"));
+            }
             c.env_remove("SONARQUBE_TOOLSETS");
             c.env("SONARQUBE_TOOLSETS", env.get("SONARQUBE_TOOLSETS").map(String::as_str).unwrap_or("analysis"));
             c.stderr(std::process::Stdio::null());

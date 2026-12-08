@@ -1,0 +1,9 @@
+{
+  "content": [
+    {
+      "text": "{\"findings\":[{\"ruleKey\":\"javascript:S1523\",\"severity\":\"CRITICAL\",\"message\":\"Make sure that this dynamic injection or execution of code is safe.\",\"filePath\":\"/repo/src/x.js\",\"textRange\":{\"startLine\":2,\"endLine\":2}}],\"findingsCount\":1}",
+      "type": "text"
+    }
+  ],
+  "isError": false
+}

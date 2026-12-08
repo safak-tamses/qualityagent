@@ -39,6 +39,9 @@ qualityagent:
              "--add-host=host.docker.internal:host-gateway", "sonarsource/sonarqube-mcp"]
       env:
         SONARQUBE_TOOLSETS: analysis
+        # SonarQube Cloud: token organizasyonları listeleyemiyorsa gerekli.
+        # SONARQUBE_ORG: my-org
+        # Jar modunda STORAGE_PATH verilmezse ~/.qualityagent/sonar-mcp-storage kullanılır.
       # Token ASLA bu dosyaya yazılmaz; yalnızca okunacağı ortam değişkeninin adı.
       tokenEnv: SONARQUBE_TOKEN
 

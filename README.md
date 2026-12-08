@@ -108,6 +108,9 @@ qa-spike buffer-test src/app.js                 # disk mi, IDE buffer'ı mı?
 ```
 
 `spike-out/*.raw.json` dosyalarındaki gerçek çıktı, normalizer testlerine fixture olarak eklenmelidir.
+IDE olmadan MCP sunucusu ile hat denemesi için `tools/qa-spike/fake-ide-bridge.py 64120 ide.log`
+kullanılabilir. Bu, köprü sözleşmesini taklit eden sahte bir köprüdür; gerçek analiz yapmaz.
+Sonuçlar: [`docs/phase0-results.md`](docs/phase0-results.md).
 
 ## Kullanım
 

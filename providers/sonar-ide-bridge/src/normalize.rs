@@ -239,6 +239,21 @@ mod tests {
         assert_eq!((i.rule.as_str(), i.start_line, i.severity), ("javascript:S1523", Some(3), Severity::Critical));
     }
 
+    /// Gerçek SonarQube MCP Server 1.34.0.5518 `analyze_file_list` çıktısı (findings/findingsCount).
+    #[test]
+    fn real_mcp_server_1_34_output() {
+        let raw: Value = serde_json::from_str(include_str!("../tests/fixtures/analyze_file_list-1.34.0.json")).unwrap();
+        let texts: Vec<String> = raw["content"].as_array().unwrap().iter().filter_map(|c| c["text"].as_str().map(String::from)).collect();
+        let n = normalize(raw.get("structuredContent"), &texts, &["/repo/src/x.js".into()]);
+        assert!(n.recognized);
+        assert_eq!(n.issues.len(), 1);
+        let i = &n.issues[0];
+        assert_eq!(i.path.as_deref(), Some("/repo/src/x.js"));
+        assert_eq!((i.rule.as_str(), i.start_line, i.severity), ("javascript:S1523", Some(2), Severity::Critical));
+        let empty = normalize(None, &[r#"{"findings":[],"findingsCount":0}"#.into()], &[]);
+        assert!(empty.recognized && empty.issues.is_empty());
+    }
+
     #[test]
     fn json_inside_text_and_empty_list_is_recognized() {
         let n = normalize(None, &["Analysis result:\n{\"issues\": []}".into()], &[]);
