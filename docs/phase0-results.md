@@ -3,7 +3,7 @@
 | Adım | Durum | Kanıt / not |
 |---|---|---|
 | 1a. Gerçek SonarQube MCP Server ↔ QualityAgent (MCP istemcisi, araç keşfi, normalizer, gate) | **Doğrulandı (2026-12-08)** | Resmi `sonarqube-mcp-server-1.34.0.5518.jar` (Java 21) ile. Ayrıntılar aşağıda. |
-| 1b. Gerçek SonarQube for IDE, candidate worktree dosyalarını analiz ediyor mu? (go/no-go) | **GO, koşullu (2026-12-08)** | VS Code 1.143 + SonarQube for IDE 6.5.0 + MCP Server 1.34. Koşullar ve bulunan üç fail-open açığının düzeltmeleri aşağıda (Adım 1b). `buffer-test` editör etkileşimi gerektirdiği için şirket ortamında yapılacak. |
+| 1b. Gerçek SonarQube for IDE, candidate worktree dosyalarını analiz ediyor mu? (go/no-go) | **GO, koşullu (2026-12-08)** | VS Code 1.143 + SonarQube for IDE 6.5.0 + MCP Server 1.34. Koşullar ve bulunan üç fail-open açığının düzeltmeleri aşağıda (Adım 1b). `buffer-test` de yapıldı: köprü **buffer'ı** okuyor (Adım 1c). |
 | 2. Claude Code `Stop` → gate → `block`/`reason` → düzeltme → PASS | **Doğrulandı (2026-12-08), gerçek Sonar ile de** | Pattern provider ile (Adım 2) ve tamamen gerçek araçlarla (Adım 1b sonu). |
 | 3. Copilot (VS Code agent hooks) | **Doğrulandı (2026-12-08), gerçek Copilot + gerçek Sonar** | Ayrıntılar aşağıda (Adım 3). |
 | 4. LLM Gateway, iki gerçek istemci | **Doğrulandı (2026-12-08): Continue CLI 1.5.47 + Cline CLI 3.0.76 (+ openai SDK)** | Upstream senaryolu sahte LLM idi. Şirket LLM'iyle ve VS Code içindeki Continue/Cline eklentileriyle deneme şirket ortamında yapılacak. Ayrıntılar: Adım 4 ve 4b. |
@@ -145,11 +145,10 @@ Tamamen gerçek araçlarla uçtan uca (düzeltmelerden sonra):
   repo değişmedi.
 
 Şirket ortamında yapılacaklar:
-- `qa-spike buffer-test <dosya>`: kaydedilmemiş buffer mı, disk mi okunuyor? Bir dosyayı
-  editörde değiştirip kaydetmeden çalıştırın.
 - Connected mode (SonarQube Server/Cloud bağlı) ile aynı matris, `assurance: IDE_CONNECTED`.
 - IntelliJ + SonarQube for IDE: yeni dosya tanıma davranışı ayrı doğrulanmalı. IntelliJ eklentisi
-  henüz `open-requests` uygulamıyor.
+  `open-requests` listesini okur, dosyayı VFS'e yükler ve belgesini açar; bu davranış gerçek
+  IntelliJ'de test edilmedi.
 
 ## Adım 3: Gerçek GitHub Copilot (VS Code agent mode), 2026-12-08
 
@@ -192,3 +191,28 @@ Bu deneylerde bulunup düzeltilen hatalar:
 - **Kod değiştirmeyen tur:** Zorunlu provider tanımlıyken, dosya değişmeyen bir tur "provider
   yok" diye UNKNOWN veriyor ve geri alma mesajı gösteriyordu. Artık PASS + "no changes";
   test: `no_changes_with_required_provider_passes`.
+
+## Adım 1c: Buffer mı disk mi? (`qa-spike buffer-test`), 2026-12-08
+
+Yöntem: Editörde değişiklik yapmak için geçici bir test eklentisi kullanıldı (repoda değil).
+Eklenti bir komut dosyasını izleyip `buf.js`'i açar ve **kaydetmeden** sonuna
+`const injected = eval(process.argv[2]);` ekler.
+
+| Durum | Disk | Buffer | Köprü sonucu |
+|---|---|---|---|
+| Pozitif kontrol: satır diske yazıldı | eval var | (eşit) | `javascript:S1523` |
+| Temiz | temiz | temiz | 0 bulgu |
+| **Kaydedilmemiş değişiklik** | **temiz** | eval var | **`javascript:S1523` (buf.js:5) + S2814** |
+
+Sonuç: SonarQube for IDE **açık editör buffer'ını** analiz ediyor, diski değil.
+
+Bunun sonuçları:
+- Provider `reads_disk_content: False` bildirir. Kaydedilmemiş buffer engeli (AT-22) zorunludur
+  ve açık kalır.
+- Disk değişmiş ama açık belge henüz yeniden yüklenmemişse buffer eski kalır. VS Code eklentisi
+  bu tür belgeleri de "kirli" raporlar (`stale`), gate UNKNOWN verir ve tekrar dener.
+- Kalan küçük yarış: Agent'ın yazdığı dosya editörde açıksa, VS Code'un yeniden yüklemesi ile
+  analiz arasında milisaniyelik bir pencere kalır. Snapshot hash'i diski izler.
+
+Not: `eval("1+1")` gibi sabit argümanlı çağrıyı S1523 raporlamıyor. Testlerde değişken argüman
+kullanılmalı.

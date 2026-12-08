@@ -7,6 +7,7 @@
 // - Blocking bulguları Problems paneline yazar.
 // Gate'in kendisi Core'dadır; eklenti yalnızca görünürlük ve komut yüzeyidir.
 import * as cp from "child_process";
+import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import { CoreClient, QualitySession, SessionView, homeDir, readRuntime } from "./client";
@@ -108,8 +109,13 @@ async function refresh() {
 async function reportDirty(s?: QualitySession) {
   if (!s || TERMINAL.has(s.state)) { return; }
   const root = s.candidateRoot;
+  // SonarQube for IDE açık BUFFER'ı analiz eder (Phase 0). Kaydedilmemiş belgeler ve diskteki içerikten
+  // farklı (henüz yeniden yüklenmemiş) belgeler analiz kanıtı olarak güvenilmezdir.
+  const stale = (d: vscode.TextDocument) => {
+    try { return fs.readFileSync(d.uri.fsPath, "utf8") !== d.getText(); } catch { return false; }
+  };
   const dirty = vscode.workspace.textDocuments
-    .filter((d) => d.isDirty && d.uri.scheme === "file" && d.uri.fsPath.startsWith(root + path.sep))
+    .filter((d) => d.uri.scheme === "file" && d.uri.fsPath.startsWith(root + path.sep) && (d.isDirty || stale(d)))
     .map((d) => path.relative(root, d.uri.fsPath).split(path.sep).join("/"))
     .sort();
   const key = `${s.id}:${dirty.join(",")}`;

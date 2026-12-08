@@ -451,8 +451,9 @@ impl AnalyzerProvider for SonarIdeProvider {
             quality_gate: false,
             supported_languages: vec!["*".into()],
             assurance_level: self.cfg.assurance,
-            // Phase 0'da doğrulanacak (MVP §6.4): IDE açık buffer'ı mı diski mi okuyor?
-            reads_disk_content: Tri::Unknown,
+            // Phase 0 (gerçek ortam, 2026-12-08): köprü açık editör BUFFER'ını analiz eder, diski değil
+            // (kaydedilmemiş `eval` bulundu, disk temizdi). Bu yüzden dirty-buffer engeli (AT-22) zorunludur.
+            reads_disk_content: Tri::False,
         })
     }
 

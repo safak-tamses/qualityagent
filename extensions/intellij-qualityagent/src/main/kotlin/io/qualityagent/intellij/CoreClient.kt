@@ -52,6 +52,10 @@ class CoreClient(private val home: File = defaultHome()) {
         return json
     }
 
+    /** SonarQube for IDE'nin henüz tanımadığı dosyalar (mutlak yollar); bkz. docs/phase0-results.md. */
+    fun ideOpenRequests(): List<String> =
+        call("GET", "/ide/open-requests", null, 2).asJsonObject["paths"]?.asJsonArray?.map { it.asString } ?: emptyList()
+
     fun sessions(limit: Int = 50) = call("GET", "/sessions?limit=$limit").asJsonArray.map { it.asJsonObject }
     fun session(id: String) = call("GET", "/sessions/$id").asJsonObject
     fun create(path: String, adapter: String, isolation: String) =
