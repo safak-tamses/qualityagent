@@ -222,3 +222,34 @@ async fn new_prompt_with_same_prefix_reopens_session_and_drops_stale_injections(
     let last = seen.last().unwrap()["messages"].as_array().unwrap();
     assert_eq!(last.len(), 4, "eski konuşmanın enjeksiyonları eklenmedi");
 }
+
+/// Cline CLI 3.x: tamamlanma aracı `submit_and_exit`; ara metin cevapları final sayılmaz.
+#[tokio::test]
+async fn cline_cli_submit_and_exit_is_the_final_signal() {
+    let (up, u) = start_upstream(vec![
+        json!({"role": "assistant", "content": "thinking out loud"}),
+        json!({"role": "assistant", "content": null, "tool_calls": [{"id": "s1", "type": "function", "function": {"name": "submit_and_exit", "arguments": "{\"summary\":\"done done\"}"}}]}),
+        json!({"role": "assistant", "content": null, "tool_calls": [{"id": "s2", "type": "function", "function": {"name": "submit_and_exit", "arguments": "{\"summary\":\"fixed it\"}"}}]}),
+    ])
+    .await;
+    let g = gate(vec![Directive::Continue { reason: "fix qa:no-eval".into() }]);
+    let gw = start_gateway(up, g.clone()).await;
+    let t = json!([{"type": "function", "function": {"name": "editor", "parameters": {}}}, {"type": "function", "function": {"name": "submit_and_exit", "parameters": {}}}]);
+    let (_, body) = post_json(
+        format!("{gw}/v1/chat/completions"),
+        json!({"model": "m", "messages": [{"role": "user", "content": "x"}], "tools": t.clone()}),
+    )
+    .await;
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["choices"][0]["message"]["content"], "thinking out loud", "text without the completion tool is not final");
+    assert_eq!(g.turns.load(Ordering::SeqCst), 0);
+    let msgs = json!([{"role": "user", "content": "x"}, {"role": "assistant", "content": "thinking out loud"}, {"role": "user", "content": "[SYSTEM] call submit_and_exit"}]);
+    let (_, body) = post_json(format!("{gw}/v1/chat/completions"), json!({"model": "m", "messages": msgs, "tools": t})).await;
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["choices"][0]["message"]["tool_calls"][0]["id"], "s2");
+    assert_eq!(g.turns.load(Ordering::SeqCst), 2);
+    let seen = u.seen.lock().unwrap();
+    let m = seen[2]["messages"].as_array().unwrap();
+    assert_eq!(m[m.len() - 1]["role"], "tool");
+    assert_eq!(m[m.len() - 1]["tool_call_id"], "s1");
+}

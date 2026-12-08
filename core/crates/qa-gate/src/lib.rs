@@ -58,7 +58,8 @@ pub fn evaluate(input: &GateInput<'_>) -> GateDecision {
     }
 
     let present: BTreeSet<&str> = input.providers.iter().map(|o| o.provider_id.as_str()).collect();
-    for req in &p.required_providers {
+    // Doğrulanacak dosya yoksa (ör. agent yalnızca cevap verdi) zorunlu provider'ın çalışmamış olması kanıt eksiği değildir.
+    for req in p.required_providers.iter().filter(|_| !input.required_files.is_empty()) {
         if !present.contains(req.as_str()) {
             reasons.push(GateReason::RequiredProviderMissing { provider: req.clone() });
         }
@@ -244,6 +245,25 @@ mod tests {
         // AT-22
         let d = run(&ok(result("s1", &["a"], true, AssuranceLevel::IdeLocal)), &Comparison::default(), "s1", &["a".into()]);
         assert_eq!(d.outcome, GateOutcome::Unknown);
+    }
+
+    /// Phase 0 (Continue CLI): kod değiştirmeyen bir tur, zorunlu provider çalışmadı diye UNKNOWN olmamalı.
+    #[test]
+    fn no_changes_with_required_provider_passes() {
+        let policy = QualityPolicy { required_providers: vec!["p".into()], ..Default::default() };
+        let cmp = Comparison::default();
+        let d = evaluate(&GateInput {
+            session_id: SessionId::from("s"),
+            policy: &policy,
+            expected_snapshot: snap("s1"),
+            current_snapshot: snap("s1"),
+            providers: &[],
+            comparison: &cmp,
+            required_files: &[],
+            dirty_buffers: &[],
+        });
+        assert_eq!(d.outcome, GateOutcome::Pass, "{:?}", d.reasons);
+        assert!(d.reasons.iter().any(|r| matches!(r, GateReason::NoChanges)));
     }
 
     #[test]

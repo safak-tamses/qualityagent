@@ -5,8 +5,8 @@
 | 1a. Gerçek SonarQube MCP Server ↔ QualityAgent (MCP istemcisi, araç keşfi, normalizer, gate) | **Doğrulandı (2026-12-08)** | Resmi `sonarqube-mcp-server-1.34.0.5518.jar` (Java 21) ile. Ayrıntılar aşağıda. |
 | 1b. Gerçek SonarQube for IDE, candidate worktree dosyalarını analiz ediyor mu? (go/no-go) | **GO, koşullu (2026-12-08)** | VS Code 1.143 + SonarQube for IDE 6.5.0 + MCP Server 1.34. Koşullar ve bulunan üç fail-open açığının düzeltmeleri aşağıda (Adım 1b). `buffer-test` editör etkileşimi gerektirdiği için şirket ortamında yapılacak. |
 | 2. Claude Code `Stop` → gate → `block`/`reason` → düzeltme → PASS | **Doğrulandı (2026-12-08), gerçek Sonar ile de** | Pattern provider ile (Adım 2) ve tamamen gerçek araçlarla (Adım 1b sonu). |
-| 3. Copilot (VS Code agent hooks) | **Bekliyor: hedef ortam** | `qa-hook install copilot` → `.github/hooks/qualityagent.json`. `Stop` sonrası `stop_hook_active=true` gözlendiğinde Core adapter'ı otomatik olarak "doğrulandı" işaretler. |
-| 4. LLM Gateway, iki gerçek istemci | **Kısmen: resmi `openai` SDK doğrulandı (2026-12-08)** | Ayrıntılar aşağıda (Adım 4). Kalan: Continue ve Cline ile gerçek şirket LLM'ine karşı deneme; istemci başına final sinyali profili buraya kaydedilmeli. |
+| 3. Copilot (VS Code agent hooks) | **Doğrulandı (2026-12-08), gerçek Copilot + gerçek Sonar** | Ayrıntılar aşağıda (Adım 3). |
+| 4. LLM Gateway, iki gerçek istemci | **Doğrulandı (2026-12-08): Continue CLI 1.5.47 + Cline CLI 3.0.76 (+ openai SDK)** | Upstream senaryolu sahte LLM idi. Şirket LLM'iyle ve VS Code içindeki Continue/Cline eklentileriyle deneme şirket ortamında yapılacak. Ayrıntılar: Adım 4 ve 4b. |
 | 5. Lazy baseline fingerprint karşılaştırması | **Doğrulandı (otomatik test)** | `qa-findings` ve `qa-orchestrator` AT-09/AT-10 (önceden var olan bulgu engellemez; satır kayması "yeni" sayılmaz). |
 
 ## Adım 2: Gerçek Claude Code ile hook döngüsü
@@ -150,3 +150,45 @@ Tamamen gerçek araçlarla uçtan uca (düzeltmelerden sonra):
 - Connected mode (SonarQube Server/Cloud bağlı) ile aynı matris, `assurance: IDE_CONNECTED`.
 - IntelliJ + SonarQube for IDE: yeni dosya tanıma davranışı ayrı doğrulanmalı. IntelliJ eklentisi
   henüz `open-requests` uygulamıyor.
+
+## Adım 3: Gerçek GitHub Copilot (VS Code agent mode), 2026-12-08
+
+Ortam:
+- VS Code 1.143, GitHub Copilot Chat 0.71 (free plan), SonarQube for IDE 6.5.0.
+- `qa-hook install copilot` ile `.github/hooks/qualityagent.json` kuruldu; komut mutlak yolla
+  verildi.
+- Ajan `code chat -m agent "…eval…"` ile başlatıldı. Daemon `--provider sonar` ile çalışıyordu.
+
+Gözlenen hook akışı (VS Code payload'ları, snake_case, Claude Code ile uyumlu):
+
+```text
+UserPromptSubmit → SessionStart → PreToolUse(Edit) → PostToolUse(Edit) → Stop(stop_hook_active=false)
+  → gate FAIL: javascript:S1523 (calc.js:2) → {"decision":"block","reason":…}
+UserPromptSubmit (VS Code, reason'ı aynı oturumda yeni istem olarak iletiyor) → PreToolUse(Edit) → PostToolUse(Edit)
+  → Stop(stop_hook_active=true) → gate PASS → PROMOTED (Assisted, snapshot-revert)
+```
+
+Sonuç: Copilot aynı sohbette `eval`'i bir recursive-descent parser ile değiştirdi. Payload
+alanları: `hook_event_name`, `session_id`, `cwd`, `tool_name`, `tool_input`, `tool_result`,
+`stop_hook_active`, `stop_reason`, `transcript_path`.
+
+## Adım 4b: Gerçek Continue CLI ve Cline CLI ile LLM Gateway, 2026-12-08
+
+Kurulum:
+- `tools/qa-spike/gateway-e2e/scripted_client_llm.py`: senaryolu OpenAI-compatible upstream.
+  İstemcinin yazma aracını adına göre seçer. `stubborn` argümanıyla hiç düzeltmez.
+- İstemciler gateway'e `baseURL = http://127.0.0.1:18787/v1` ile bağlandı. Provider: `pattern`.
+
+| İstemci | Araçlar | Final sinyali | PASS yolu | Düzeltmeyen model |
+|---|---|---|---|---|
+| Continue CLI 1.5.47 (`cn -p --auto --config`) | `Read, Write, Edit, Bash, …` | tool çağrısız cevap (`auto` → no-tool-calls) | eval → feedback (user mesajı) → `Write` ile düzeltme → PASS → PROMOTED | no-progress → BLOCKED, revert; kullanıcının `notes.txt`'si korundu |
+| Cline CLI 3.0.76 (`cline "…" --config --data-dir`) | `read_files, run_commands, editor, submit_and_exit` | **`submit_and_exit`** | eval → `submit_and_exit` tutuldu → feedback bu çağrının **tool sonucu** olarak → `editor` ile düzeltme → PASS → PROMOTED | no-progress → BLOCKED, revert; `notes.txt` korundu |
+
+Bu deneylerde bulunup düzeltilen hatalar:
+- **Cline CLI tamamlanma aracı:** Cline CLI 3.x işi `attempt_completion` ile değil
+  `submit_and_exit` ile bitiriyor. Gateway her ara metin cevabını final sayıp gate çalıştırıyordu.
+  Artık iki araç da tamamlanma sinyali sayılıyor (`COMPLETION_TOOLS`); test:
+  `cline_cli_submit_and_exit_is_the_final_signal`.
+- **Kod değiştirmeyen tur:** Zorunlu provider tanımlıyken, dosya değişmeyen bir tur "provider
+  yok" diye UNKNOWN veriyor ve geri alma mesajı gösteriyordu. Artık PASS + "no changes";
+  test: `no_changes_with_required_provider_passes`.

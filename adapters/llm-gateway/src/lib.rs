@@ -35,7 +35,13 @@ use std::time::Duration;
 pub const ADAPTER: &str = "llm-gateway";
 pub const HEADER_CWD: &str = "x-qualityagent-cwd";
 pub const HEADER_CONVERSATION: &str = "x-qualityagent-conversation";
-const ATTEMPT_COMPLETION: &str = "attempt_completion";
+/// İstemcinin "iş bitti" sinyali olarak kullandığı araçlar: Cline / Roo (VS Code) `attempt_completion`,
+/// Cline CLI 3.x `submit_and_exit` (Phase 0, gerçek istemci).
+const COMPLETION_TOOLS: &[&str] = &["attempt_completion", "submit_and_exit"];
+
+fn is_completion_tool(name: &Value) -> bool {
+    name.as_str().is_some_and(|n| COMPLETION_TOOLS.contains(&n))
+}
 
 /// Gateway'in Core ile konuştuğu arayüz (daemon içinde orchestrator, testte sahte).
 #[async_trait]
@@ -178,7 +184,7 @@ impl Gateway {
 
     fn profile_for(&self, req: &Value) -> FinalSignal {
         match self.cfg.final_signal {
-            FinalSignal::Auto if tool_names(req).iter().any(|n| n == ATTEMPT_COMPLETION) => FinalSignal::AttemptCompletion,
+            FinalSignal::Auto if tool_names(req).iter().any(|n| COMPLETION_TOOLS.contains(&n.as_str())) => FinalSignal::AttemptCompletion,
             FinalSignal::Auto => FinalSignal::NoToolCalls,
             p => p,
         }
@@ -187,7 +193,7 @@ impl Gateway {
     fn is_final(profile: FinalSignal, msg: &Value) -> bool {
         let calls = msg["tool_calls"].as_array().cloned().unwrap_or_default();
         match profile {
-            FinalSignal::AttemptCompletion => calls.iter().any(|c| c["function"]["name"] == ATTEMPT_COMPLETION),
+            FinalSignal::AttemptCompletion => calls.iter().any(|c| is_completion_tool(&c["function"]["name"])),
             _ => calls.is_empty(),
         }
     }
@@ -302,7 +308,7 @@ impl Gateway {
                         FinalSignal::AttemptCompletion => {
                             let id = msg["tool_calls"]
                                 .as_array()
-                                .and_then(|a| a.iter().find(|c| c["function"]["name"] == ATTEMPT_COMPLETION))
+                                .and_then(|a| a.iter().find(|c| is_completion_tool(&c["function"]["name"])))
                                 .map(|c| c["id"].clone())
                                 .unwrap_or(Value::Null);
                             json!({"role": "tool", "tool_call_id": id, "content": reason})
