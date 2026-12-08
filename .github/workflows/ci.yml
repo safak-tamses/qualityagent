@@ -4,12 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  # macOS (arm64) runner'ları kapasite yüzünden kuyrukta kalabiliyor; elle tetiklenir.
+  workflow_dispatch:
 
 jobs:
   rust:
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest","macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
