@@ -1,0 +1,383 @@
+//! Uçtan uca kabul testleri (MVP §18). Gerçek git repoları ve deterministik
+//! `PatternProvider` ile çalışır; Sonar gerektirmez.
+
+use super::*;
+use qa_ipc::{AdapterEventRequest, Directive, PromoteRequest};
+use qa_provider::pattern::PatternProvider;
+use std::fs;
+
+fn sh(dir: &Path, args: &[&str]) {
+    let o = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
+}
+
+struct Env {
+    _home: tempfile::TempDir,
+    repo: tempfile::TempDir,
+    orch: Orchestrator,
+}
+
+fn env_with(config: Option<&str>, with_provider: bool) -> Env {
+    let home = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    let p = repo.path();
+    sh(p, &["init", "-q", "-b", "main"]);
+    fs::write(p.join("app.js"), "function ok() {\n  return 1;\n}\n// TODO legacy\n").unwrap();
+    fs::write(p.join("util.js"), "export const a = 1;\n").unwrap();
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "init"]);
+    if let Some(c) = config {
+        fs::create_dir_all(p.join(".qualityagent")).unwrap();
+        fs::write(p.join(".qualityagent/config.yaml"), c).unwrap();
+    }
+    let store = Arc::new(Store::in_memory().unwrap());
+    let mut reg = ProviderRegistry::new();
+    if with_provider {
+        reg.register(Arc::new(PatternProvider::demo()));
+    }
+    let orch = Orchestrator::new(store, reg, home.path().to_owned());
+    Env { _home: home, repo, orch }
+}
+
+fn env() -> Env {
+    env_with(None, true)
+}
+
+fn ev(adapter: &str, ext: &str, cwd: &Path, t: EventType, payload: serde_json::Value) -> AdapterEventRequest {
+    AdapterEventRequest {
+        adapter: adapter.into(),
+        external_session_id: Some(ext.into()),
+        cwd: cwd.to_string_lossy().into(),
+        event: EventEnvelope::new(t, EventSource { kind: "coding-agent-adapter".into(), id: adapter.into(), version: None }, payload),
+        stop_hook_active: false,
+    }
+}
+
+fn worktree_session(e: &Env, ext: &str) -> QualitySession {
+    e.orch
+        .create_session(&CreateSessionRequest {
+            path: e.repo.path().to_string_lossy().into(),
+            adapter: adapters::CLAUDE_CODE.into(),
+            external_session_id: Some(ext.into()),
+            isolation: Some(IsolationStrategy::Worktree),
+            prompt_hash: None,
+        })
+        .unwrap()
+        .session
+}
+
+async fn stop(e: &Env, adapter: &str, ext: &str, cwd: &Path) -> qa_ipc::EventResponse {
+    e.orch.handle_event(ev(adapter, ext, cwd, EventType::TurnCompleted, serde_json::json!({}))).await.unwrap()
+}
+
+#[tokio::test]
+async fn at04_clean_change_is_promoted_in_strict_mode() {
+    let e = env();
+    let s = worktree_session(&e, "c1");
+    assert_eq!(s.enforcement, EnforcementMode::Strict);
+    let cand = PathBuf::from(&s.candidate_root);
+    assert!(cand.starts_with(fs::canonicalize(e.repo.path()).unwrap().join(SESSIONS_DIR)));
+    fs::write(cand.join("feature.js"), "export function f() {\n  return 2;\n}\n").unwrap();
+    // Ana workspace AI değişikliğini doğrulamadan görmez.
+    assert!(!e.repo.path().join("feature.js").exists());
+
+    let r = stop(&e, adapters::CLAUDE_CODE, "c1", &cand).await;
+    assert!(matches!(r.directive, Directive::Allow { .. }), "{:?}", r.directive);
+    assert_eq!(r.decision.unwrap().outcome, GateOutcome::Pass);
+    assert_eq!(r.state, Some(SessionState::Promoted));
+    assert!(e.repo.path().join("feature.js").exists(), "PASS sonrası aktarıldı");
+    // .qualityagent yerel exclude'da, kullanıcının .gitignore'u değişmedi.
+    assert!(!e.repo.path().join(".gitignore").exists());
+}
+
+#[tokio::test]
+async fn at05_at06_issue_goes_back_to_same_session_and_fix_passes() {
+    let e = env();
+    let s = worktree_session(&e, "c2");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("feature.js"), "export function f(x) {\n  return eval(x);\n}\n").unwrap();
+
+    let r = stop(&e, adapters::CLAUDE_CODE, "c2", &cand).await;
+    let Directive::Continue { reason } = &r.directive else { panic!("{:?}", r.directive) };
+    assert!(reason.contains("qa:no-eval") && reason.contains("feature.js:2"), "{reason}");
+    assert!(reason.contains("1/5"));
+    assert_eq!(r.task.as_ref().unwrap().iteration, 1);
+    assert!(!e.repo.path().join("feature.js").exists());
+
+    // Aynı oturum düzeltiyor.
+    fs::write(cand.join("feature.js"), "export function f(x) {\n  return Number(x);\n}\n").unwrap();
+    let mut req = ev(adapters::CLAUDE_CODE, "c2", &cand, EventType::TurnCompleted, serde_json::json!({}));
+    req.stop_hook_active = true;
+    let r2 = e.orch.handle_event(req).await.unwrap();
+    assert_eq!(r2.session_id, Some(s.id.clone()), "aynı oturum");
+    assert_eq!(r2.decision.unwrap().outcome, GateOutcome::Pass);
+    assert_eq!(fs::read_to_string(e.repo.path().join("feature.js")).unwrap(), "export function f(x) {\n  return Number(x);\n}\n");
+}
+
+#[tokio::test]
+async fn at08_loop_limit_blocks_and_keeps_candidate_isolated() {
+    let e = env_with(Some("enforcement:\n  maxRepairLoops: 2\n  noProgressThreshold: 0\n"), true);
+    let s = worktree_session(&e, "c3");
+    assert_eq!(s.max_repair_loops, 2);
+    let cand = PathBuf::from(&s.candidate_root);
+    let mut continues = 0;
+    for i in 0..3 {
+        fs::write(cand.join("bad.js"), format!("eval(a{i});\n")).unwrap();
+        let r = stop(&e, adapters::CLAUDE_CODE, "c3", &cand).await;
+        if matches!(r.directive, Directive::Continue { .. }) {
+            continues += 1;
+        } else {
+            assert_eq!(r.state, Some(SessionState::Blocked));
+        }
+    }
+    assert_eq!(continues, 2, "en fazla iki düzeltme turu");
+    assert!(!e.repo.path().join("bad.js").exists(), "promote edilmedi");
+    assert!(cand.join("bad.js").exists(), "candidate korunuyor");
+    // Sonlanmış oturuma yeni Stop gelirse yeniden analiz yapılmaz, yeni oturum açılır.
+}
+
+#[tokio::test]
+async fn no_progress_stops_loop_early() {
+    let e = env();
+    let s = worktree_session(&e, "np");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("bad.js"), "eval(a);\n").unwrap();
+    let mut states = vec![];
+    for _ in 0..4 {
+        let r = stop(&e, adapters::CLAUDE_CODE, "np", &cand).await;
+        states.push(r.state.unwrap());
+        if r.state == Some(SessionState::Blocked) {
+            break;
+        }
+    }
+    // Eşik 2: aynı bulgu kümesi 3 tur üst üste → dur (limit 5'e ulaşmadan).
+    assert_eq!(states.last(), Some(&SessionState::Blocked));
+    assert!(states.len() <= 3, "{states:?}");
+}
+
+#[tokio::test]
+async fn at09_preexisting_issue_does_not_block_but_touched_files_policy_does() {
+    let e = env();
+    let s = worktree_session(&e, "c4");
+    let cand = PathBuf::from(&s.candidate_root);
+    // app.js'te zaten "TODO" var; AI aynı dosyaya temiz bir satır ekliyor.
+    fs::write(cand.join("app.js"), "function ok() {\n  return 1;\n}\n// TODO legacy\nexport const z = 3;\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "c4", &cand).await;
+    assert_eq!(r.decision.unwrap().outcome, GateOutcome::Pass);
+
+    // AT-10
+    let e = env_with(Some("enforcement:\n  policy: ZERO_ISSUES_IN_TOUCHED_FILES\n"), true);
+    let s = worktree_session(&e, "c5");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("app.js"), "function ok() {\n  return 1;\n}\n// TODO legacy\nexport const z = 3;\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "c5", &cand).await;
+    assert_eq!(r.decision.unwrap().outcome, GateOutcome::Fail);
+}
+
+#[tokio::test]
+async fn at03_no_analyzer_is_fail_closed() {
+    let e = env_with(None, false);
+    let s = worktree_session(&e, "c6");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("x.js"), "export const x = 1;\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "c6", &cand).await;
+    assert_eq!(r.decision.unwrap().outcome, GateOutcome::Unknown);
+    assert_eq!(r.state, Some(SessionState::Blocked));
+    assert!(!e.repo.path().join("x.js").exists());
+}
+
+#[tokio::test]
+async fn at17_copilot_snapshot_revert_is_assisted_and_reverts_on_block() {
+    let e = env_with(Some("enforcement:\n  maxRepairLoops: 0\n"), true);
+    let p = e.repo.path();
+    // Kullanıcının oturumdan önceki kaydedilmemiş değişikliği.
+    fs::write(p.join("util.js"), "export const a = 42;\n").unwrap();
+    // Copilot olayı: açık oturum yok → otomatik SnapshotRevert oturumu.
+    let r = e.orch.handle_event(ev(adapters::COPILOT_VSCODE, "cp1", p, EventType::PromptSubmitted, serde_json::json!({}))).await.unwrap();
+    let sid = r.session_id.unwrap();
+    let view = e.orch.view(&sid).unwrap();
+    assert_eq!(view.session.isolation, IsolationStrategy::SnapshotRevert);
+    assert_eq!(view.session.enforcement, EnforcementMode::Assisted, "platform karar 4: ana workspace'e yazan entegrasyon Strict olamaz");
+    assert!(!view.mode.missing_for_strict.is_empty());
+
+    fs::write(p.join("app.js"), "function ok() {\n  return eval('1');\n}\n// TODO legacy\n").unwrap();
+    fs::write(p.join("added.js"), "const password = \"x\";\n").unwrap();
+    let r = stop(&e, adapters::COPILOT_VSCODE, "cp1", p).await;
+    assert_eq!(r.state, Some(SessionState::Blocked));
+    let Directive::Allow { message: Some(m) } = &r.directive else { panic!() };
+    assert!(m.contains("reverted"), "{m}");
+    // Başlangıç durumuna dönüldü, kullanıcının önceki değişikliği korundu.
+    assert_eq!(fs::read_to_string(p.join("app.js")).unwrap(), "function ok() {\n  return 1;\n}\n// TODO legacy\n");
+    assert!(!p.join("added.js").exists());
+    assert_eq!(fs::read_to_string(p.join("util.js")).unwrap(), "export const a = 42;\n");
+    let patch = e.orch.view(&sid).unwrap().candidate_patch.unwrap();
+    assert!(fs::read_to_string(patch).unwrap().contains("eval"));
+}
+
+#[tokio::test]
+async fn at18_user_edit_during_snapshot_session_is_conflicted_not_reverted() {
+    let e = env_with(Some("enforcement:\n  maxRepairLoops: 0\n"), true);
+    let p = e.repo.path();
+    let r = e.orch.handle_event(ev(adapters::COPILOT_VSCODE, "cp2", p, EventType::PromptSubmitted, serde_json::json!({}))).await.unwrap();
+    fs::write(p.join("app.js"), "eval(1);\n").unwrap();
+    e.orch
+        .handle_event(ev(adapters::COPILOT_VSCODE, "cp2", p, EventType::FileChanged, serde_json::json!({"userEdited": ["app.js"]})))
+        .await
+        .unwrap();
+    let r2 = stop(&e, adapters::COPILOT_VSCODE, "cp2", p).await;
+    assert_eq!(r2.session_id, r.session_id);
+    assert_eq!(r2.state, Some(SessionState::Conflicted));
+    assert_eq!(fs::read_to_string(p.join("app.js")).unwrap(), "eval(1);\n", "kullanıcının da düzenlediği dosya geri alınmadı");
+}
+
+#[tokio::test]
+async fn at12_dirty_buffer_and_duplicate_event_handling() {
+    let e = env();
+    let s = worktree_session(&e, "c7");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("x.js"), "export const x = 1;\n").unwrap();
+    e.orch
+        .handle_event(ev(adapters::CLAUDE_CODE, "c7", &cand, EventType::FileChanged, serde_json::json!({"dirty": ["x.js"]})))
+        .await
+        .unwrap();
+    let req = ev(adapters::CLAUDE_CODE, "c7", &cand, EventType::ManualValidate, serde_json::json!({}));
+    let r = e.orch.handle_event(req.clone()).await.unwrap();
+    assert_eq!(r.decision.unwrap().outcome, GateOutcome::Unknown, "AT-22");
+    // Aynı event tekrar: ikinci analiz yok, son karar döner.
+    let again = e.orch.handle_event(req).await.unwrap();
+    assert!(again.decision.is_some());
+    let analyses = e.orch.store().events_for(&s.id).unwrap().iter().filter(|x| x.event_type == EventType::AnalysisStarted).count();
+    assert_eq!(analyses, 1);
+}
+
+#[tokio::test]
+async fn pre_tool_write_outside_candidate_is_denied() {
+    let e = env();
+    let s = worktree_session(&e, "c8");
+    let cand = PathBuf::from(&s.candidate_root);
+    let outside = e.repo.path().join("app.js");
+    let r = e
+        .orch
+        .handle_event(ev(adapters::CLAUDE_CODE, "c8", &cand, EventType::ToolPre, serde_json::json!({"writes": [outside]})))
+        .await
+        .unwrap();
+    assert!(matches!(r.directive, Directive::Deny { .. }));
+    let inside = cand.join("app.js");
+    let r = e
+        .orch
+        .handle_event(ev(adapters::CLAUDE_CODE, "c8", &cand, EventType::ToolPre, serde_json::json!({"writes": [inside]})))
+        .await
+        .unwrap();
+    assert!(matches!(r.directive, Directive::Allow { .. }));
+}
+
+#[tokio::test]
+async fn at15_at16_recovery_marks_sessions_interrupted_and_they_resume() {
+    let e = env();
+    let s = worktree_session(&e, "c9");
+    let cand = PathBuf::from(&s.candidate_root);
+    // Hook'un Core'a ulaşamadığı başka bir oturum için işaret.
+    fs::create_dir_all(e.orch.pending_dir()).unwrap();
+    let ids = e.orch.recover().unwrap();
+    assert!(ids.contains(&s.id));
+    assert_eq!(e.orch.view(&s.id).unwrap().session.state, SessionState::Interrupted);
+    // Devam: aynı dış oturumdan Stop gelirse aynı oturum yeniden doğrulanır.
+    fs::write(cand.join("y.js"), "export const y = 1;\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "c9", &cand).await;
+    assert_eq!(r.session_id, Some(s.id));
+    assert_eq!(r.state, Some(SessionState::Promoted));
+}
+
+#[tokio::test]
+async fn pending_marker_interrupts_matching_session() {
+    let e = env();
+    let s = worktree_session(&e, "c10");
+    fs::create_dir_all(e.orch.pending_dir()).unwrap();
+    let m = PendingMarker {
+        adapter: adapters::CLAUDE_CODE.into(),
+        external_session_id: Some("c10".into()),
+        cwd: s.candidate_root.clone(),
+        at: Timestamp::now(),
+    };
+    fs::write(e.orch.pending_dir().join("m.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+    // Önce oturumu aktif tut (recover hepsini kesintiye alır); burada yalnızca işaret işlemeyi test et.
+    let out = e.orch.process_pending_markers().unwrap();
+    assert_eq!(out, vec![s.id.clone()]);
+    assert!(fs::read_dir(e.orch.pending_dir()).unwrap().next().is_none(), "işaret tüketildi");
+}
+
+#[tokio::test]
+async fn override_requires_policy_and_justification() {
+    let e = env_with(Some("enforcement:\n  maxRepairLoops: 0\n"), true);
+    let s = worktree_session(&e, "c11");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("bad.js"), "eval(1);\n").unwrap();
+    stop(&e, adapters::CLAUDE_CODE, "c11", &cand).await;
+    let err = e.orch.promote(&s.id, &PromoteRequest { override_unverified: true, justification: Some("x".into()) }).await.unwrap_err();
+    assert!(matches!(err, OrchestratorError::Forbidden(_)));
+
+    let e = env_with(Some("enforcement:\n  maxRepairLoops: 0\n  allowUnverifiedOverride: true\n"), true);
+    let s = worktree_session(&e, "c12");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("bad.js"), "eval(1);\n").unwrap();
+    stop(&e, adapters::CLAUDE_CODE, "c12", &cand).await;
+    assert!(e.orch.promote(&s.id, &PromoteRequest { override_unverified: true, justification: None }).await.is_err());
+    let r =
+        e.orch.promote(&s.id, &PromoteRequest { override_unverified: true, justification: Some("hotfix approved".into()) }).await.unwrap();
+    assert!(r.overridden);
+    assert!(e.repo.path().join("bad.js").exists());
+    assert!(e.orch.store().events_for(&s.id).unwrap().iter().any(|x| x.event_type == EventType::PromotionOverridden));
+}
+
+#[tokio::test]
+async fn manual_validate_in_worktree_then_explicit_promote() {
+    let e = env();
+    let s = worktree_session(&e, "c13");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("ok.js"), "export const ok = true;\n").unwrap();
+    let r = e.orch.validate(&s.id, Trigger::Manual).await.unwrap();
+    assert_eq!(r.state, Some(SessionState::Passed));
+    assert!(!e.repo.path().join("ok.js").exists());
+    // Doğrulamadan sonra dosya değişirse promotion reddedilir.
+    fs::write(cand.join("ok.js"), "export const ok = false;\n").unwrap();
+    assert!(e.orch.promote(&s.id, &PromoteRequest::default()).await.is_err());
+    fs::write(cand.join("ok.js"), "export const ok = true;\n").unwrap();
+    let p = e.orch.promote(&s.id, &PromoteRequest::default()).await.unwrap();
+    assert_eq!(p.state, SessionState::Promoted);
+    assert!(e.repo.path().join("ok.js").exists());
+}
+
+#[tokio::test]
+async fn next_prompt_in_same_worktree_starts_new_session_from_promoted_state() {
+    let e = env();
+    let s = worktree_session(&e, "c14");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("one.js"), "export const one = 1;\n").unwrap();
+    assert_eq!(stop(&e, adapters::CLAUDE_CODE, "c14", &cand).await.state, Some(SessionState::Promoted));
+    fs::write(cand.join("two.js"), "export const two = 2;\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "c14", &cand).await;
+    assert_ne!(r.session_id, Some(s.id.clone()));
+    assert_eq!(r.state, Some(SessionState::Promoted));
+    let next = e.orch.view(r.session_id.as_ref().unwrap()).unwrap().session;
+    assert_eq!(next.repo_root, s.repo_root);
+    assert_eq!(next.candidate_root, s.candidate_root);
+    assert!(e.repo.path().join("two.js").exists());
+}
+
+#[tokio::test]
+async fn cancel_reverts_snapshot_session() {
+    let e = env();
+    let p = e.repo.path();
+    let r = e.orch.handle_event(ev(adapters::LLM_GATEWAY, "g1", p, EventType::PromptSubmitted, serde_json::json!({}))).await.unwrap();
+    fs::write(p.join("new.js"), "x\n").unwrap();
+    let v = e.orch.cancel(r.session_id.as_ref().unwrap()).unwrap();
+    assert_eq!(v.session.state, SessionState::Cancelled);
+    assert!(!p.join("new.js").exists());
+    assert!(v.candidate_patch.is_some());
+}

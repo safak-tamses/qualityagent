@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AdapterDescriptor",
+  "description": "Bir adapter'ın kendini tanıttığı rapor.",
+  "type": "object",
+  "properties": {
+    "adapter": {
+      "type": "string"
+    },
+    "capabilities": {
+      "$ref": "#/$defs/AdapterCapabilities"
+    },
+    "surface": {
+      "description": "`vscode`, `cli`, `intellij`, `any` ...",
+      "type": "string"
+    }
+  },
+  "required": [
+    "adapter",
+    "surface",
+    "capabilities"
+  ],
+  "$defs": {
+    "AdapterCapabilities": {
+      "description": "Coding agent adapter yetenekleri. Alan adları platform §8.7 ile birebir aynıdır.",
+      "type": "object",
+      "properties": {
+        "candidateWorkspaceRouting": {
+          "description": "Değişikliklerin izole candidate workspace'e yönlendirilmesi (gerçek izolasyon).",
+          "$ref": "#/$defs/Tri"
+        },
+        "postToolEvents": {
+          "$ref": "#/$defs/Tri"
+        },
+        "preToolInterception": {
+          "$ref": "#/$defs/Tri"
+        },
+        "promptEvents": {
+          "$ref": "#/$defs/Tri"
+        },
+        "reliableCancellation": {
+          "$ref": "#/$defs/Tri"
+        },
+        "sameSessionFeedback": {
+          "description": "Bulguların aynı oturuma geri verilebilmesi.",
+          "$ref": "#/$defs/Tri"
+        },
+        "sessionEvents": {
+          "$ref": "#/$defs/Tri"
+        },
+        "stopInterception": {
+          "description": "Turun bitişini engelleyip agent'ı devam ettirebilme.",
+          "$ref": "#/$defs/Tri"
+        },
+        "toolPermissionControl": {
+          "$ref": "#/$defs/Tri"
+        }
+      },
+      "required": [
+        "sessionEvents",
+        "promptEvents",
+        "preToolInterception",
+        "postToolEvents",
+        "stopInterception",
+        "candidateWorkspaceRouting",
+        "sameSessionFeedback",
+        "toolPermissionControl",
+        "reliableCancellation"
+      ]
+    },
+    "Tri": {
+      "description": "Üç durumlu yetenek değeri. `Unknown` Strict için yeterli sayılmaz.",
+      "type": "string",
+      "enum": [
+        "true",
+        "false",
+        "unknown"
+      ]
+    }
+  }
+}

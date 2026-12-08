@@ -1,0 +1,256 @@
+//! Core API sözleşmeleri (platform §18). Daemon, `qa-hook`, VS Code eklentisi,
+//! LLM Gateway ve CLI aynı tipleri kullanır.
+//!
+//! Taşıma: `127.0.0.1` üzerinde HTTP. Her istek `Authorization: Bearer <token>`
+//! taşır; token `~/.qualityagent/runtime.json` dosyasındadır ve dosya yalnızca
+//! kullanıcıya okunabilir (0600). Yalnızca localhost'a bağlanmak tek başına
+//! güvenlik sayılmaz (platform §18.2).
+
+use qa_domain::*;
+use qa_policy::{ModeResolution, QualityPolicy};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+pub const API_PREFIX: &str = "/v1";
+pub const RUNTIME_FILE: &str = "runtime.json";
+pub const ENV_HOME: &str = "QUALITYAGENT_HOME";
+
+/// Kullanıcı başına QualityAgent dizini: `$QUALITYAGENT_HOME` veya `~/.qualityagent`.
+pub fn home_dir() -> PathBuf {
+    if let Some(h) = std::env::var_os(ENV_HOME) {
+        return PathBuf::from(h);
+    }
+    let base = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    base.join(".qualityagent")
+}
+
+/// Çalışan daemon'un keşif bilgisi.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeInfo {
+    pub port: u16,
+    pub token: String,
+    pub pid: u32,
+    pub version: String,
+    /// LLM Gateway etkinse adresi (`http://127.0.0.1:<port>/v1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway_url: Option<String>,
+}
+
+impl RuntimeInfo {
+    pub fn base_url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RuntimeError {
+    #[error("runtime dosyası okunamadı ({0}): {1}")]
+    Io(PathBuf, std::io::Error),
+    #[error("runtime dosyası bozuk: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+pub fn runtime_path(home: &Path) -> PathBuf {
+    home.join(RUNTIME_FILE)
+}
+
+pub fn read_runtime(home: &Path) -> Result<RuntimeInfo, RuntimeError> {
+    let p = runtime_path(home);
+    let s = std::fs::read_to_string(&p).map_err(|e| RuntimeError::Io(p, e))?;
+    Ok(serde_json::from_str(&s)?)
+}
+
+/// Runtime bilgisini yalnızca kullanıcının okuyabileceği izinlerle yazar.
+pub fn write_runtime(home: &Path, info: &RuntimeInfo) -> Result<(), RuntimeError> {
+    std::fs::create_dir_all(home).map_err(|e| RuntimeError::Io(home.to_owned(), e))?;
+    let p = runtime_path(home);
+    let tmp = p.with_extension("json.tmp");
+    let data = serde_json::to_vec_pretty(info)?;
+    write_private(&tmp, &data).map_err(|e| RuntimeError::Io(tmp.clone(), e))?;
+    std::fs::rename(&tmp, &p).map_err(|e| RuntimeError::Io(p, e))?;
+    Ok(())
+}
+
+/// 0600 izinli dosya yazar (Unix). Windows'ta kullanıcı profil dizini ACL'lerine güvenilir.
+pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(path)?;
+    f.write_all(data)?;
+    f.sync_all()
+}
+
+/// Kriptografik olarak güçlü yerel token.
+pub fn generate_token() -> String {
+    use rand::RngCore;
+    let mut b = [0u8; 32];
+    rand::rng().fill_bytes(&mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Sabit zamanlı karşılaştırma.
+pub fn token_eq(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+// ---------------------------------------------------------------- istekler
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateSessionRequest {
+    /// Repository içindeki herhangi bir yol; kök `git rev-parse` ile bulunur.
+    pub path: String,
+    pub adapter: String,
+    #[serde(default)]
+    pub external_session_id: Option<String>,
+    /// Belirtilmezse adapter'ın varsayılanı kullanılır.
+    #[serde(default)]
+    pub isolation: Option<IsolationStrategy>,
+    #[serde(default)]
+    pub prompt_hash: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionView {
+    pub session: QualitySession,
+    pub mode: ModeResolution,
+    pub policy: QualityPolicy,
+    #[serde(default)]
+    pub latest_decision: Option<GateDecision>,
+    /// SnapshotRevert'te BLOCK sonrası saklanan patch.
+    #[serde(default)]
+    pub candidate_patch: Option<String>,
+}
+
+/// Bir adapter'ın Core'a ilettiği olay.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdapterEventRequest {
+    pub adapter: String,
+    #[serde(default)]
+    pub external_session_id: Option<String>,
+    /// Agent'ın çalışma dizini.
+    pub cwd: String,
+    pub event: EventEnvelope,
+    /// Claude Code / VS Code `stop_hook_active`.
+    #[serde(default)]
+    pub stop_hook_active: bool,
+}
+
+/// Core'un adapter'a verdiği talimat. Adapter bunu platformun formatına çevirir.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", tag = "action")]
+pub enum Directive {
+    /// Agent devam edebilir / durabilir.
+    Allow {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+    },
+    /// Agent'ı durdurma; `reason` bir sonraki turun prompt'u olsun.
+    Continue { reason: String },
+    /// Araç çağrısını engelle (PreToolUse).
+    Deny { reason: String },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EventResponse {
+    #[serde(default)]
+    pub session_id: Option<SessionId>,
+    pub directive: Directive,
+    #[serde(default)]
+    pub decision: Option<GateDecision>,
+    #[serde(default)]
+    pub task: Option<RemediationTask>,
+    #[serde(default)]
+    pub state: Option<SessionState>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PromoteRequest {
+    /// Doğrulanmamış değişikliği bilinçli olarak uygula (policy izin veriyorsa).
+    #[serde(default)]
+    pub override_unverified: bool,
+    #[serde(default)]
+    pub justification: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PromoteResponse {
+    pub state: SessionState,
+    pub files: Vec<String>,
+    pub patch_hash: Option<String>,
+    pub overridden: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderStatus {
+    pub id: String,
+    pub display_name: String,
+    pub tool: String,
+    pub health: ProviderHealth,
+    #[serde(default)]
+    pub capabilities: Option<ProviderCapabilities>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CapabilitiesResponse {
+    pub version: String,
+    pub adapters: Vec<AdapterDescriptor>,
+    pub providers: Vec<ProviderStatus>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiError {
+    pub error: String,
+    #[serde(default)]
+    pub code: Option<String>,
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runtime_file_is_private_and_round_trips() {
+        let d = tempfile::tempdir().unwrap();
+        let info = RuntimeInfo { port: 1, token: generate_token(), pid: 2, version: "v".into(), gateway_url: None };
+        write_runtime(d.path(), &info).unwrap();
+        assert_eq!(read_runtime(d.path()).unwrap(), info);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(runtime_path(d.path())).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn token_compare() {
+        assert!(token_eq("abc", "abc"));
+        assert!(!token_eq("abc", "abd"));
+        assert!(!token_eq("abc", "ab"));
+        assert_eq!(generate_token().len(), 64);
+    }
+
+    #[test]
+    fn directive_wire_format() {
+        let d = Directive::Continue { reason: "fix".into() };
+        assert_eq!(serde_json::to_value(&d).unwrap(), serde_json::json!({"action":"continue","reason":"fix"}));
+    }
+}

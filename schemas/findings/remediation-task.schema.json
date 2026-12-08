@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RemediationTask",
+  "type": "object",
+  "properties": {
+    "assuranceLevel": {
+      "$ref": "#/$defs/AssuranceLevel"
+    },
+    "constraints": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "decision": {
+      "$ref": "#/$defs/RemediationDecision"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FeedbackFinding"
+      }
+    },
+    "iteration": {
+      "description": "1 tabanlı: bu kaçıncı düzeltme turu.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "maxRepairLoops": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "provider": {
+      "type": "string"
+    },
+    "qualitySessionId": {
+      "$ref": "#/$defs/SessionId"
+    }
+  },
+  "required": [
+    "qualitySessionId",
+    "iteration",
+    "maxRepairLoops",
+    "decision",
+    "provider",
+    "assuranceLevel",
+    "findings",
+    "constraints"
+  ],
+  "$defs": {
+    "AssuranceLevel": {
+      "description": "Analizin kapsamı/güvence seviyesi (MVP §4.3). Sıralama anlamlıdır.",
+      "type": "string",
+      "enum": [
+        "IDE_LOCAL",
+        "IDE_CONNECTED",
+        "SERVER_ANALYSIS"
+      ]
+    },
+    "FeedbackFinding": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "introducedByCurrentSession": {
+          "type": "boolean"
+        },
+        "line": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        },
+        "remediation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ruleKey": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ruleKey",
+        "severity",
+        "type",
+        "file",
+        "message",
+        "introducedByCurrentSession"
+      ]
+    },
+    "RemediationDecision": {
+      "type": "string",
+      "enum": [
+        "BLOCK_AND_REPAIR",
+        "WAIT_FOR_ANALYSIS"
+      ]
+    },
+    "SessionId": {
+      "description": "QualityAgent oturumu (bir kullanıcı isteği ve onun tüm remediation turları).",
+      "type": "string"
+    }
+  }
+}

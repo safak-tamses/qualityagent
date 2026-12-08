@@ -1,0 +1,58 @@
+# QualityAgent proje konfigürasyonu → <repo>/.qualityagent/config.yaml
+# Aynı şema kullanıcı düzeyinde ~/.qualityagent/config.yaml olarak da okunur
+# (policy katmanları: user < repository; ana üründe enterprise/team katmanları
+# bunların üstüne kilitli alanlarla eklenir). JSON Schema: schemas/policies/project-config.schema.json
+qualityagent:
+  version: 1
+
+  enforcement:
+    # advisory | assisted | strict  — istenen mod; etkin mod adapter yetenekleri
+    # ve izolasyon stratejisine göre düşürülebilir (SnapshotRevert en fazla assisted).
+    mode: strict
+    # ZERO_NEW_ISSUES | ZERO_ISSUES_IN_TOUCHED_FILES
+    policy: ZERO_NEW_ISSUES
+    maxRepairLoops: 5
+    # Aynı bulgu kümesi bu kadar tur üst üste değişmezse döngü erken durur.
+    noProgressThreshold: 2
+    # BLOCK olmuş değişikliği gerekçeyle bilinçli uygulamaya izin ver (audit'e yazılır).
+    allowUnverifiedOverride: false
+    # Bu seviyenin altındaki yeni bulgular engellemez (boş = hepsi engeller).
+    # blockingSeverity: major
+
+  sonar:
+    # ide-bridge | none
+    provider: ide-bridge
+    # IDE_LOCAL | IDE_CONNECTED | SERVER_ANALYSIS
+    minimumAssurance: IDE_LOCAL
+    # BLOCK_UNTIL_BASELINE | FALLBACK_TO_TOUCHED_FILES
+    baselineUnavailable: BLOCK_UNTIL_BASELINE
+    # auto | 64120..64130
+    ideBridgePort: auto
+    analysisTimeoutSeconds: 240
+    mcpServer:
+      # Docker (varsayılan) ya da Java 21:
+      #   command: java
+      #   args: ["-jar", "/opt/sonarqube-mcp-server.jar"]
+      command: docker
+      args: ["run", "-i", "--rm", "--init", "--pull=never",
+             "-e", "SONARQUBE_TOKEN", "-e", "SONARQUBE_IDE_PORT", "-e", "SONARQUBE_TOOLSETS",
+             "--add-host=host.docker.internal:host-gateway", "sonarsource/sonarqube-mcp"]
+      env:
+        SONARQUBE_TOOLSETS: analysis
+      # Token ASLA bu dosyaya yazılmaz; yalnızca okunacağı ortam değişkeninin adı.
+      tokenEnv: SONARQUBE_TOKEN
+
+  llmGateway:
+    # Şirketin OpenAI-compatible LLM'ini kullanan herhangi bir istemci (Continue,
+    # Cline, Roo, Aider...) baseURL'ini http://127.0.0.1:8787/v1 yapar.
+    enabled: true
+    listen: 127.0.0.1:8787
+    upstream: https://llm.example.internal/v1
+    upstreamKeyEnv: COMPANY_LLM_API_KEY
+    # auto | no-tool-calls | attempt-completion
+    finalSignalProfile: auto
+    gateTimeoutSeconds: 300
+
+  exclusions:
+    - "**/generated/**"
+    - "**/*.min.js"

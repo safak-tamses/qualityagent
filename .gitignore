@@ -1,0 +1,6 @@
+/target
+.qualityagent/
+.DS_Store
+*.log
+spike-out/
+node_modules/

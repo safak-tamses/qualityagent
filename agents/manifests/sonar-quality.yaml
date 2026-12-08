@@ -1,0 +1,46 @@
+# Platform §7.1 Agent Manifest. MVP'nin tek agent'ı: Sonar Quality Agent.
+# Deterministik bir sarmalayıcıdır; LLM kullanmaz. Ana üründe Security / SCA /
+# Test agent'ları aynı biçimde kataloğa eklenir.
+apiVersion: qualityagent.io/v1
+kind: Agent
+metadata:
+  id: sonar-quality
+  name: Sonar Quality Agent
+  version: 0.1.0
+  description: >
+    Validates AI-generated changes with SonarQube for IDE (via the official
+    SonarQube MCP Server) and blocks promotion until no new issues remain.
+spec:
+  category: code-quality
+  executionType: deterministic-wrapper
+  triggers:
+    - coding-agent.turn-completed
+    - quality-session.manual-validation
+  inputs:
+    - candidate-snapshot
+    - changed-files
+    - baseline
+  outputs:
+    - normalized-findings
+    - gate-decision
+    - remediation-task
+  capabilities:
+    - file-analysis
+    - baseline-comparison
+    - remediation-feedback
+  permissions:
+    filesystem:
+      - read:candidate
+      - read:baseline
+    network:
+      - loopback:sonarqube-ide-bridge
+    secrets:
+      - env:SONARQUBE_TOKEN
+    shell: []
+  limits:
+    timeoutSeconds: 240
+    maxRetries: 1
+  validation:
+    independentProviderRequired: true
+  providers:
+    - sonarqube-ide

@@ -1,0 +1,301 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ProjectConfig",
+  "type": "object",
+  "properties": {
+    "enforcement": {
+      "$ref": "#/$defs/EnforcementConfig",
+      "default": {
+        "allowUnverifiedOverride": null,
+        "blockingSeverity": null,
+        "maxRepairLoops": null,
+        "mode": null,
+        "noProgressThreshold": null,
+        "policy": null
+      }
+    },
+    "exclusions": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "llmGateway": {
+      "$ref": "#/$defs/LlmGatewayConfig",
+      "default": {
+        "enabled": null,
+        "finalSignalProfile": null,
+        "gateTimeoutSeconds": null,
+        "listen": null,
+        "upstream": null,
+        "upstreamKeyEnv": null
+      }
+    },
+    "sonar": {
+      "$ref": "#/$defs/SonarConfig",
+      "default": {
+        "analysisTimeoutSeconds": null,
+        "baselineUnavailable": null,
+        "ideBridgePort": null,
+        "mcpServer": null,
+        "minimumAssurance": null,
+        "provider": null
+      }
+    },
+    "version": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "default": null,
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "AssuranceLevel": {
+      "description": "Analizin kapsamı/güvence seviyesi (MVP §4.3). Sıralama anlamlıdır.",
+      "type": "string",
+      "enum": [
+        "IDE_LOCAL",
+        "IDE_CONNECTED",
+        "SERVER_ANALYSIS"
+      ]
+    },
+    "BaselineUnavailable": {
+      "description": "Baseline üretilemediğinde davranış (MVP §7.4).",
+      "type": "string",
+      "enum": [
+        "BLOCK_UNTIL_BASELINE",
+        "FALLBACK_TO_TOUCHED_FILES"
+      ]
+    },
+    "EnforcementConfig": {
+      "type": "object",
+      "properties": {
+        "allowUnverifiedOverride": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "blockingSeverity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Severity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "maxRepairLoops": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnforcementMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "noProgressThreshold": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "policy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NewIssuePolicy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "EnforcementMode": {
+      "description": "Platform §9: sistemin gerçekte ne kadar kontrol uyguladığı. Sıralama anlamlıdır.",
+      "type": "string",
+      "enum": [
+        "advisory",
+        "assisted",
+        "strict"
+      ]
+    },
+    "LlmGatewayConfig": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "finalSignalProfile": {
+          "description": "`auto`, `no-tool-calls`, `attempt-completion`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gateTimeoutSeconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "listen": {
+          "description": "`127.0.0.1:0` = otomatik port.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "upstream": {
+          "description": "Şirket LLM'inin OpenAI-compatible taban adresi, ör. `https://llm.sirket.local/v1`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "upstreamKeyEnv": {
+          "description": "Upstream API anahtarının okunacağı ortam değişkeni.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "McpServerConfig": {
+      "type": "object",
+      "properties": {
+        "args": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "command": {
+          "description": "Çalıştırılacak komut, ör. `java` veya `docker`.",
+          "type": "string"
+        },
+        "env": {
+          "description": "Ek ortam değişkenleri. Token'lar buraya yazılmaz; `tokenEnv` kullanılır.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "tokenEnv": {
+          "description": "SONARQUBE_TOKEN değerinin okunacağı ortam değişkeninin adı.",
+          "type": "string",
+          "default": "SONARQUBE_TOKEN"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "command"
+      ]
+    },
+    "NewIssuePolicy": {
+      "description": "Hangi bulgular engelleyicidir (MVP §7.1–7.2).",
+      "type": "string",
+      "enum": [
+        "ZERO_NEW_ISSUES",
+        "ZERO_ISSUES_IN_TOUCHED_FILES"
+      ]
+    },
+    "Severity": {
+      "description": "Araçtan bağımsız önem derecesi. Sıralama anlamlıdır (Info < ... < Blocker).",
+      "type": "string",
+      "enum": [
+        "info",
+        "minor",
+        "major",
+        "critical",
+        "blocker"
+      ]
+    },
+    "SonarConfig": {
+      "type": "object",
+      "properties": {
+        "analysisTimeoutSeconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "baselineUnavailable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BaselineUnavailable"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ideBridgePort": {
+          "description": "`auto` veya 64120..=64130.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mcpServer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpServerConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "minimumAssurance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssuranceLevel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider": {
+          "description": "`ide-bridge` (MVP) veya `none`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

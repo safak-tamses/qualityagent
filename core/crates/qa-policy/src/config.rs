@@ -1,0 +1,193 @@
+//! Proje konfigürasyonu: `.qualityagent/config.yaml` (MVP §15).
+//!
+//! Dosya yoksa varsayılanlar kullanılır. Konfigürasyon "repository" policy
+//! katmanına dönüştürülür; enterprise katmanları onu kilitleyebilir.
+
+use crate::policy::{BaselineUnavailable, NewIssuePolicy, PolicyLayer, PolicyOverrides};
+use qa_domain::{AssuranceLevel, EnforcementMode, Severity};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+pub const CONFIG_DIR: &str = ".qualityagent";
+pub const CONFIG_FILE: &str = "config.yaml";
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EnforcementConfig {
+    pub mode: Option<EnforcementMode>,
+    pub policy: Option<NewIssuePolicy>,
+    pub max_repair_loops: Option<u32>,
+    pub allow_unverified_override: Option<bool>,
+    pub blocking_severity: Option<Severity>,
+    pub no_progress_threshold: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct McpServerConfig {
+    /// Çalıştırılacak komut, ör. `java` veya `docker`.
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Ek ortam değişkenleri. Token'lar buraya yazılmaz; `tokenEnv` kullanılır.
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+    /// SONARQUBE_TOKEN değerinin okunacağı ortam değişkeninin adı.
+    #[serde(default = "default_token_env")]
+    pub token_env: String,
+}
+
+fn default_token_env() -> String {
+    "SONARQUBE_TOKEN".into()
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SonarConfig {
+    /// `ide-bridge` (MVP) veya `none`.
+    pub provider: Option<String>,
+    pub minimum_assurance: Option<AssuranceLevel>,
+    pub baseline_unavailable: Option<BaselineUnavailable>,
+    /// `auto` veya 64120..=64130.
+    pub ide_bridge_port: Option<String>,
+    pub analysis_timeout_seconds: Option<u64>,
+    pub mcp_server: Option<McpServerConfig>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LlmGatewayConfig {
+    pub enabled: Option<bool>,
+    /// `127.0.0.1:0` = otomatik port.
+    pub listen: Option<String>,
+    /// Şirket LLM'inin OpenAI-compatible taban adresi, ör. `https://llm.sirket.local/v1`.
+    pub upstream: Option<String>,
+    /// Upstream API anahtarının okunacağı ortam değişkeni.
+    pub upstream_key_env: Option<String>,
+    /// `auto`, `no-tool-calls`, `attempt-completion`.
+    pub final_signal_profile: Option<String>,
+    pub gate_timeout_seconds: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectConfig {
+    #[serde(default)]
+    pub version: Option<u32>,
+    #[serde(default)]
+    pub enforcement: EnforcementConfig,
+    #[serde(default)]
+    pub sonar: SonarConfig,
+    #[serde(default)]
+    pub llm_gateway: LlmGatewayConfig,
+    #[serde(default)]
+    pub exclusions: Vec<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("konfigürasyon okunamadı ({0}): {1}")]
+    Io(PathBuf, std::io::Error),
+    #[error("konfigürasyon ayrıştırılamadı ({0}): {1}")]
+    Parse(PathBuf, String),
+}
+
+impl ProjectConfig {
+    pub fn path_for(repo_root: &Path) -> PathBuf {
+        repo_root.join(CONFIG_DIR).join(CONFIG_FILE)
+    }
+
+    /// Dosya yoksa varsayılan konfigürasyonu döner.
+    pub fn load(repo_root: &Path) -> Result<Self, ConfigError> {
+        let path = Self::path_for(repo_root);
+        match std::fs::read_to_string(&path) {
+            Ok(s) => Self::parse(&s).map_err(|e| ConfigError::Parse(path, e)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(ConfigError::Io(path, e)),
+        }
+    }
+
+    pub fn parse(yaml: &str) -> Result<Self, String> {
+        // Belge kök anahtarı `qualityagent:` altında olabilir (MVP §15 örneği).
+        let v: serde_yaml::Value = serde_yaml::from_str(yaml).map_err(|e| e.to_string())?;
+        let inner = v.get("qualityagent").cloned().unwrap_or(v);
+        serde_yaml::from_value(inner).map_err(|e| e.to_string())
+    }
+
+    /// Repository policy katmanına dönüştürür.
+    pub fn to_layer(&self) -> PolicyLayer {
+        PolicyLayer {
+            name: "repository".into(),
+            overrides: PolicyOverrides {
+                new_issue_policy: self.enforcement.policy,
+                max_repair_loops: self.enforcement.max_repair_loops,
+                minimum_assurance: self.sonar.minimum_assurance,
+                baseline_unavailable: self.sonar.baseline_unavailable,
+                blocking_severity: self.enforcement.blocking_severity,
+                requested_mode: self.enforcement.mode,
+                allow_unverified_override: self.enforcement.allow_unverified_override,
+                no_progress_threshold: self.enforcement.no_progress_threshold,
+                exclusions: (!self.exclusions.is_empty()).then(|| self.exclusions.clone()),
+                ..Default::default()
+            },
+            locked: Default::default(),
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::policy::resolve;
+
+    const EXAMPLE: &str = r#"
+qualityagent:
+  version: 1
+  enforcement:
+    mode: strict
+    policy: ZERO_NEW_ISSUES
+    maxRepairLoops: 3
+  sonar:
+    provider: ide-bridge
+    minimumAssurance: IDE_CONNECTED
+    baselineUnavailable: BLOCK_UNTIL_BASELINE
+    idePort: auto
+"#;
+
+    #[test]
+    fn unknown_keys_are_rejected() {
+        assert!(ProjectConfig::parse(EXAMPLE).is_err(), "idePort bilinmeyen anahtar");
+    }
+
+    #[test]
+    fn parses_nested_document_and_builds_layer() {
+        let c = ProjectConfig::parse(&EXAMPLE.replace("idePort", "ideBridgePort")).unwrap();
+        assert_eq!(c.enforcement.max_repair_loops, Some(3));
+        let p = resolve(&[c.to_layer()]).unwrap();
+        assert_eq!(p.max_repair_loops, 3);
+        assert_eq!(p.minimum_assurance, AssuranceLevel::IdeConnected);
+    }
+
+    #[test]
+    fn missing_file_gives_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(ProjectConfig::load(dir.path()).unwrap(), ProjectConfig::default());
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod example_tests {
+    use super::*;
+
+    #[test]
+    fn shipped_example_config_parses() {
+        let c = ProjectConfig::parse(include_str!("../../../../config/qualityagent.example.yaml")).expect("example config");
+        assert_eq!(c.enforcement.max_repair_loops, Some(5));
+        assert_eq!(c.sonar.mcp_server.as_ref().map(|m| m.token_env.as_str()), Some("SONARQUBE_TOKEN"));
+        assert_eq!(c.llm_gateway.upstream_key_env.as_deref(), Some("COMPANY_LLM_API_KEY"));
+        crate::resolve(&[c.to_layer()]).expect("resolves");
+    }
+}

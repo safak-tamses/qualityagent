@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CapabilitiesResponse",
+  "type": "object",
+  "properties": {
+    "adapters": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AdapterDescriptor"
+      }
+    },
+    "providers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ProviderStatus"
+      }
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "version",
+    "adapters",
+    "providers"
+  ],
+  "$defs": {
+    "AdapterCapabilities": {
+      "description": "Coding agent adapter yetenekleri. Alan adları platform §8.7 ile birebir aynıdır.",
+      "type": "object",
+      "properties": {
+        "candidateWorkspaceRouting": {
+          "description": "Değişikliklerin izole candidate workspace'e yönlendirilmesi (gerçek izolasyon).",
+          "$ref": "#/$defs/Tri"
+        },
+        "postToolEvents": {
+          "$ref": "#/$defs/Tri"
+        },
+        "preToolInterception": {
+          "$ref": "#/$defs/Tri"
+        },
+        "promptEvents": {
+          "$ref": "#/$defs/Tri"
+        },
+        "reliableCancellation": {
+          "$ref": "#/$defs/Tri"
+        },
+        "sameSessionFeedback": {
+          "description": "Bulguların aynı oturuma geri verilebilmesi.",
+          "$ref": "#/$defs/Tri"
+        },
+        "sessionEvents": {
+          "$ref": "#/$defs/Tri"
+        },
+        "stopInterception": {
+          "description": "Turun bitişini engelleyip agent'ı devam ettirebilme.",
+          "$ref": "#/$defs/Tri"
+        },
+        "toolPermissionControl": {
+          "$ref": "#/$defs/Tri"
+        }
+      },
+      "required": [
+        "sessionEvents",
+        "promptEvents",
+        "preToolInterception",
+        "postToolEvents",
+        "stopInterception",
+        "candidateWorkspaceRouting",
+        "sameSessionFeedback",
+        "toolPermissionControl",
+        "reliableCancellation"
+      ]
+    },
+    "AdapterDescriptor": {
+      "description": "Bir adapter'ın kendini tanıttığı rapor.",
+      "type": "object",
+      "properties": {
+        "adapter": {
+          "type": "string"
+        },
+        "capabilities": {
+          "$ref": "#/$defs/AdapterCapabilities"
+        },
+        "surface": {
+          "description": "`vscode`, `cli`, `intellij`, `any` ...",
+          "type": "string"
+        }
+      },
+      "required": [
+        "adapter",
+        "surface",
+        "capabilities"
+      ]
+    },
+    "AssuranceLevel": {
+      "description": "Analizin kapsamı/güvence seviyesi (MVP §4.3). Sıralama anlamlıdır.",
+      "type": "string",
+      "enum": [
+        "IDE_LOCAL",
+        "IDE_CONNECTED",
+        "SERVER_ANALYSIS"
+      ]
+    },
+    "ProviderCapabilities": {
+      "type": "object",
+      "properties": {
+        "assuranceLevel": {
+          "$ref": "#/$defs/AssuranceLevel"
+        },
+        "fileAnalysis": {
+          "type": "boolean"
+        },
+        "issueDetails": {
+          "type": "boolean"
+        },
+        "projectAnalysis": {
+          "type": "boolean"
+        },
+        "qualityGate": {
+          "type": "boolean"
+        },
+        "readsDiskContent": {
+          "description": "Analizin diskteki içeriği okuduğu doğrulandı mı (IDE buffer riski, MVP §6.4).",
+          "$ref": "#/$defs/Tri"
+        },
+        "supportedLanguages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "fileAnalysis",
+        "projectAnalysis",
+        "issueDetails",
+        "qualityGate",
+        "supportedLanguages",
+        "assuranceLevel",
+        "readsDiskContent"
+      ]
+    },
+    "ProviderHealth": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "healthy"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "degraded"
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "unhealthy"
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "ProviderStatus": {
+      "type": "object",
+      "properties": {
+        "capabilities": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProviderCapabilities"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "health": {
+          "$ref": "#/$defs/ProviderHealth"
+        },
+        "id": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "displayName",
+        "tool",
+        "health"
+      ]
+    },
+    "Tri": {
+      "description": "Üç durumlu yetenek değeri. `Unknown` Strict için yeterli sayılmaz.",
+      "type": "string",
+      "enum": [
+        "true",
+        "false",
+        "unknown"
+      ]
+    }
+  }
+}

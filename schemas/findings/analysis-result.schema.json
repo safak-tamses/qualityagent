@@ -1,0 +1,316 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AnalysisResult",
+  "type": "object",
+  "properties": {
+    "analysisId": {
+      "$ref": "#/$defs/AnalysisId"
+    },
+    "analyzedFiles": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "assuranceLevel": {
+      "$ref": "#/$defs/AssuranceLevel"
+    },
+    "completed": {
+      "description": "Provider analizin eksiksiz tamamlandığını bildirdi mi.",
+      "type": "boolean"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Finding"
+      }
+    },
+    "finishedAt": {
+      "type": "string"
+    },
+    "providerId": {
+      "type": "string"
+    },
+    "raw": {
+      "description": "Provider'ın ham yanıtı (teşhis için). Kararlarda kullanılmaz."
+    },
+    "skippedFiles": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SkippedFile"
+      }
+    },
+    "snapshotId": {
+      "$ref": "#/$defs/SnapshotId"
+    },
+    "startedAt": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "analysisId",
+    "providerId",
+    "assuranceLevel",
+    "snapshotId",
+    "analyzedFiles",
+    "skippedFiles",
+    "findings",
+    "completed",
+    "startedAt",
+    "finishedAt"
+  ],
+  "$defs": {
+    "AnalysisId": {
+      "description": "Tek bir analiz çalıştırması.",
+      "type": "string"
+    },
+    "AssuranceLevel": {
+      "description": "Analizin kapsamı/güvence seviyesi (MVP §4.3). Sıralama anlamlıdır.",
+      "type": "string",
+      "enum": [
+        "IDE_LOCAL",
+        "IDE_CONNECTED",
+        "SERVER_ANALYSIS"
+      ]
+    },
+    "BaselineMatch": {
+      "description": "Baseline karşılaştırma sonucu (MVP tasarımı §7.3).",
+      "oneOf": [
+        {
+          "description": "Baseline'da yok: bu oturum getirdi.",
+          "type": "string",
+          "const": "none"
+        },
+        {
+          "description": "Fingerprint birebir eşleşti.",
+          "type": "string",
+          "const": "exact"
+        },
+        {
+          "description": "Satır aynı, bağlam değişmiş.",
+          "type": "string",
+          "const": "fuzzy"
+        },
+        {
+          "description": "Baseline üretilemedi; karşılaştırma yapılamadı.",
+          "type": "string",
+          "const": "unknown"
+        }
+      ]
+    },
+    "Confidence": {
+      "type": "string",
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "Finding": {
+      "type": "object",
+      "properties": {
+        "baselineMatch": {
+          "$ref": "#/$defs/BaselineMatch"
+        },
+        "category": {
+          "$ref": "#/$defs/FindingCategory"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "id": {
+          "description": "Fingerprint (bkz. `qa-findings`). Normalizer boş bırakabilir; Core doldurur.",
+          "type": "string"
+        },
+        "isNew": {
+          "description": "Bu oturumun getirdiği yeni bulgu mu? Karşılaştırmadan önce `false`.",
+          "type": "boolean",
+          "default": false
+        },
+        "location": {
+          "$ref": "#/$defs/Location"
+        },
+        "message": {
+          "type": "string"
+        },
+        "providerIssueId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "raw": {
+          "description": "Aracın orijinal çıktısı; izlenebilirlik için saklanır, kararlarda kullanılmaz."
+        },
+        "remediation": {
+          "$ref": "#/$defs/RemediationHint",
+          "default": {
+            "allowed": true,
+            "scope": "finding-location-and-required-dependencies"
+          }
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "snapshotId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SnapshotId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/FindingSource"
+        },
+        "status": {
+          "$ref": "#/$defs/FindingStatus"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "category",
+        "severity",
+        "confidence",
+        "status",
+        "baselineMatch",
+        "location",
+        "message"
+      ]
+    },
+    "FindingCategory": {
+      "description": "Bulgu kategorisi. Ana planın agent kataloğu kategorileriyle hizalıdır.",
+      "type": "string",
+      "enum": [
+        "code-quality",
+        "bug",
+        "vulnerability",
+        "security-hotspot",
+        "maintainability",
+        "reliability",
+        "security",
+        "test",
+        "other"
+      ]
+    },
+    "FindingSource": {
+      "description": "Bulgunun kaynağı.",
+      "type": "object",
+      "properties": {
+        "engineVersion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "description": "Provider kimliği, ör. `sonar-ide-bridge`.",
+          "type": "string"
+        },
+        "ruleId": {
+          "description": "Aracın kural kimliği, ör. `java:S2259`.",
+          "type": "string"
+        },
+        "tool": {
+          "description": "Aracın adı, ör. `sonarqube`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "tool",
+        "ruleId"
+      ]
+    },
+    "FindingStatus": {
+      "type": "string",
+      "enum": [
+        "open",
+        "resolved"
+      ]
+    },
+    "Location": {
+      "type": "object",
+      "properties": {
+        "endLine": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "path": {
+          "description": "Repository köküne göre, `/` ayraçlı yol.",
+          "type": "string"
+        },
+        "startLine": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "RemediationHint": {
+      "type": "object",
+      "properties": {
+        "allowed": {
+          "description": "AI'nın bu bulguyu düzeltmesine izin var mı? (False positive işaretleme asla.)",
+          "type": "boolean"
+        },
+        "guidance": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "allowed",
+        "scope"
+      ]
+    },
+    "Severity": {
+      "description": "Araçtan bağımsız önem derecesi. Sıralama anlamlıdır (Info < ... < Blocker).",
+      "type": "string",
+      "enum": [
+        "info",
+        "minor",
+        "major",
+        "critical",
+        "blocker"
+      ]
+    },
+    "SkippedFile": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ]
+    },
+    "SnapshotId": {
+      "description": "Değişmez içerik kimliği: `sha256:<hex>`. Bir snapshot'ın dosya içerikleri\ndeğişirse kimliği de değişir (platform §4.4).",
+      "type": "string"
+    }
+  }
+}

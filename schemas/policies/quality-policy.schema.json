@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "QualityPolicy",
+  "type": "object",
+  "properties": {
+    "allowUnverifiedOverride": {
+      "type": "boolean"
+    },
+    "baselineUnavailable": {
+      "$ref": "#/$defs/BaselineUnavailable"
+    },
+    "blockingSeverity": {
+      "description": "Bu seviyenin altındaki bulgular engellemez. `None` = hepsi engeller.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "exclusions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "gateTimeoutSeconds": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "maxRepairLoops": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "minimumAssurance": {
+      "$ref": "#/$defs/AssuranceLevel"
+    },
+    "newIssuePolicy": {
+      "$ref": "#/$defs/NewIssuePolicy"
+    },
+    "noProgressThreshold": {
+      "description": "Ardışık aynı bulgu kümesi bu kadar tekrarlarsa döngü durur (platform §13.3).",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "profile": {
+      "type": "string"
+    },
+    "requestedMode": {
+      "$ref": "#/$defs/EnforcementMode"
+    },
+    "requiredProviders": {
+      "description": "Gate'in PASS verebilmesi için sonuç üretmesi gereken provider'lar.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "profile",
+    "newIssuePolicy",
+    "maxRepairLoops",
+    "minimumAssurance",
+    "baselineUnavailable",
+    "requiredProviders",
+    "requestedMode",
+    "allowUnverifiedOverride",
+    "gateTimeoutSeconds",
+    "noProgressThreshold",
+    "exclusions"
+  ],
+  "$defs": {
+    "AssuranceLevel": {
+      "description": "Analizin kapsamı/güvence seviyesi (MVP §4.3). Sıralama anlamlıdır.",
+      "type": "string",
+      "enum": [
+        "IDE_LOCAL",
+        "IDE_CONNECTED",
+        "SERVER_ANALYSIS"
+      ]
+    },
+    "BaselineUnavailable": {
+      "description": "Baseline üretilemediğinde davranış (MVP §7.4).",
+      "type": "string",
+      "enum": [
+        "BLOCK_UNTIL_BASELINE",
+        "FALLBACK_TO_TOUCHED_FILES"
+      ]
+    },
+    "EnforcementMode": {
+      "description": "Platform §9: sistemin gerçekte ne kadar kontrol uyguladığı. Sıralama anlamlıdır.",
+      "type": "string",
+      "enum": [
+        "advisory",
+        "assisted",
+        "strict"
+      ]
+    },
+    "NewIssuePolicy": {
+      "description": "Hangi bulgular engelleyicidir (MVP §7.1–7.2).",
+      "type": "string",
+      "enum": [
+        "ZERO_NEW_ISSUES",
+        "ZERO_ISSUES_IN_TOUCHED_FILES"
+      ]
+    },
+    "Severity": {
+      "description": "Araçtan bağımsız önem derecesi. Sıralama anlamlıdır (Info < ... < Blocker).",
+      "type": "string",
+      "enum": [
+        "info",
+        "minor",
+        "major",
+        "critical",
+        "blocker"
+      ]
+    }
+  }
+}

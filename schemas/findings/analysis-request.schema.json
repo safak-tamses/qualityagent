@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AnalysisRequest",
+  "type": "object",
+  "properties": {
+    "files": {
+      "description": "Köke göre göreli yollar.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "root": {
+      "description": "Analiz edilen ağacın mutlak kökü (candidate worktree veya ana workspace).",
+      "type": "string"
+    },
+    "sessionId": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "snapshotId": {
+      "$ref": "#/$defs/SnapshotId"
+    }
+  },
+  "required": [
+    "snapshotId",
+    "root",
+    "files"
+  ],
+  "$defs": {
+    "SessionId": {
+      "description": "QualityAgent oturumu (bir kullanıcı isteği ve onun tüm remediation turları).",
+      "type": "string"
+    },
+    "SnapshotId": {
+      "description": "Değişmez içerik kimliği: `sha256:<hex>`. Bir snapshot'ın dosya içerikleri\ndeğişirse kimliği de değişir (platform §4.4).",
+      "type": "string"
+    }
+  }
+}

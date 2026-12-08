@@ -1,0 +1,57 @@
+{
+  "name": "vscode-qualityagent",
+  "displayName": "QualityAgent",
+  "description": "Deterministic quality gate for AI coding agents (Claude Code, GitHub Copilot, OpenAI-compatible local LLMs) backed by SonarQube for IDE.",
+  "version": "0.1.0",
+  "publisher": "qualityagent",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": { "vscode": "^1.100.0" },
+  "categories": ["Linters", "AI", "Other"],
+  "main": "./out/extension.js",
+  "activationEvents": ["workspaceContains:.git", "onStartupFinished"],
+  "contributes": {
+    "commands": [
+      { "command": "qualityagent.startSession", "title": "QualityAgent: Start Quality Session" },
+      { "command": "qualityagent.validate", "title": "QualityAgent: Validate Now" },
+      { "command": "qualityagent.promote", "title": "QualityAgent: Promote Verified Changes" },
+      { "command": "qualityagent.override", "title": "QualityAgent: Apply Unverified Changes (Override)" },
+      { "command": "qualityagent.cancel", "title": "QualityAgent: Cancel Session" },
+      { "command": "qualityagent.showSession", "title": "QualityAgent: Show Session Details" },
+      { "command": "qualityagent.markUserEdited", "title": "QualityAgent: Mark Current File as Edited by Me" },
+      { "command": "qualityagent.installHooks", "title": "QualityAgent: Install Agent Hooks" },
+      { "command": "qualityagent.doctor", "title": "QualityAgent: Run Doctor" },
+      { "command": "qualityagent.refresh", "title": "QualityAgent: Refresh", "icon": "$(refresh)" }
+    ],
+    "views": {
+      "explorer": [{ "id": "qualityagent.sessions", "name": "QualityAgent" }]
+    },
+    "menus": {
+      "view/title": [{ "command": "qualityagent.refresh", "when": "view == qualityagent.sessions", "group": "navigation" }]
+    },
+    "configuration": {
+      "title": "QualityAgent",
+      "properties": {
+        "qualityagent.binaryPath": { "type": "string", "default": "qualityagent", "description": "Path of the `qualityagent` CLI/daemon binary." },
+        "qualityagent.hookBinaryPath": { "type": "string", "default": "qa-hook", "description": "Path of the `qa-hook` binary." },
+        "qualityagent.home": { "type": "string", "default": "", "description": "QualityAgent state directory (default ~/.qualityagent)." },
+        "qualityagent.autoStartDaemon": { "type": "boolean", "default": true, "description": "Start the local daemon when it is not running." },
+        "qualityagent.openCandidate": {
+          "type": "string", "enum": ["addToWorkspace", "newWindow", "none"], "default": "addToWorkspace",
+          "description": "How to open a candidate worktree when a session starts (multi-root keeps SonarQube for IDE analysing it)."
+        },
+        "qualityagent.showIntermediateFindings": { "type": "boolean", "default": true, "description": "Show blocking findings as diagnostics while the agent is repairing." }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.100.0",
+    "typescript": "^5.6.0"
+  }
+}

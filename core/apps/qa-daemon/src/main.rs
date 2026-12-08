@@ -1,0 +1,253 @@
+//! `qualityagent`: yerel Core daemon'u ve komut satırı.
+//!
+//! - `qualityagent serve` — daemon (API + opsiyonel LLM gateway)
+//! - `qualityagent session start|list|show`, `validate`, `promote`, `cancel`, `cleanup`
+//! - `qualityagent doctor` — kurulum kontrolü
+//! - `qualityagent schema --out schemas/` — sözleşmelerin JSON Schema'ları
+
+mod client;
+mod doctor;
+mod schema;
+mod serve;
+mod server;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+use client::Client;
+use qa_domain::{IsolationStrategy, QualitySession};
+use qa_ipc::*;
+use std::path::PathBuf;
+
+#[derive(Parser)]
+#[command(name = "qualityagent", version, about = "QualityAgent — deterministic quality gate for AI coding agents")]
+struct Cli {
+    /// Durum dizini (varsayılan ~/.qualityagent).
+    #[arg(long, global = true, env = "QUALITYAGENT_HOME")]
+    home: Option<PathBuf>,
+    /// Makine tarafından okunacak JSON çıktısı.
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Core daemon'u başlatır.
+    Serve(serve::ServeArgs),
+    /// Daemon ve provider durumunu gösterir.
+    Status,
+    #[command(subcommand)]
+    Session(SessionCmd),
+    /// Oturumu elle doğrular (döngü ilerlemez).
+    Validate {
+        id: String,
+    },
+    /// PASS almış oturumu aktarır ya da (policy izin veriyorsa) bilinçli override yapar.
+    Promote {
+        id: String,
+        #[arg(long = "override")]
+        override_unverified: bool,
+        #[arg(long)]
+        justification: Option<String>,
+    },
+    Cancel {
+        id: String,
+    },
+    /// Bitmiş bir oturumun candidate worktree'sini siler.
+    Cleanup {
+        id: String,
+    },
+    /// Kurulumu kontrol eder.
+    Doctor {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+    },
+    /// Sözleşmelerin JSON Schema'larını yazar.
+    Schema {
+        #[arg(long, default_value = "schemas")]
+        out: PathBuf,
+    },
+    /// Daemon'u durdurur.
+    Stop,
+}
+
+#[derive(Subcommand)]
+enum SessionCmd {
+    /// Yeni oturum. Worktree izolasyonunda agent'ı yazdırılan candidate dizininde başlatın.
+    Start {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        #[arg(long, default_value = "claude-code")]
+        adapter: String,
+        /// worktree | snapshot-revert
+        #[arg(long, default_value = "worktree")]
+        isolation: String,
+        #[arg(long)]
+        external_id: Option<String>,
+    },
+    List {
+        #[arg(long, default_value_t = 20)]
+        limit: u32,
+    },
+    Show {
+        id: String,
+    },
+}
+
+fn print<T: serde::Serialize>(json: bool, v: &T, human: impl FnOnce(&T)) {
+    if json {
+        println!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
+    } else {
+        human(v);
+    }
+}
+
+fn show_session(v: &SessionView) {
+    let s = &v.session;
+    println!("session     {}", s.id);
+    println!("state       {:?}", s.state);
+    println!("adapter     {}", s.agent.adapter);
+    println!("isolation   {:?}", s.isolation);
+    println!("mode        {:?} (requested {:?})", v.mode.effective, v.mode.requested);
+    if !v.mode.missing_for_strict.is_empty() {
+        println!("            strict needs: {}", v.mode.missing_for_strict.join(", "));
+    }
+    println!("repo        {}", s.repo_root);
+    println!("candidate   {}", s.candidate_root);
+    println!("repairs     {}/{}", s.repair_count, s.max_repair_loops);
+    if let Some(d) = &v.latest_decision {
+        println!("last gate   {:?} ({} blocking)", d.outcome, d.blocking_findings.len());
+        for f in &d.blocking_findings {
+            println!("  - {}:{} {} [{}]", f.location.path, f.location.start_line.unwrap_or(0), f.message, f.source.rule_id);
+        }
+    }
+    if let Some(p) = &v.candidate_patch {
+        println!("patch       {p}");
+    }
+}
+
+fn show_event(r: &EventResponse) {
+    if let Some(d) = &r.decision {
+        println!("gate: {:?}", d.outcome);
+    }
+    match &r.directive {
+        Directive::Allow { message: Some(m) } => println!("{m}"),
+        Directive::Allow { message: None } => println!("ok"),
+        Directive::Continue { reason } | Directive::Deny { reason } => println!("{reason}"),
+    }
+    if let Some(s) = r.state {
+        println!("state: {s:?}");
+    }
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let home = cli.home.clone().unwrap_or_else(home_dir);
+    let json = cli.json;
+    match cli.cmd {
+        Cmd::Serve(args) => {
+            tracing_subscriber::fmt()
+                .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("QUALITYAGENT_LOG").unwrap_or_else(|_| "info".into()))
+                .with_writer(std::io::stderr)
+                .init();
+            let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+            rt.block_on(serve::serve(home, args))
+        }
+        Cmd::Status => {
+            let c = Client::connect(&home)?;
+            let caps: CapabilitiesResponse = c.get("/capabilities")?;
+            print(json, &caps, |caps| {
+                println!("QualityAgent {} (pid {}, port {})", caps.version, c.info().pid, c.info().port);
+                if let Some(g) = &c.info().gateway_url {
+                    println!("LLM gateway: {g}");
+                }
+                if caps.providers.is_empty() {
+                    println!("providers: none (gate is fail-closed: every validation is UNKNOWN)");
+                }
+                for p in &caps.providers {
+                    println!("provider {} ({}): {:?}", p.id, p.display_name, p.health);
+                }
+            });
+            Ok(())
+        }
+        Cmd::Session(SessionCmd::Start { path, adapter, isolation, external_id }) => {
+            let c = Client::connect(&home)?;
+            let iso = match isolation.as_str() {
+                "worktree" => IsolationStrategy::Worktree,
+                "snapshot-revert" | "snapshot" => IsolationStrategy::SnapshotRevert,
+                o => anyhow::bail!("unknown isolation {o}"),
+            };
+            let path = std::fs::canonicalize(&path)?;
+            let v: SessionView = c.post(
+                "/sessions",
+                &CreateSessionRequest {
+                    path: path.to_string_lossy().into(),
+                    adapter,
+                    external_session_id: external_id,
+                    isolation: Some(iso),
+                    prompt_hash: None,
+                },
+            )?;
+            print(json, &v, |v| {
+                show_session(v);
+                if v.session.isolation == IsolationStrategy::Worktree {
+                    println!("\nStart your agent in the candidate workspace:\n  cd {}", v.session.candidate_root);
+                }
+            });
+            Ok(())
+        }
+        Cmd::Session(SessionCmd::List { limit }) => {
+            let c = Client::connect(&home)?;
+            let l: Vec<QualitySession> = c.get(&format!("/sessions?limit={limit}"))?;
+            print(json, &l, |l| {
+                for s in l {
+                    println!(
+                        "{}  {:<13} {:<15} {:<9} {}",
+                        s.id,
+                        format!("{:?}", s.state),
+                        s.agent.adapter,
+                        format!("{:?}", s.enforcement),
+                        s.repo_root
+                    );
+                }
+            });
+            Ok(())
+        }
+        Cmd::Session(SessionCmd::Show { id }) => {
+            let v: SessionView = Client::connect(&home)?.get(&format!("/sessions/{id}"))?;
+            print(json, &v, show_session);
+            Ok(())
+        }
+        Cmd::Validate { id } => {
+            let r: EventResponse = Client::connect(&home)?.post(&format!("/sessions/{id}/validate"), &serde_json::json!({}))?;
+            print(json, &r, show_event);
+            Ok(())
+        }
+        Cmd::Promote { id, override_unverified, justification } => {
+            let r: PromoteResponse =
+                Client::connect(&home)?.post(&format!("/sessions/{id}/promote"), &PromoteRequest { override_unverified, justification })?;
+            print(json, &r, |r| {
+                println!("{:?}: {} file(s){}", r.state, r.files.len(), if r.overridden { " (OVERRIDDEN, audited)" } else { "" })
+            });
+            Ok(())
+        }
+        Cmd::Cancel { id } => {
+            let v: SessionView = Client::connect(&home)?.post(&format!("/sessions/{id}/cancel"), &serde_json::json!({}))?;
+            print(json, &v, show_session);
+            Ok(())
+        }
+        Cmd::Cleanup { id } => {
+            let _: serde_json::Value = Client::connect(&home)?.post(&format!("/sessions/{id}/cleanup"), &serde_json::json!({}))?;
+            println!("removed");
+            Ok(())
+        }
+        Cmd::Doctor { path } => doctor::run(&home, &path, json),
+        Cmd::Schema { out } => schema::write_all(&out),
+        Cmd::Stop => {
+            let _: serde_json::Value = Client::connect(&home)?.post("/shutdown", &serde_json::json!({}))?;
+            println!("stopping");
+            Ok(())
+        }
+    }
+}

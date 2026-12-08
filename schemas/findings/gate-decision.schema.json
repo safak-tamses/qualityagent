@@ -1,0 +1,489 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GateDecision",
+  "type": "object",
+  "properties": {
+    "blockingFindings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Finding"
+      }
+    },
+    "evaluatedAt": {
+      "type": "string"
+    },
+    "id": {
+      "$ref": "#/$defs/DecisionId"
+    },
+    "outcome": {
+      "$ref": "#/$defs/GateOutcome"
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/GateReason"
+      }
+    },
+    "sessionId": {
+      "$ref": "#/$defs/SessionId"
+    },
+    "snapshotId": {
+      "$ref": "#/$defs/SnapshotId"
+    }
+  },
+  "required": [
+    "id",
+    "sessionId",
+    "snapshotId",
+    "outcome",
+    "reasons",
+    "blockingFindings",
+    "evaluatedAt"
+  ],
+  "$defs": {
+    "BaselineMatch": {
+      "description": "Baseline karşılaştırma sonucu (MVP tasarımı §7.3).",
+      "oneOf": [
+        {
+          "description": "Baseline'da yok: bu oturum getirdi.",
+          "type": "string",
+          "const": "none"
+        },
+        {
+          "description": "Fingerprint birebir eşleşti.",
+          "type": "string",
+          "const": "exact"
+        },
+        {
+          "description": "Satır aynı, bağlam değişmiş.",
+          "type": "string",
+          "const": "fuzzy"
+        },
+        {
+          "description": "Baseline üretilemedi; karşılaştırma yapılamadı.",
+          "type": "string",
+          "const": "unknown"
+        }
+      ]
+    },
+    "Confidence": {
+      "type": "string",
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "DecisionId": {
+      "description": "Gate kararı kimliği.",
+      "type": "string"
+    },
+    "Finding": {
+      "type": "object",
+      "properties": {
+        "baselineMatch": {
+          "$ref": "#/$defs/BaselineMatch"
+        },
+        "category": {
+          "$ref": "#/$defs/FindingCategory"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "id": {
+          "description": "Fingerprint (bkz. `qa-findings`). Normalizer boş bırakabilir; Core doldurur.",
+          "type": "string"
+        },
+        "isNew": {
+          "description": "Bu oturumun getirdiği yeni bulgu mu? Karşılaştırmadan önce `false`.",
+          "type": "boolean",
+          "default": false
+        },
+        "location": {
+          "$ref": "#/$defs/Location"
+        },
+        "message": {
+          "type": "string"
+        },
+        "providerIssueId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "raw": {
+          "description": "Aracın orijinal çıktısı; izlenebilirlik için saklanır, kararlarda kullanılmaz."
+        },
+        "remediation": {
+          "$ref": "#/$defs/RemediationHint",
+          "default": {
+            "allowed": true,
+            "scope": "finding-location-and-required-dependencies"
+          }
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "snapshotId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SnapshotId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/FindingSource"
+        },
+        "status": {
+          "$ref": "#/$defs/FindingStatus"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "category",
+        "severity",
+        "confidence",
+        "status",
+        "baselineMatch",
+        "location",
+        "message"
+      ]
+    },
+    "FindingCategory": {
+      "description": "Bulgu kategorisi. Ana planın agent kataloğu kategorileriyle hizalıdır.",
+      "type": "string",
+      "enum": [
+        "code-quality",
+        "bug",
+        "vulnerability",
+        "security-hotspot",
+        "maintainability",
+        "reliability",
+        "security",
+        "test",
+        "other"
+      ]
+    },
+    "FindingSource": {
+      "description": "Bulgunun kaynağı.",
+      "type": "object",
+      "properties": {
+        "engineVersion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "description": "Provider kimliği, ör. `sonar-ide-bridge`.",
+          "type": "string"
+        },
+        "ruleId": {
+          "description": "Aracın kural kimliği, ör. `java:S2259`.",
+          "type": "string"
+        },
+        "tool": {
+          "description": "Aracın adı, ör. `sonarqube`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "tool",
+        "ruleId"
+      ]
+    },
+    "FindingStatus": {
+      "type": "string",
+      "enum": [
+        "open",
+        "resolved"
+      ]
+    },
+    "GateOutcome": {
+      "oneOf": [
+        {
+          "description": "Promotion yapılabilir.",
+          "type": "string",
+          "const": "PASS"
+        },
+        {
+          "description": "Bir veya daha fazla policy ihlali.",
+          "type": "string",
+          "const": "FAIL"
+        },
+        {
+          "description": "Analiz veya kanıt eksik; geçiş yapılamaz (fail-closed).",
+          "type": "string",
+          "const": "UNKNOWN"
+        },
+        {
+          "description": "Yetkili insan istisna verdi.",
+          "type": "string",
+          "const": "WAIVED"
+        }
+      ]
+    },
+    "GateReason": {
+      "description": "Kararın makine tarafından okunabilir gerekçesi.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "const": "provider-unhealthy"
+            },
+            "detail": {
+              "type": "string"
+            },
+            "provider": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "provider",
+            "detail"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "const": "required-provider-missing"
+            },
+            "provider": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "provider"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "const": "analysis-incomplete"
+            },
+            "provider": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "provider"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "actual": {
+              "type": "string"
+            },
+            "code": {
+              "type": "string",
+              "const": "snapshot-mismatch"
+            },
+            "expected": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "expected",
+            "actual"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "actual": {
+              "type": "string"
+            },
+            "code": {
+              "type": "string",
+              "const": "assurance-too-low"
+            },
+            "provider": {
+              "type": "string"
+            },
+            "required": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "provider",
+            "actual",
+            "required"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "const": "baseline-unavailable"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "code",
+            "paths"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "const": "unanalyzed-files"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "code",
+            "paths"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "const": "blocking-findings"
+            },
+            "count": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "code",
+            "count"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "const": "dirty-buffers"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "code",
+            "paths"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "const": "no-changes"
+            }
+          },
+          "required": [
+            "code"
+          ]
+        }
+      ]
+    },
+    "Location": {
+      "type": "object",
+      "properties": {
+        "endLine": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "path": {
+          "description": "Repository köküne göre, `/` ayraçlı yol.",
+          "type": "string"
+        },
+        "startLine": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "RemediationHint": {
+      "type": "object",
+      "properties": {
+        "allowed": {
+          "description": "AI'nın bu bulguyu düzeltmesine izin var mı? (False positive işaretleme asla.)",
+          "type": "boolean"
+        },
+        "guidance": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "allowed",
+        "scope"
+      ]
+    },
+    "SessionId": {
+      "description": "QualityAgent oturumu (bir kullanıcı isteği ve onun tüm remediation turları).",
+      "type": "string"
+    },
+    "Severity": {
+      "description": "Araçtan bağımsız önem derecesi. Sıralama anlamlıdır (Info < ... < Blocker).",
+      "type": "string",
+      "enum": [
+        "info",
+        "minor",
+        "major",
+        "critical",
+        "blocker"
+      ]
+    },
+    "SnapshotId": {
+      "description": "Değişmez içerik kimliği: `sha256:<hex>`. Bir snapshot'ın dosya içerikleri\ndeğişirse kimliği de değişir (platform §4.4).",
+      "type": "string"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+[package]
+name = "qa-ipc"
+description = "Core API sözleşmeleri (DTO'lar), runtime keşfi ve yerel kimlik doğrulama."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+qa-domain.workspace = true
+qa-policy.workspace = true
+rand.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

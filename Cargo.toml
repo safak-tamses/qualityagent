@@ -1,0 +1,80 @@
+# QualityAgent — Rust workspace
+#
+# Yapı, ana ürün planındaki (qualityagent-ultimate-platform-plan.md §19.2–19.3)
+# modül sınırlarını izler. MVP yalnızca Sonar provider'ı ve iki hook adapter'ı
+# içerir; ama her crate nihai platformdaki sorumluluğuyla adlandırılmıştır,
+# böylece yeni provider / agent / adapter eklemek yeni bir crate eklemekten
+# ibarettir ve Core'a dokunmayı gerektirmez.
+[workspace]
+resolver = "3"
+members = [
+    "core/crates/qa-domain",
+    "core/crates/qa-policy",
+    "core/crates/qa-session",
+    "core/crates/qa-workspace",
+    "core/crates/qa-findings",
+    "core/crates/qa-provider",
+    "core/crates/qa-gate",
+    "core/crates/qa-remediation",
+    "core/crates/qa-audit",
+    "core/crates/qa-ipc",
+    "core/crates/qa-orchestrator",
+    "core/apps/qa-daemon",
+    "adapters/hooks",
+    "adapters/llm-gateway",
+    "providers/sonar-ide-bridge",
+    "tools/qa-spike",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+# iç crate'ler
+qa-domain = { path = "core/crates/qa-domain" }
+qa-policy = { path = "core/crates/qa-policy" }
+qa-session = { path = "core/crates/qa-session" }
+qa-workspace = { path = "core/crates/qa-workspace" }
+qa-findings = { path = "core/crates/qa-findings" }
+qa-provider = { path = "core/crates/qa-provider" }
+qa-gate = { path = "core/crates/qa-gate" }
+qa-remediation = { path = "core/crates/qa-remediation" }
+qa-audit = { path = "core/crates/qa-audit" }
+qa-ipc = { path = "core/crates/qa-ipc" }
+qa-orchestrator = { path = "core/crates/qa-orchestrator" }
+qa-provider-sonar = { path = "providers/sonar-ide-bridge" }
+qa-llm-gateway = { path = "adapters/llm-gateway" }
+
+# dış bağımlılıklar
+anyhow = "1"
+async-trait = "0.1"
+axum = "0.8"
+futures-util = "0.3"
+clap = { version = "4", features = ["derive", "env"] }
+hex = "0.4"
+rand = "0.9"
+regex = "1"
+rmcp = { version = "3.12", features = ["client", "transport-child-process"] }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "sync", "time", "fs", "signal", "net", "io-util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+ureq = { version = "3", features = ["json"] }
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"

@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CreateSessionRequest",
+  "type": "object",
+  "properties": {
+    "adapter": {
+      "type": "string"
+    },
+    "externalSessionId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "isolation": {
+      "description": "Belirtilmezse adapter'ın varsayılanı kullanılır.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/IsolationStrategy"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "path": {
+      "description": "Repository içindeki herhangi bir yol; kök `git rev-parse` ile bulunur.",
+      "type": "string"
+    },
+    "promptHash": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "path",
+    "adapter"
+  ],
+  "$defs": {
+    "IsolationStrategy": {
+      "description": "Aday değişikliklerin nasıl izole edildiği (MVP tasarımı §6.2.1).",
+      "oneOf": [
+        {
+          "description": "Agent ayrı bir git worktree'de çalışır. Strict için zorunlu (platform karar 4).",
+          "type": "string",
+          "const": "worktree"
+        },
+        {
+          "description": "Agent ana workspace'e yazar; başlangıç durumu kaydedilir, gate geçmezse geri alınır.\nEn fazla Assisted enforcement sağlar.",
+          "type": "string",
+          "const": "snapshot-revert"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,224 @@
+//! Etkin kalite policy'si ve katmanlı birleştirme.
+//!
+//! Katman sırası (platform §16.1): platform baseline → enterprise → team →
+//! repository → session override. Bir katman bir alanı `locked` ilan ederse
+//! sonraki katmanlar o alanı değiştiremez. MVP'de enterprise/team katmanları
+//! boştur ama mekanizma hazırdır.
+
+use globset::{Glob, GlobSet, GlobSetBuilder};
+use qa_domain::{AssuranceLevel, EnforcementMode, Severity};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+/// Hangi bulgular engelleyicidir (MVP §7.1–7.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum NewIssuePolicy {
+    ZeroNewIssues,
+    ZeroIssuesInTouchedFiles,
+}
+
+/// Baseline üretilemediğinde davranış (MVP §7.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum BaselineUnavailable {
+    BlockUntilBaseline,
+    FallbackToTouchedFiles,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct QualityPolicy {
+    pub profile: String,
+    pub new_issue_policy: NewIssuePolicy,
+    pub max_repair_loops: u32,
+    pub minimum_assurance: AssuranceLevel,
+    pub baseline_unavailable: BaselineUnavailable,
+    /// Bu seviyenin altındaki bulgular engellemez. `None` = hepsi engeller.
+    pub blocking_severity: Option<Severity>,
+    /// Gate'in PASS verebilmesi için sonuç üretmesi gereken provider'lar.
+    pub required_providers: Vec<String>,
+    pub requested_mode: EnforcementMode,
+    pub allow_unverified_override: bool,
+    pub gate_timeout_seconds: u64,
+    /// Ardışık aynı bulgu kümesi bu kadar tekrarlarsa döngü durur (platform §13.3).
+    pub no_progress_threshold: u32,
+    pub exclusions: Vec<String>,
+}
+
+impl Default for QualityPolicy {
+    fn default() -> Self {
+        Self {
+            profile: "standard".into(),
+            new_issue_policy: NewIssuePolicy::ZeroNewIssues,
+            max_repair_loops: 5,
+            minimum_assurance: AssuranceLevel::IdeLocal,
+            baseline_unavailable: BaselineUnavailable::BlockUntilBaseline,
+            blocking_severity: None,
+            required_providers: vec![],
+            requested_mode: EnforcementMode::Strict,
+            allow_unverified_override: false,
+            gate_timeout_seconds: 300,
+            no_progress_threshold: 2,
+            exclusions: vec!["**/generated/**".into(), "**/build/**".into(), "**/dist/**".into(), "**/target/**".into()],
+        }
+    }
+}
+
+impl QualityPolicy {
+    pub fn is_blocking_severity(&self, s: Severity) -> bool {
+        self.blocking_severity.is_none_or(|min| s >= min)
+    }
+
+    pub fn exclusion_set(&self) -> Result<GlobSet, PolicyError> {
+        let mut b = GlobSetBuilder::new();
+        for p in &self.exclusions {
+            b.add(Glob::new(p).map_err(|e| PolicyError::InvalidGlob(p.clone(), e.to_string()))?);
+        }
+        b.build().map_err(|e| PolicyError::InvalidGlob("*".into(), e.to_string()))
+    }
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum PolicyError {
+    #[error("geçersiz glob '{0}': {1}")]
+    InvalidGlob(String, String),
+    #[error("'{field}' alanı '{layer}' katmanında kilitli; '{by}' katmanı değiştiremez")]
+    Locked { field: String, layer: String, by: String },
+    #[error("maxRepairLoops 0..=20 aralığında olmalı, bulunan {0}")]
+    LoopRange(u32),
+}
+
+/// Bir policy katmanının yaptığı değişiklikler. `None` = değiştirme.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PolicyOverrides {
+    pub profile: Option<String>,
+    pub new_issue_policy: Option<NewIssuePolicy>,
+    pub max_repair_loops: Option<u32>,
+    pub minimum_assurance: Option<AssuranceLevel>,
+    pub baseline_unavailable: Option<BaselineUnavailable>,
+    pub blocking_severity: Option<Severity>,
+    pub required_providers: Option<Vec<String>>,
+    pub requested_mode: Option<EnforcementMode>,
+    pub allow_unverified_override: Option<bool>,
+    pub gate_timeout_seconds: Option<u64>,
+    pub no_progress_threshold: Option<u32>,
+    pub exclusions: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PolicyLayer {
+    /// `platform`, `enterprise`, `team`, `repository`, `session`.
+    pub name: String,
+    #[serde(default)]
+    pub overrides: PolicyOverrides,
+    /// Sonraki katmanların değiştiremeyeceği alan adları (camelCase).
+    #[serde(default)]
+    pub locked: BTreeSet<String>,
+}
+
+/// Katmanları sırayla uygular; kilitli alanı değiştirmeye çalışan katman hata verir.
+pub fn resolve(layers: &[PolicyLayer]) -> Result<QualityPolicy, PolicyError> {
+    let mut p = QualityPolicy::default();
+    let mut locks: Vec<(String, String)> = vec![]; // (alan, kilitleyen katman)
+
+    for layer in layers {
+        let o = &layer.overrides;
+        let touch = |field: &str| -> Result<(), PolicyError> {
+            if let Some((_, by)) = locks.iter().find(|(f, _)| f == field) {
+                return Err(PolicyError::Locked { field: field.into(), layer: by.clone(), by: layer.name.clone() });
+            }
+            Ok(())
+        };
+        macro_rules! apply {
+            ($field:ident, $name:literal) => {
+                if let Some(v) = &o.$field {
+                    touch($name)?;
+                    p.$field = v.clone();
+                }
+            };
+        }
+        apply!(profile, "profile");
+        apply!(new_issue_policy, "newIssuePolicy");
+        apply!(max_repair_loops, "maxRepairLoops");
+        apply!(minimum_assurance, "minimumAssurance");
+        apply!(baseline_unavailable, "baselineUnavailable");
+        if let Some(v) = o.blocking_severity {
+            touch("blockingSeverity")?;
+            p.blocking_severity = Some(v);
+        }
+        apply!(required_providers, "requiredProviders");
+        apply!(requested_mode, "requestedMode");
+        apply!(allow_unverified_override, "allowUnverifiedOverride");
+        apply!(gate_timeout_seconds, "gateTimeoutSeconds");
+        apply!(no_progress_threshold, "noProgressThreshold");
+        apply!(exclusions, "exclusions");
+        for f in &layer.locked {
+            locks.push((f.clone(), layer.name.clone()));
+        }
+    }
+    if p.max_repair_loops > 20 {
+        return Err(PolicyError::LoopRange(p.max_repair_loops));
+    }
+    p.exclusion_set()?;
+    Ok(p)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn layer(name: &str, o: PolicyOverrides, locked: &[&str]) -> PolicyLayer {
+        PolicyLayer { name: name.into(), overrides: o, locked: locked.iter().map(|s| s.to_string()).collect() }
+    }
+
+    #[test]
+    fn defaults_match_mvp_design() {
+        let p = resolve(&[]).unwrap();
+        assert_eq!(p.new_issue_policy, NewIssuePolicy::ZeroNewIssues);
+        assert_eq!(p.max_repair_loops, 5);
+        assert_eq!(p.minimum_assurance, AssuranceLevel::IdeLocal);
+        assert_eq!(p.baseline_unavailable, BaselineUnavailable::BlockUntilBaseline);
+        assert!(!p.allow_unverified_override);
+    }
+
+    #[test]
+    fn later_layer_overrides_unlocked_field() {
+        let p = resolve(&[layer("repository", PolicyOverrides { max_repair_loops: Some(2), ..Default::default() }, &[])]).unwrap();
+        assert_eq!(p.max_repair_loops, 2);
+    }
+
+    #[test]
+    fn locked_field_cannot_be_relaxed() {
+        let err = resolve(&[
+            layer(
+                "enterprise",
+                PolicyOverrides { allow_unverified_override: Some(false), ..Default::default() },
+                &["allowUnverifiedOverride"],
+            ),
+            layer("repository", PolicyOverrides { allow_unverified_override: Some(true), ..Default::default() }, &[]),
+        ])
+        .unwrap_err();
+        assert!(matches!(err, PolicyError::Locked { .. }));
+    }
+
+    #[test]
+    fn blocking_severity_threshold() {
+        let mut p = QualityPolicy::default();
+        assert!(p.is_blocking_severity(Severity::Info));
+        p.blocking_severity = Some(Severity::Major);
+        assert!(!p.is_blocking_severity(Severity::Minor));
+        assert!(p.is_blocking_severity(Severity::Critical));
+    }
+
+    #[test]
+    fn exclusions_match() {
+        let set = QualityPolicy::default().exclusion_set().unwrap();
+        assert!(set.is_match("src/generated/A.java"));
+        assert!(!set.is_match("src/main/A.java"));
+    }
+}

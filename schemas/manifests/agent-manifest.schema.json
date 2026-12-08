@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AgentManifest",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "metadata": {
+      "$ref": "#/$defs/ManifestMetadata"
+    },
+    "spec": {
+      "$ref": "#/$defs/AgentSpec"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "$defs": {
+    "AgentSpec": {
+      "type": "object",
+      "properties": {
+        "capabilities": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "category": {
+          "type": "string"
+        },
+        "executionType": {
+          "$ref": "#/$defs/ExecutionType"
+        },
+        "inputs": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "limits": {
+          "$ref": "#/$defs/Limits"
+        },
+        "outputs": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "permissions": {
+          "$ref": "#/$defs/Permissions",
+          "default": {
+            "filesystem": [],
+            "network": [],
+            "secrets": [],
+            "shell": []
+          }
+        },
+        "providers": {
+          "description": "Bu agent'ın kullandığı provider kimlikleri (ör. `sonar-ide-bridge`).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "triggers": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "validation": {
+          "$ref": "#/$defs/ValidationSpec",
+          "default": {
+            "independentProviderRequired": false
+          }
+        }
+      },
+      "required": [
+        "category",
+        "executionType",
+        "limits"
+      ]
+    },
+    "ExecutionType": {
+      "type": "string",
+      "enum": [
+        "deterministic-wrapper",
+        "analyzer",
+        "reasoning",
+        "remediation"
+      ]
+    },
+    "Limits": {
+      "type": "object",
+      "properties": {
+        "maxRetries": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "timeoutSeconds"
+      ]
+    },
+    "ManifestMetadata": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string",
+          "default": ""
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "version"
+      ]
+    },
+    "Permissions": {
+      "type": "object",
+      "properties": {
+        "filesystem": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "network": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "secrets": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "shell": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ValidationSpec": {
+      "type": "object",
+      "properties": {
+        "independentProviderRequired": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    }
+  }
+}

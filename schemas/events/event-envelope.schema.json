@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EventEnvelope",
+  "type": "object",
+  "properties": {
+    "correlationId": {
+      "$ref": "#/$defs/CorrelationId"
+    },
+    "eventId": {
+      "$ref": "#/$defs/EventId"
+    },
+    "eventType": {
+      "$ref": "#/$defs/EventType"
+    },
+    "occurredAt": {
+      "type": "string"
+    },
+    "organizationId": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OrganizationId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "payload": {
+      "default": null
+    },
+    "projectId": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProjectId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "schemaVersion": {
+      "type": "string"
+    },
+    "sessionId": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": {
+      "$ref": "#/$defs/EventSource"
+    }
+  },
+  "required": [
+    "eventId",
+    "eventType",
+    "schemaVersion",
+    "occurredAt",
+    "correlationId",
+    "source"
+  ],
+  "$defs": {
+    "CorrelationId": {
+      "description": "Bir işlem zincirini uçtan uca izlemek için korelasyon kimliği.",
+      "type": "string"
+    },
+    "EventId": {
+      "description": "Event kimliği; idempotency için de kullanılır.",
+      "type": "string"
+    },
+    "EventSource": {
+      "description": "Olayı üreten bileşen.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Adapter kimliği, ör. `claude-code`, `copilot-vscode`, `llm-gateway`.",
+          "type": "string"
+        },
+        "type": {
+          "description": "`coding-agent-adapter`, `ide-client`, `llm-gateway`, `core`, `ci` ...",
+          "type": "string"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "id"
+      ]
+    },
+    "EventType": {
+      "description": "Bilinen event türleri. Yeni türler `Other` ile geriye dönük uyumlu taşınır.",
+      "type": "string"
+    },
+    "OrganizationId": {
+      "description": "Kurumsal tenant. Local modda boştur.",
+      "type": "string"
+    },
+    "ProjectId": {
+      "description": "Proje / repository kimliği.",
+      "type": "string"
+    },
+    "SessionId": {
+      "description": "QualityAgent oturumu (bir kullanıcı isteği ve onun tüm remediation turları).",
+      "type": "string"
+    }
+  }
+}

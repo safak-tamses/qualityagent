@@ -1,0 +1,33 @@
+[package]
+name = "qa-orchestrator"
+description = "Control plane: session yaşam döngüsü, event işleme, doğrulama, repair loop, promotion ve recovery."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+qa-audit.workspace = true
+qa-domain.workspace = true
+qa-findings.workspace = true
+qa-gate.workspace = true
+qa-ipc.workspace = true
+qa-policy.workspace = true
+qa-provider.workspace = true
+qa-remediation.workspace = true
+qa-session.workspace = true
+qa-workspace.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

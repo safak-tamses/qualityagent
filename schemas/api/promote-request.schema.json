@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PromoteRequest",
+  "type": "object",
+  "properties": {
+    "justification": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "overrideUnverified": {
+      "description": "Doğrulanmamış değişikliği bilinçli olarak uygula (policy izin veriyorsa).",
+      "type": "boolean",
+      "default": false
+    }
+  }
+}

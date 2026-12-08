@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QualityAgent Mimari Şeması</title>
+<meta name="claude:search" content="QualityAgent Sonar-first MVP mimarisinin onaya sunulan şematik özeti. Rust Core, Claude Code ve Copilot hook'ları, OpenAI-compatible LLM Gateway, Sonar MCP ve IDE bridge, izolasyon stratejileri, repair loop, modül yapısı ve geliştirme fazları çizimlerle anlatılır. Teknik mimari dokümanı, sistem diyagramı ve karar özeti.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: technical architecture proposal awaiting approval
+   IDEA an engineering datasheet: cobalt title strip, exact panels on one baseline
+   PICTURE the full system diagram: three entry paths into one Rust core and one gate
+   COLOUR white, black, cobalt #1240e0 for QualityAgent's own parts, pale #eef2ff zones; night #0a0d18
+   TYPE Space Grotesk 600 + Inter
+   LAYOUT cobalt strip with title and verdict, diagram full width below; sections as bands, text beside or above each drawing; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d14,#e8ebf5);--mute:light-dark(#4a5068,#a3aac2);--qa:#1240e0;--qa2:light-dark(#1240e0,#7d9bff);--pale:light-dark(#eef2ff,#141b33);--rule:light-dark(#d5dbee,#2a3150);--card:light-dark(#ffffff,#0f1426)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;line-height:1.08;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,4.4vw,50px);font-weight:700}
+h2{font-size:clamp(24px,2.6vw,32px);font-weight:600;margin-bottom:10px}
+h3{font-size:19px;font-weight:600;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.strip{background:var(--qa);color:#fff}
+.strip p{color:#dfe6ff;font-size:17px;margin-top:14px}
+.strip .meta{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:18px;font-size:14px;color:#c8d3ff}
+.strip .meta b{color:#fff;font-weight:600}
+nav.scroll{display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px);border-bottom:1px solid var(--rule);background:var(--bg)}
+nav.scroll a{flex:none;color:var(--ink);text-decoration:none;font-size:14px;padding:8px 12px;border:1px solid var(--rule);border-radius:6px}
+nav.scroll a:hover,nav.scroll a:focus-visible{border-color:var(--qa2);color:var(--qa2);outline:none}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+.alt{background:var(--pale)}
+.scroll{overflow-x:auto}
+figure{margin:18px 0 0}
+figure .scroll svg{display:block;width:100%;height:auto;min-width:780px}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:90ch}
+svg{font-family:Inter,system-ui,sans-serif;color:var(--ink)}
+svg text{fill:var(--ink);font-size:14px}
+svg .t{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;font-size:16px}
+svg .s{fill:var(--mute);font-size:13px}
+svg .w{fill:#fff}
+svg .ws{fill:#dfe6ff;font-size:13px}
+svg .own{fill:var(--pale);stroke:var(--qa2);stroke-width:2}
+svg .ext{fill:var(--card);stroke:var(--ink);stroke-width:1;stroke-dasharray:5 4}
+svg .qa{fill:var(--qa)}
+svg .core{fill:var(--bg);stroke:var(--qa2);stroke-width:2}
+svg .mod{fill:var(--pale);stroke:var(--rule)}
+svg .ln{stroke:currentColor;stroke-width:1.5;fill:none}
+svg .lq{stroke:var(--qa2);stroke-width:2.5;fill:none}
+svg .life{stroke:var(--rule);stroke-width:1.5;stroke-dasharray:4 5}
+svg .hl{fill:var(--pale)}
+svg .lbl{paint-order:stroke;stroke:var(--bg);stroke-width:4px;font-size:13px}
+svg .lblp{paint-order:stroke;stroke:var(--pale);stroke-width:4px;font-size:13px}
+.legend{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px;color:var(--mute);margin-top:12px}
+.legend i{display:inline-block;width:22px;height:14px;vertical-align:-2px;margin-right:6px;border-radius:2px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:18px}
+ul.c{margin:0;padding-left:20px}
+ul.c li{margin-bottom:6px}
+table{border-collapse:collapse;width:100%;font-size:15px;background:var(--card)}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;background:var(--pale)}
+td.y{color:var(--qa2);font-weight:600}
+td.w{color:#b45309;font-weight:600}
+:root[data-theme=dark] td.w{color:#f5b454}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) td.w{color:#f5b454}}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:16px;font:13.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;margin:0}
+code{overflow-wrap:anywhere;font-size:.92em}
+.copy{font:600 14px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--qa2);background:transparent;color:var(--qa2);cursor:pointer;margin-bottom:10px}
+.copy:hover{background:var(--qa2);color:#fff}
+.copy:focus-visible{outline:3px solid var(--qa2);outline-offset:2px}
+.phases{display:grid;gap:10px}
+.ph{display:grid;grid-template-columns:9em minmax(0,1fr);gap:16px;padding:14px 16px;background:var(--card);border:1px solid var(--rule);border-radius:8px}
+.ph b{font-family:"Space Grotesk",Inter,sans-serif;font-size:17px}
+.ph.go{border:2px solid var(--qa2)}
+.ph small{display:block;color:var(--mute);font-size:14px;margin-top:4px}
+.ok{background:var(--qa);color:#fff}
+.ok table{background:transparent;color:#fff}
+.ok th{background:#0d32b8;color:#fff}
+.ok td,.ok th{border-color:#3a5fe8}
+.ok p{color:#dfe6ff}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0}.stack td::before{content:attr(data-l);font-weight:600;color:var(--mute)}.ph{grid-template-columns:minmax(0,1fr);gap:4px}}
+</style>
+</head>
+<body>
+
+<header class="band strip">
+<div class="in">
+<h1>QualityAgent: tek Rust Core, üç giriş yolu, tek kapı</h1>
+<p>Kod hangi agent veya istemciyle üretilirse üretilsin, Sonar doğrulaması geçmeden kalıcı olmaz. Agent destekliyorsa bulgular aynı oturuma geri gönderilir ve düzeltme döngüsü otomatik çalışır. Aşağıdaki çizimler tasarım belgesi v1.1'in özetidir. Sayfanın sonundaki kararlar onayınıza sunuluyor.</p>
+<div class="meta"><span><b>IDE:</b> VS Code (IntelliJ Phase 5)</span><span><b>Core:</b> Rust daemon</span><span><b>Agent'lar:</b> Claude Code · Copilot · şirket LLM'ini kullanan herhangi bir istemci</span><span><b>Analiz:</b> SonarQube for IDE + resmi MCP Server</span></div>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Bölümler">
+<a href="#genel">Genel mimari</a><a href="#dongu">Repair loop</a><a href="#gateway">LLM Gateway</a><a href="#hook">Hook yolu</a><a href="#izolasyon">İzolasyon</a><a href="#kapi">Kapı ve baseline</a><a href="#matris">Yetenek matrisi</a><a href="#moduller">Rust modülleri</a><a href="#fazlar">Fazlar</a><a href="#riskler">Riskler</a><a href="#onay">Onay</a>
+</nav>
+
+<section class="band" id="genel">
+<div class="in">
+<h2>Üç giriş yolu da aynı Core'a ve aynı Sonar kapısına bağlanır</h2>
+<p>Claude Code ve Copilot, Core'a ortak bir hook programıyla (<code>qa-hook</code>) bağlanır. Şirket LLM'ini kullanan istemciler LLM adresi olarak QualityAgent Gateway'i kullanır. Core, değişen dosyaları Git'ten çıkarır, Sonar'a analiz ettirir ve kararı verir.</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 1100 600" role="img" aria-label="Claude Code, Copilot ve OpenAI-compatible istemciler qa-hook veya LLM Gateway üzerinden Rust Core'a bağlanır; Core, Sonar MCP Server ve SonarQube for IDE ile analiz yapar ve Git repository üzerinde izolasyonu yönetir.">
+<defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+<rect class="ext" x="20" y="20" width="200" height="64" rx="6"/><text class="t" x="120" y="47" text-anchor="middle">Claude Code</text><text class="s" x="120" y="69" text-anchor="middle">CLI / VS Code</text>
+<rect class="ext" x="240" y="20" width="200" height="64" rx="6"/><text class="t" x="340" y="47" text-anchor="middle">GitHub Copilot</text><text class="s" x="340" y="69" text-anchor="middle">VS Code agent mode</text>
+<rect class="ext" x="470" y="20" width="290" height="64" rx="6"/><text class="t" x="615" y="47" text-anchor="middle">OpenAI-compatible istemciler</text><text class="s" x="615" y="69" text-anchor="middle">Continue · Cline · Roo · Aider …</text>
+<rect class="ext" x="800" y="20" width="280" height="64" rx="6"/><text class="t" x="940" y="47" text-anchor="middle">Şirket LLM'i</text><text class="s" x="940" y="69" text-anchor="middle">OpenAI-compatible API</text>
+<rect class="own" x="20" y="150" width="420" height="64" rx="6"/><text class="t" x="230" y="177" text-anchor="middle">qa-hook · Rust</text><text class="s" x="230" y="199" text-anchor="middle">Stop · PostToolUse · SessionStart · durumsuz</text>
+<rect class="own" x="470" y="150" width="290" height="64" rx="6"/><text class="t" x="615" y="177" text-anchor="middle">LLM Gateway</text><text class="s" x="615" y="199" text-anchor="middle">127.0.0.1 · /v1/chat/completions</text>
+<rect class="own" x="800" y="150" width="280" height="64" rx="6"/><text class="t" x="940" y="177" text-anchor="middle">VS Code Extension</text><text class="s" x="940" y="199" text-anchor="middle">panel · ayarlar · kurulum</text>
+<line class="ln" x1="120" y1="84" x2="120" y2="148" marker-end="url(#a1)"/><text class="lbl" x="128" y="122">stdin JSON</text>
+<line class="ln" x1="340" y1="84" x2="340" y2="148" marker-end="url(#a1)"/><text class="lbl" x="348" y="122">stdin JSON</text>
+<line class="ln" x1="615" y1="84" x2="615" y2="148" marker-end="url(#a1)"/><text class="lbl" x="607" y="122" text-anchor="end">LLM adresi = gateway</text>
+<path class="ln" d="M760,170 H780 V52 H798" marker-end="url(#a1)" marker-start="url(#a1)"/><text class="lbl" x="772" y="122" text-anchor="end">proxy</text>
+<rect class="core" x="20" y="260" width="1060" height="200" rx="8"/>
+<rect class="qa" x="20" y="260" width="1060" height="38" rx="8"/><rect class="qa" x="20" y="280" width="1060" height="18"/>
+<text class="t w" x="40" y="285">QualityAgent Core · Rust daemon (tokio + axum) · loopback HTTP + WebSocket</text>
+<g>
+<rect class="mod" x="40" y="314" width="245" height="56" rx="5"/><text class="t" x="162" y="338" text-anchor="middle">Session Manager</text><text class="s" x="162" y="358" text-anchor="middle">oturum · prompt hash</text>
+<rect class="mod" x="300" y="314" width="245" height="56" rx="5"/><text class="t" x="422" y="338" text-anchor="middle">Policy ve Capability</text><text class="s" x="422" y="358" text-anchor="middle">Strict / Assisted kararı</text>
+<rect class="mod" x="560" y="314" width="245" height="56" rx="5"/><text class="t" x="682" y="338" text-anchor="middle">Repair Loop Engine</text><text class="s" x="682" y="358" text-anchor="middle">sayaç · feedback payload</text>
+<rect class="mod" x="820" y="314" width="240" height="56" rx="5"/><text class="t" x="940" y="338" text-anchor="middle">Quality Gate</text><text class="s" x="940" y="358" text-anchor="middle">PASS / BLOCK · promotion</text>
+<rect class="mod" x="40" y="386" width="245" height="56" rx="5"/><text class="t" x="162" y="410" text-anchor="middle">Git ve İzolasyon</text><text class="s" x="162" y="430" text-anchor="middle">worktree · snapshot · diff</text>
+<rect class="mod" x="300" y="386" width="245" height="56" rx="5"/><text class="t" x="422" y="410" text-anchor="middle">Sonar Orchestrator</text><text class="s" x="422" y="430" text-anchor="middle">provider · normalizer</text>
+<rect class="mod" x="560" y="386" width="245" height="56" rx="5"/><text class="t" x="682" y="410" text-anchor="middle">Baseline ve Fingerprint</text><text class="s" x="682" y="430" text-anchor="middle">yeni issue tespiti</text>
+<rect class="mod" x="820" y="386" width="240" height="56" rx="5"/><text class="t" x="940" y="410" text-anchor="middle">Audit Store</text><text class="s" x="940" y="430" text-anchor="middle">SQLite</text>
+</g>
+<line class="lq" x1="230" y1="214" x2="230" y2="258" marker-end="url(#a1)"/><text class="lbl" x="238" y="242">HTTP + token</text>
+<line class="lq" x1="615" y1="214" x2="615" y2="258" marker-end="url(#a1)"/><text class="lbl" x="623" y="242">gate isteği</text>
+<line class="lq" x1="940" y1="214" x2="940" y2="258" marker-end="url(#a1)" marker-start="url(#a1)"/><text class="lbl" x="948" y="242">WebSocket</text>
+<rect class="ext" x="20" y="520" width="300" height="64" rx="6"/><text class="t" x="170" y="547" text-anchor="middle">SonarQube MCP Server</text><text class="s" x="170" y="569" text-anchor="middle">resmi · Java · stdio</text>
+<rect class="ext" x="440" y="520" width="300" height="64" rx="6"/><text class="t" x="590" y="547" text-anchor="middle">SonarQube for IDE</text><text class="s" x="590" y="569" text-anchor="middle">VS Code · port 64120–64130</text>
+<rect class="ext" x="790" y="520" width="290" height="64" rx="6"/><text class="t" x="935" y="547" text-anchor="middle">Git repository</text><text class="s" x="935" y="569" text-anchor="middle">ana workspace · worktree</text>
+<line class="lq" x1="170" y1="460" x2="170" y2="518" marker-end="url(#a1)"/><text class="lbl" x="178" y="494">rmcp istemcisi</text>
+<line class="ln" x1="320" y1="552" x2="438" y2="552" marker-end="url(#a1)"/><text class="lbl" x="379" y="542" text-anchor="middle">analyze_file_list</text>
+<line class="ln" x1="740" y1="552" x2="788" y2="552" marker-end="url(#a1)"/><text class="lbl" x="764" y="542" text-anchor="middle">okur</text>
+<line class="lq" x1="935" y1="460" x2="935" y2="518" marker-end="url(#a1)"/><text class="lbl" x="943" y="494">worktree · diff · revert</text>
+</svg>
+</div>
+<div class="legend"><span><i style="background:var(--pale);border:2px solid var(--qa2)"></i>Bizim geliştireceğimiz bileşenler</span><span><i style="border:1px dashed var(--ink)"></i>Dış sistemler (değiştirmiyoruz)</span><span><i style="background:var(--qa2);height:3px;vertical-align:4px"></i>Core'a giden ve Core'dan çıkan çağrılar</span></div>
+<figcaption>Sonar'ın internal API'lerine bağlanılmaz; IDE analizi resmi MCP Server'ın <code>SONARQUBE_IDE_PORT</code> bridge'i üzerinden yapılır. Şirket LLM'inin kimlik bilgisi yalnızca gateway'dedir, istemcilere verilmez.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band alt" id="dongu">
+<div class="in">
+<h2>Repair loop sınırlı: en fazla N düzeltme, N+1 analiz</h2>
+<p>Agent işini bitirmek üzereyken Core değişen dosyaları Git'ten yeniden hesaplar, Sonar'a analiz ettirir ve sonucu baseline ile karşılaştırır. Yeni issue varsa bulgular aynı oturuma gönderilir. Limit dolarsa kod izole kalır.</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 1100 280" role="img" aria-label="Prompt, kod üretimi, değişen dosyaların tespiti, Sonar analizi, baseline karşılaştırması ve karar adımları; karar PASS ise promote, issue varsa ve limit dolmadıysa feedback ile kod üretimine dönüş, limit dolduysa BLOCK.">
+<defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+<g id="st">
+<rect class="ext" x="20" y="40" width="155" height="60" rx="6"/><text class="t" x="97" y="66" text-anchor="middle">Prompt</text><text class="s" x="97" y="86" text-anchor="middle">oturum açılır</text>
+<rect class="own" x="199" y="40" width="155" height="60" rx="6"/><text class="t" x="276" y="66" text-anchor="middle">Kod üretimi</text><text class="s" x="276" y="86" text-anchor="middle">candidate'ta</text>
+<rect class="own" x="378" y="40" width="155" height="60" rx="6"/><text class="t" x="455" y="66" text-anchor="middle">Değişenler</text><text class="s" x="455" y="86" text-anchor="middle">git diff + hash</text>
+<rect class="own" x="557" y="40" width="155" height="60" rx="6"/><text class="t" x="634" y="66" text-anchor="middle">Sonar analizi</text><text class="s" x="634" y="86" text-anchor="middle">analyze_file_list</text>
+<rect class="own" x="736" y="40" width="155" height="60" rx="6"/><text class="t" x="813" y="66" text-anchor="middle">Karşılaştır</text><text class="s" x="813" y="86" text-anchor="middle">baseline · fingerprint</text>
+<rect class="qa" x="915" y="40" width="155" height="60" rx="6"/><text class="t w" x="992" y="66" text-anchor="middle">Karar</text><text class="ws" x="992" y="86" text-anchor="middle">yeni issue sayısı</text>
+</g>
+<line class="ln" x1="175" y1="70" x2="197" y2="70" marker-end="url(#a2)"/>
+<line class="ln" x1="354" y1="70" x2="376" y2="70" marker-end="url(#a2)"/>
+<line class="ln" x1="533" y1="70" x2="555" y2="70" marker-end="url(#a2)"/>
+<line class="ln" x1="712" y1="70" x2="734" y2="70" marker-end="url(#a2)"/>
+<line class="ln" x1="891" y1="70" x2="913" y2="70" marker-end="url(#a2)"/>
+<path class="ln" d="M992,100 V150 H349"/>
+<line class="ln" x1="349" y1="150" x2="349" y2="198" marker-end="url(#a2)"/><text class="lblp" x="357" y="180">issue var · n &lt; N</text>
+<line class="ln" x1="670" y1="150" x2="670" y2="198" marker-end="url(#a2)"/><text class="lblp" x="678" y="180">issue var · n = N</text>
+<path class="lq" d="M992,150 V198" marker-end="url(#a2)"/><text class="lblp" x="1000" y="180">PASS</text>
+<rect class="own" x="199" y="200" width="300" height="60" rx="6"/><text class="t" x="349" y="226" text-anchor="middle">Feedback → aynı oturum</text><text class="s" x="349" y="246" text-anchor="middle">rule · konum · mesaj · n+1</text>
+<rect class="ext" x="560" y="200" width="220" height="60" rx="6"/><text class="t" x="670" y="226" text-anchor="middle">BLOCK</text><text class="s" x="670" y="246" text-anchor="middle">candidate izole kalır</text>
+<rect class="qa" x="880" y="200" width="200" height="60" rx="6"/><text class="t w" x="980" y="226" text-anchor="middle">PROMOTE</text><text class="ws" x="980" y="246" text-anchor="middle">sadece session diff'i</text>
+<path class="lq" d="M230,200 V102" marker-end="url(#a2)"/><text class="lblp" x="222" y="160" text-anchor="end">düzeltme</text>
+</svg>
+</div>
+<figcaption>Agent'ın "düzelttim" demesi kanıt sayılmaz; her turda Sonar yeniden çalışır. PASS yalnızca analiz edilen content hash için geçerlidir; analiz öncesi ve sonrası hash farklıysa sonuç atılır.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band" id="gateway">
+<div class="in">
+<h2>LLM Gateway, şirket LLM'ini kullanan her istemcide aynı döngüyü kurar</h2>
+<p>İstemcinin hook desteği olması gerekmez. Gateway, modelin araç çağrısı içermeyen cevabını "agent bitirmek üzere" sinyali sayar. Bu cevabı bekletir, kapıyı çalıştırır, issue varsa feedback'i konuşmaya ekleyip LLM'i kendisi yeniden çağırır. Model, istemcinin kendi araçlarıyla düzeltme yapar.</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 1100 650" role="img" aria-label="İstemci, Gateway, Core ve Sonar, Şirket LLM'i arasındaki mesaj sırası: final cevap bekletilir, kapıda issue bulunursa feedback eklenip LLM yeniden çağrılır, PASS sonrası final cevap istemciye iletilir.">
+<defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+<rect class="hl" x="20" y="284" width="1060" height="182" rx="6"/>
+<text class="s" x="28" y="304">Kapı:</text><text class="s" x="28" y="320">issue var</text>
+<rect class="hl" x="20" y="526" width="1060" height="90" rx="6"/>
+<text class="s" x="28" y="546">Kapı:</text><text class="s" x="28" y="562">PASS</text>
+<g id="seq"></g>
+</svg>
+</div>
+<figcaption>İstemcinin geçmişinde gateway'in eklediği feedback mesajı yoktur; gateway sonraki isteklerde onu yeniden yerleştirir. Cline/Roo gibi kendi "tamamlandı" aracını kullanan istemciler için final sinyali profili ayarlanır. Araç çağrısı yapmayan sohbet istemcilerinde gateway geçirgendir ve yalnızca kapı uygulanır.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band alt" id="hook">
+<div class="in two">
+<div>
+<h2>Claude Code ve Copilot tek bir hook programını paylaşır</h2>
+<p>İki agent da <code>Stop</code> olayında <code>{"decision":"block","reason":"…"}</code> cevabını destekler; <code>reason</code> bir sonraki turun prompt'u olur. <code>qa-hook</code> karar vermez, <code>session_id</code> ile Core'a sorar.</p>
+<ul class="c">
+<li><b>Limit dolunca</b> agent'ın durmasına izin verilir; kod BLOCK olarak izole kalır.</li>
+<li><b>Core'a ulaşılamazsa</b> agent bloklanmaz, "doğrulanmadı" işareti yazılır; promotion olmaz.</li>
+<li><b>Analiz uzun sürerse</b> "analiz sürüyor" ile block edilir; bu tur sayaca eklenmez.</li>
+<li><b>Copilot hook'ları Preview'da:</b> kurulumda test turu geçmeden Strict Mode açılmaz.</li>
+</ul>
+</div>
+<div class="panel">
+<h3>Stop anında qa-hook</h3>
+<pre>stdin  ← { session_id, cwd, stop_hook_active, … }
+POST   → Core /v1/sessions/{id}/stop
+Core   : git diff → Sonar → karşılaştır → karar
+stdout → PASS   : {}                       (agent durur)
+         ISSUE  : {"decision":"block",
+                   "reason":"&lt;feedback payload&gt;"}
+         LİMİT  : {}  + session = BLOCKED
+         HATA   : {}  + pending işareti</pre>
+</div>
+</div>
+</section>
+
+<section class="band" id="izolasyon">
+<div class="in">
+<h2>İki izolasyon stratejisi: agent nerede yazabiliyorsa ona göre</h2>
+<p>Claude Code ayrı bir worktree'de çalıştırılabilir. Copilot ve VS Code içindeki istemciler açık workspace'e yazar; onlar için başlangıç durumu kaydedilir ve PASS gelmezse geri alınır.</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 1100 290" role="img" aria-label="Solda WORKTREE: agent candidate worktree'ye yazar, PASS'te yalnızca session diff'i ana workspace'e aktarılır. Sağda SNAPSHOT_REVERT: oturum başında snapshot alınır, agent ana workspace'e yazar, BLOCK'ta revert yapılır ve candidate.patch saklanır.">
+<defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+<text class="t" x="20" y="24">WORKTREE · Claude Code, Managed Runtime</text>
+<rect class="ext" x="20" y="50" width="220" height="60" rx="6"/><text class="t" x="130" y="76" text-anchor="middle">Ana workspace</text><text class="s" x="130" y="96" text-anchor="middle">dokunulmaz</text>
+<rect class="own" x="300" y="50" width="220" height="60" rx="6"/><text class="t" x="410" y="76" text-anchor="middle">Candidate worktree</text><text class="s" x="410" y="96" text-anchor="middle">agent burada yazar</text>
+<line class="ln" x1="240" y1="80" x2="298" y2="80" marker-end="url(#a4)"/>
+<rect class="qa" x="300" y="160" width="220" height="50" rx="6"/><text class="t w" x="410" y="191" text-anchor="middle">Sonar PASS?</text>
+<line class="ln" x1="410" y1="110" x2="410" y2="158" marker-end="url(#a4)"/>
+<path class="lq" d="M300,185 H130 V112" marker-end="url(#a4)"/><text class="lbl" x="140" y="176">PASS: session diff'i aktarılır</text>
+<line class="ln" x1="410" y1="210" x2="410" y2="248" marker-end="url(#a4)"/><text class="lbl" x="410" y="270" text-anchor="middle">BLOCK: worktree korunur</text>
+<line x1="555" y1="10" x2="555" y2="280" stroke="var(--rule)" stroke-width="1.5"/>
+<text class="t" x="580" y="24">SNAPSHOT_REVERT · Copilot, Gateway istemcileri</text>
+<rect class="own" x="580" y="50" width="200" height="60" rx="6"/><text class="t" x="680" y="76" text-anchor="middle">Snapshot</text><text class="s" x="680" y="96" text-anchor="middle">base commit + stash ref</text>
+<rect class="ext" x="840" y="50" width="240" height="60" rx="6"/><text class="t" x="960" y="76" text-anchor="middle">Ana workspace</text><text class="s" x="960" y="96" text-anchor="middle">agent buraya yazar</text>
+<line class="ln" x1="780" y1="80" x2="838" y2="80" marker-end="url(#a4)"/><text class="lbl" x="809" y="70" text-anchor="middle">önce</text>
+<rect class="qa" x="840" y="160" width="240" height="50" rx="6"/><text class="t w" x="960" y="191" text-anchor="middle">Sonar PASS?</text>
+<line class="ln" x1="960" y1="110" x2="960" y2="158" marker-end="url(#a4)"/>
+<rect class="ext" x="580" y="160" width="200" height="50" rx="6"/><text class="t" x="680" y="182" text-anchor="middle">Revert</text><text class="s" x="680" y="200" text-anchor="middle">+ candidate.patch</text>
+<line class="ln" x1="840" y1="185" x2="782" y2="185" marker-end="url(#a4)"/><text class="lbl" x="811" y="232" text-anchor="middle">BLOCK</text>
+<line class="lq" x1="960" y1="210" x2="960" y2="248" marker-end="url(#a4)"/><text class="lbl" x="960" y="270" text-anchor="middle">PASS: değişiklik kalır</text>
+</svg>
+</div>
+<figcaption>SNAPSHOT_REVERT'te kullanıcı aynı dosyayı elle düzenlerse oturum CONFLICTED olur ve otomatik revert yapılmaz. Geri alınan değişiklik silinmez, <code>.qualityagent/sessions/&lt;id&gt;/candidate.patch</code> olarak saklanır.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band alt" id="kapi">
+<div class="in two">
+<div>
+<h2>Kapı yalnızca kanıtla açılır</h2>
+<p>Varsayılan policy <code>ZERO_NEW_ISSUES</code>: AI'nın getirdiği yeni issue sayısı sıfır olmalı. Önceden var olan, değişiklikten etkilenmeyen issue'lar engel değildir. Daha katı seçenek <code>ZERO_ISSUES_IN_TOUCHED_FILES</code>.</p>
+<pre>PASS ancak:
+  provider sağlıklı
+  VE analiz tamamlandı
+  VE hash(önce) = hash(sonra) = candidate hash
+  VE değişen dosyaların IDE buffer'ı kaydedilmiş
+  VE assurance ≥ seçilen minimum
+  VE baseline geçerli
+  VE engelleyen yeni issue = 0
+  VE analiz edilmemiş değişen dosya yok</pre>
+</div>
+<div>
+<h3>Baseline: sadece dokunulan dosyalar, ihtiyaç anında</h3>
+<p>Değişen her dosyanın başlangıç sürümü kısa ömürlü bir baseline worktree'de aynı provider ve profil ile analiz edilir, sonuç content hash ile cache'lenir. Baseline üretilemezse varsayılan davranış BLOCK'tur.</p>
+<h3>Fingerprint: satır numarasına güvenmez</h3>
+<pre>sha256( ruleKey + yol + maskelenmiş mesaj
+      + satır içeriği hash'i + ±2 satır bağlam hash'i )</pre>
+<p style="margin-top:12px">Bağlam değişip satır aynıysa issue eski sayılır; ancak AI'nın değiştirdiği hunk içindeyse yine engeldir.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="matris">
+<div class="in">
+<h2>Dört entegrasyon yolunun hepsi Strict Mode'u karşılıyor; biri tahmine dayanıyor</h2>
+<p>Gateway'de oturum kimliği API'den gelmez, konuşmanın başından çıkarılır. Bu yüzden zayıf noktası oturum tespitidir.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Yetenek</th><th>Claude Code</th><th>VS Code Copilot</th><th>LLM Gateway</th><th>Managed Runtime</th></tr></thead>
+<tbody>
+<tr><td>Oturum tespiti</td><td class="y">session_id</td><td class="y">session_id</td><td class="w">Heuristik / header</td><td class="y">Kendi oturumu</td></tr>
+<tr><td>Dosya değişikliği</td><td class="y">PostToolUse + Git</td><td class="y">PostToolUse + Git</td><td class="y">Git</td><td class="y">Kendi araçları</td></tr>
+<tr><td>İzolasyon</td><td>WORKTREE</td><td>SNAPSHOT_REVERT</td><td>SNAPSHOT_REVERT</td><td>WORKTREE</td></tr>
+<tr><td>Bitişi engelleme</td><td class="y">Stop hook</td><td class="w">Stop hook (Preview)</td><td class="y">Final cevabı bekletme</td><td class="y">Kendi döngüsü</td></tr>
+<tr><td>Aynı oturuma feedback</td><td class="y">reason</td><td class="y">reason</td><td class="y">Mesaj enjeksiyonu</td><td class="y">Kendi bağlamı</td></tr>
+<tr><td>Varsayılan mod</td><td>Strict</td><td>Strict, test geçerse</td><td>Strict (araç çağıran istemci) · Assisted</td><td>Strict</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="moduller">
+<div class="in two">
+<div>
+<h2>Rust workspace: tek binary daemon, ayrı küçük hook binary'si</h2>
+<p>İş mantığı tek yerde, Rust crate'lerinde durur. VS Code eklentisi yalnızca arayüz ve kurulumdur; IntelliJ eklentisi Phase 5'te aynı Core API'sine bağlanır.</p>
+<ul class="c">
+<li><b>Core API:</b> 127.0.0.1 üzerinde HTTP + WebSocket, istek başına token; port ve token <code>~/.qualityagent/runtime.json</code> (0600).</li>
+<li><b>Daemon'u başlatan:</b> VS Code eklentisi; eklenti yoksa ilk <code>qa-hook</code> çağrısı.</li>
+<li><b>Bağımlılıklar:</b> Git CLI, Java (Sonar MCP Server için), SonarQube for IDE.</li>
+</ul>
+</div>
+<div>
+<button class="copy" id="cp" type="button">Yapıyı kopyala</button>
+<pre id="tree">qualityagent/
+├─ Cargo.toml                 # workspace
+├─ crates/
+│  ├─ qa-core/                # daemon: axum API, oturumlar, loop, gate
+│  ├─ qa-domain/              # tipler: Session, Finding, Policy, Event
+│  ├─ qa-sonar/               # SonarProvider, rmcp istemcisi, normalizer
+│  ├─ qa-git/                 # worktree, snapshot, diff, rename, hash
+│  ├─ qa-baseline/            # baseline cache, fingerprint, karşılaştırma
+│  ├─ qa-gateway/             # OpenAI-compatible proxy, SSE, final sinyali
+│  ├─ qa-store/               # SQLite şema, audit
+│  └─ qa-hook/                # Claude Code + Copilot hook binary'si
+├─ clients/
+│  └─ vscode/                 # TypeScript eklenti: panel, kurulum, durum
+├─ config/
+│  └─ qualityagent.example.yaml
+└─ tests/
+   └─ acceptance/             # AT-01 … AT-23 senaryoları</pre>
+</div>
+</div>
+</section>
+
+<section class="band" id="fazlar">
+<div class="in">
+<h2>Phase 0'ın ilk adımı tüm planı belirler</h2>
+<p>Sonar IDE bridge ayrı bir worktree'deki dosyaları analiz edemezse, tüm agent'lar için SNAPSHOT_REVERT varsayılan olur. Bu yüzden ilk kod bu testi yapacak.</p>
+<div class="phases">
+<div class="ph go"><b>Phase 0 · adım 1</b><div>Go/no-go: VS Code + SonarQube for IDE + MCP Server ile ana workspace, multi-root worktree ve workspace dışı worktree dosyalarında <code>analyze_file_list</code>. Disk mi buffer mı okunuyor, otomatik analiz etkisi, port keşfi.</div></div>
+<div class="ph"><b>Phase 0 · adım 2–3</b><div>Rust <code>qa-hook</code> + minimal Core ile Claude Code Stop → Sonar → block → düzeltme → PASS. Aynı hook'un Copilot'ta çalıştığının doğrulanması.<small>Çıkış: Claude Code ile uçtan uca döngü.</small></div></div>
+<div class="ph"><b>Phase 0 · adım 4–5</b><div>Şirket LLM'i önünde minimal gateway, en az iki istemciyle (ör. Continue, Cline). Lazy baseline ve fingerprint denemesi.<small>Çıkış: Gateway üzerinden en az bir istemciyle uçtan uca döngü.</small></div></div>
+<div class="ph"><b>Phase 1</b><div>Sonar Core: provider arayüzü, MCP süreç yönetimi, sağlık ve yetenek keşfi, normalizer, SQLite şeması.</div></div>
+<div class="ph"><b>Phase 2</b><div>Oturum ve Git izolasyonu: worktree, snapshot/revert, candidate.patch, conflict tespiti, baseline.</div></div>
+<div class="ph"><b>Phase 3</b><div>Recursive feedback: hook adapter'ları, gateway ve final sinyali profilleri, loop geçmişi; ardından opsiyonel Managed Runtime.</div></div>
+<div class="ph"><b>Phase 4</b><div>Quality Gate ve promotion: PASS/BLOCK durum makinesi, hash doğrulama, promotion, override, audit.</div></div>
+<div class="ph"><b>Phase 5</b><div>Ürünleştirme: VS Code paneli ve kurulum sihirbazları; IntelliJ eklentisi aynı Core'a bağlanır.</div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="riskler">
+<div class="in">
+<h2>Doğrulanmamış dört varsayım var; hepsi Phase 0'da test ediliyor</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Risk</th><th>Olursa</th><th>Önlem</th></tr></thead>
+<tbody>
+<tr><td>IDE bridge worktree dosyalarını analiz edemez</td><td>WORKTREE stratejisi kullanılamaz</td><td>SNAPSHOT_REVERT veya ayrı VS Code penceresi</td></tr>
+<tr><td>Gateway oturum tespiti, istemci konuşmayı özetleyince kopar</td><td>Döngü yarıda kalır</td><td>Oturum INTERRUPTED; kapı yine korur; header destekleyen istemciler</td></tr>
+<tr><td>İstemciye özel final sinyalleri</td><td>Gateway turu yanlış anda keser</td><td>İstemci başına final sinyali profili</td></tr>
+<tr><td>VS Code hook'ları Preview'da değişir</td><td>Copilot Strict Mode kırılır</td><td>Kurulumda test turu; geçmezse Assisted</td></tr>
+<tr><td>IDE buffer ile disk farklı</td><td>Yanlış PASS</td><td>Analiz öncesi ve sonrası hash, dirty buffer kontrolü</td></tr>
+<tr><td>Yerel analiz kapsamı server analizinden dar</td><td>Beklenen güvence verilmez</td><td>Assurance seviyesi UI'da ve audit'te açıkça yazılır</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band ok" id="onay">
+<div class="in">
+<h2>Onayınızla bu kararlarla geliştirmeye başlıyoruz</h2>
+<p>Onay verirseniz ilk iş Phase 0 adım 1'in test düzeneği ve Rust workspace iskeleti olacak. Değiştirmek istediğiniz satırı belirtmeniz yeterli.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Konu</th><th>Önerilen karar</th></tr></thead>
+<tbody>
+<tr><td>Core</td><td>Rust daemon; tokio + axum; SQLite; rmcp ile Sonar MCP istemcisi</td></tr>
+<tr><td>İlk IDE</td><td>VS Code; IntelliJ Phase 5</td></tr>
+<tr><td>Agent yolları</td><td>Claude Code ve Copilot için ortak qa-hook; şirket LLM'i için istemciden bağımsız gateway; Managed Runtime sonra</td></tr>
+<tr><td>Sonar</td><td>SonarQube for IDE + resmi MCP Server bridge; server analizi sonraki faz</td></tr>
+<tr><td>Taban güvence</td><td>Sonar PASS olmadan kod kalıcı olmaz; hook çalışmasa bile</td></tr>
+<tr><td>Varsayılan policy</td><td>ZERO_NEW_ISSUES, 5 düzeltme turu, baseline yoksa BLOCK</td></tr>
+<tr><td>İzolasyon</td><td>Agent'a göre WORKTREE veya SNAPSHOT_REVERT</td></tr>
+<tr><td>Phase 0 sırası</td><td>Önce IDE bridge go/no-go testi, sonra Claude Code, Copilot ve gateway</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<script>
+{
+const seq=document.getElementById('seq');
+const X={C:120,G:420,S:700,L:980};
+const heads=[['C','İstemci'],['G','QualityAgent Gateway'],['S','Core · Sonar'],['L',"Şirket LLM'i"]];
+const own={G:1,S:1};
+const msgs=[
+['C','G','chat/completions + tools'],
+['G','L','aynen iletir'],
+['L','G','tool_calls: dosya düzenle'],
+['G','C','akışla iletir · istemci yazar'],
+['C','G','araç sonucuyla yeni istek'],
+['G','L','iletir'],
+['L','G','final cevap (tool_calls yok)'],
+['G','S','gate: git diff + Sonar',1],
+['S','G','2 yeni issue · tur 1/5',1],
+['G','L','geçmiş + feedback mesajı',1],
+['L','G','tool_calls: düzeltme'],
+['G','C','iletir · istemci düzeltir'],
+['C','G','yeni istek · feedback yeniden eklenir'],
+['G','L','iletir'],
+['L','G','final cevap'],
+['G','S','gate',1],
+['S','G','PASS',1],
+['G','C','bekletilen final cevap iletilir',1]
+];
+let h='';
+for(const [k,n] of heads){
+  const x=X[k];
+  h+=`<rect class="${own[k]?'own':'ext'}" x="${x-100}" y="20" width="200" height="40" rx="6"/><text class="t" x="${x}" y="46" text-anchor="middle">${n}</text><line class="life" x1="${x}" y1="60" x2="${x}" y2="640"/>`;
+}
+msgs.forEach(([a,b,t,q],i)=>{
+  const y=94+i*30, x1=X[a], x2=X[b], d=x2>x1?1:-1;
+  const inHl=(i>=7&&i<=12)||(i>=15);
+  h+=`<line class="${q?'lq':'ln'}" x1="${x1+d*4}" y1="${y}" x2="${x2-d*6}" y2="${y}" marker-end="url(#a3)"/>`;
+  h+=`<text class="${inHl?'lblp':'lbl'}" x="${(x1+x2)/2}" y="${y-7}" text-anchor="middle">${t}</text>`;
+});
+seq.innerHTML=h;
+const cp=document.getElementById('cp');
+cp.addEventListener('click',async()=>{
+  try{await navigator.clipboard.writeText(document.getElementById('tree').textContent);cp.textContent='Kopyalandı';}
+  catch(e){cp.textContent='Kopyalanamadı';}
+  setTimeout(()=>{cp.textContent='Yapıyı kopyala'},1800);
+});
+for(const t of document.querySelectorAll('table.stack')){
+  const hd=[...t.querySelectorAll('thead th')].map(th=>th.textContent);
+  for(const r of t.querySelectorAll('tbody tr'))[...r.cells].forEach((c,i)=>c.dataset.l=hd[i]||'');
+}
+}
+</script>
+</body>
+</html>

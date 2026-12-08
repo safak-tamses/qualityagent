@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "QualitySession",
+  "type": "object",
+  "properties": {
+    "agent": {
+      "$ref": "#/$defs/AgentBinding"
+    },
+    "baseCommit": {
+      "description": "Oturum başındaki commit.",
+      "type": "string"
+    },
+    "candidateRoot": {
+      "description": "Agent'ın yazdığı kök: worktree'de candidate yolu, snapshot-revert'te repo kökü.",
+      "type": "string"
+    },
+    "createdAt": {
+      "type": "string"
+    },
+    "enforcement": {
+      "$ref": "#/$defs/EnforcementMode"
+    },
+    "id": {
+      "$ref": "#/$defs/SessionId"
+    },
+    "isolation": {
+      "$ref": "#/$defs/IsolationStrategy"
+    },
+    "maxRepairLoops": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "minimumAssurance": {
+      "$ref": "#/$defs/AssuranceLevel"
+    },
+    "preexistingDirty": {
+      "description": "SnapshotRevert'te oturum başında zaten kirli olan dosyalar (kullanıcıya ait).",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "promptHash": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "repairCount": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "repoRoot": {
+      "description": "Kullanıcının asıl repository kökü (mutlak).",
+      "type": "string"
+    },
+    "snapshotRef": {
+      "description": "SnapshotRevert'te başlangıç durumunu tutan ref (stash commit veya HEAD).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "state": {
+      "$ref": "#/$defs/SessionState"
+    },
+    "updatedAt": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "repoRoot",
+    "candidateRoot",
+    "agent",
+    "isolation",
+    "enforcement",
+    "baseCommit",
+    "minimumAssurance",
+    "maxRepairLoops",
+    "repairCount",
+    "state",
+    "createdAt",
+    "updatedAt"
+  ],
+  "$defs": {
+    "AgentBinding": {
+      "description": "Coding agent'ın kodu nerede ve nasıl ürettiği.",
+      "type": "object",
+      "properties": {
+        "adapter": {
+          "description": "Adapter kimliği: `claude-code`, `copilot-vscode`, `llm-gateway`, `managed-runtime`.",
+          "type": "string"
+        },
+        "externalSessionId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExternalSessionId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "adapter"
+      ]
+    },
+    "AssuranceLevel": {
+      "description": "Analizin kapsamı/güvence seviyesi (MVP §4.3). Sıralama anlamlıdır.",
+      "type": "string",
+      "enum": [
+        "IDE_LOCAL",
+        "IDE_CONNECTED",
+        "SERVER_ANALYSIS"
+      ]
+    },
+    "EnforcementMode": {
+      "description": "Platform §9: sistemin gerçekte ne kadar kontrol uyguladığı. Sıralama anlamlıdır.",
+      "type": "string",
+      "enum": [
+        "advisory",
+        "assisted",
+        "strict"
+      ]
+    },
+    "ExternalSessionId": {
+      "description": "Dış coding agent'ın kendi oturum kimliği (ör. Claude Code `session_id`).",
+      "type": "string"
+    },
+    "IsolationStrategy": {
+      "description": "Aday değişikliklerin nasıl izole edildiği (MVP tasarımı §6.2.1).",
+      "oneOf": [
+        {
+          "description": "Agent ayrı bir git worktree'de çalışır. Strict için zorunlu (platform karar 4).",
+          "type": "string",
+          "const": "worktree"
+        },
+        {
+          "description": "Agent ana workspace'e yazar; başlangıç durumu kaydedilir, gate geçmezse geri alınır.\nEn fazla Assisted enforcement sağlar.",
+          "type": "string",
+          "const": "snapshot-revert"
+        }
+      ]
+    },
+    "SessionId": {
+      "description": "QualityAgent oturumu (bir kullanıcı isteği ve onun tüm remediation turları).",
+      "type": "string"
+    },
+    "SessionState": {
+      "description": "Platform §4.2 durumları + MVP'nin eklediği Interrupted / Conflicted.",
+      "type": "string",
+      "enum": [
+        "CREATED",
+        "ACTIVE",
+        "VALIDATING",
+        "REMEDIATING",
+        "REVALIDATING",
+        "PASSED",
+        "PROMOTED",
+        "BLOCKED",
+        "NEEDS_APPROVAL",
+        "FAILED",
+        "CANCELLED",
+        "INTERRUPTED",
+        "CONFLICTED"
+      ]
+    }
+  }
+}
