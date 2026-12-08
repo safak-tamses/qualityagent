@@ -193,3 +193,32 @@ fn sse_chunk_conversion() {
     assert!(c[0].contains("\"index\":0") && c[0].contains("\"tool_calls\""));
     assert!(c[1].contains("\"finish_reason\":\"tool_calls\""));
 }
+
+/// Aynı sistem + kullanıcı mesajıyla başlayan ikinci bir konuşma aynı kimliğe düşer; yeni istem
+/// yine de `PromptSubmitted` göndermeli (snapshot tool'lardan önce) ve eski enjeksiyonlar
+/// yeni konuşmaya eklenmemeli.
+#[tokio::test]
+async fn new_prompt_with_same_prefix_reopens_session_and_drops_stale_injections() {
+    let (up, u) = start_upstream(vec![
+        json!({"role": "assistant", "content": "v1"}),
+        json!({"role": "assistant", "content": "v1 fixed"}),
+        json!({"role": "assistant", "content": null, "tool_calls": [{"id": "t9", "type": "function", "function": {"name": "write_file", "arguments": "{}"}}]}),
+        json!({"role": "assistant", "content": "second done"}),
+    ])
+    .await;
+    let g = gate(vec![Directive::Continue { reason: "fix".into() }]);
+    let gw = start_gateway(up, g.clone()).await;
+    let start = json!([{"role": "system", "content": "sys"}, {"role": "user", "content": "write code"}]);
+    post_json(format!("{gw}/v1/chat/completions"), json!({"model": "m", "messages": start.clone(), "tools": tools()})).await;
+    // İkinci, bağımsız konuşma: aynı başlangıç.
+    post_json(format!("{gw}/v1/chat/completions"), json!({"model": "m", "messages": start, "tools": tools()})).await;
+    let mut next = vec![json!({"role": "system", "content": "sys"}), json!({"role": "user", "content": "write code"})];
+    next.push(json!({"role": "assistant", "content": null, "tool_calls": [{"id": "t9", "type": "function", "function": {"name": "write_file", "arguments": "{}"}}]}));
+    next.push(json!({"role": "tool", "tool_call_id": "t9", "content": "ok"}));
+    post_json(format!("{gw}/v1/chat/completions"), json!({"model": "m", "messages": next, "tools": tools()})).await;
+    let ev = g.events.lock().unwrap();
+    assert_eq!(ev.iter().filter(|e| **e == EventType::PromptSubmitted).count(), 2, "ikinci konuşma da istemde bildirildi");
+    let seen = u.seen.lock().unwrap();
+    let last = seen.last().unwrap()["messages"].as_array().unwrap();
+    assert_eq!(last.len(), 4, "eski konuşmanın enjeksiyonları eklenmedi");
+}

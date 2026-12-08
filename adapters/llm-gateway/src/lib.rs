@@ -5,7 +5,7 @@
 //! çevirerek QualityAgent döngüsüne girer; istemciye özel entegrasyon gerekmez.
 //!
 //! Akış:
-//! 1. Konuşmanın ilk isteği → `PromptSubmitted` (oturum + snapshot).
+//! 1. Konuşmanın ilk isteği ve her yeni kullanıcı istemi → `PromptSubmitted` (oturum + snapshot).
 //! 2. Upstream cevabı tool çağrısı içeriyorsa istemciye aynen döner (agent çalışıyor).
 //! 3. Cevap **final** ise (profil: tool çağrısı yok / `attempt_completion`)
 //!    istemciye gönderilmez; `TurnCompleted` ile gate çalıştırılır.
@@ -249,7 +249,17 @@ impl Gateway {
             .unwrap_or_else(|| conversation_id(&client_messages, &cwd));
 
         let first = self.seen.lock().unwrap_or_else(|p| p.into_inner()).insert(conv.clone());
-        if first {
+        // Geçmiş `user` ile bitiyorsa yeni bir istem gelmiştir (tool sonucu değil): Core'a araçlar
+        // çalışmadan bildirilir ki snapshot doğru anda alınsın. Aynı başlangıca sahip yeni bir
+        // konuşma (kimlik çakışması) ya da geriye sarılmış geçmiş de böyle yakalanır.
+        let new_prompt = client_messages.last().is_some_and(|m| m["role"] == "user");
+        if new_prompt && !first {
+            let len = client_messages.len();
+            if let Some(list) = self.injections.lock().unwrap_or_else(|p| p.into_inner()).get_mut(&conv) {
+                list.retain(|i| i.anchor < len);
+            }
+        }
+        if first || new_prompt {
             let last_user =
                 client_messages.iter().rev().find(|m| m["role"] == "user").map(|m| content_text(&m["content"])).unwrap_or_default();
             let hash = format!("sha256:{}", hex::encode(Sha256::digest(last_user.as_bytes())));

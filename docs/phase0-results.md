@@ -6,7 +6,7 @@
 | 1b. Gerçek SonarQube for IDE, candidate worktree dosyalarını analiz ediyor mu? (go/no-go) | **Bekliyor: hedef ortam** | VS Code + SonarQube for IDE + geçerli `SONARQUBE_TOKEN` gerekli. Komut: `qa-spike worktree-matrix . <bulgulu-dosya>` ve `qa-spike buffer-test <dosya>`. |
 | 2. Claude Code `Stop` → gate → `block`/`reason` → düzeltme → PASS | **Doğrulandı (2026-12-08)** | Ayrıntılar aşağıda. |
 | 3. Copilot (VS Code agent hooks) | **Bekliyor: hedef ortam** | `qa-hook install copilot` → `.github/hooks/qualityagent.json`. `Stop` sonrası `stop_hook_active=true` gözlendiğinde Core adapter'ı otomatik olarak "doğrulandı" işaretler. |
-| 4. LLM Gateway, iki gerçek istemci | **Kısmen** | Gateway gerçek daemon üzerinden doğrulandı. Sahte OpenAI-compatible upstream ile final tutma, enjeksiyon, yeniden ekleme, SSE keep-alive, limit/BLOCK/revert çalıştı. Continue ve Cline ile deneme hedef ortamda yapılmalı; istemci başına final sinyali profili buraya kaydedilmeli. |
+| 4. LLM Gateway, iki gerçek istemci | **Kısmen: resmi `openai` SDK doğrulandı (2026-12-08)** | Ayrıntılar aşağıda (Adım 4). Kalan: | Gateway gerçek daemon üzerinden doğrulandı. Sahte OpenAI-compatible upstream ile final tutma, enjeksiyon, yeniden ekleme, SSE keep-alive, limit/BLOCK/revert çalıştı. Continue ve Cline ile deneme hedef ortamda yapılmalı; istemci başına final sinyali profili buraya kaydedilmeli. |
 | 5. Lazy baseline fingerprint karşılaştırması | **Doğrulandı (otomatik test)** | `qa-findings` ve `qa-orchestrator` AT-09/AT-10 (önceden var olan bulgu engellemez; satır kayması "yeni" sayılmaz). |
 
 ## Adım 2: Gerçek Claude Code ile hook döngüsü
@@ -57,3 +57,25 @@ Uçtan uca sonuç: `qualityagent serve --provider sonar` → Claude Code `Stop` 
 - Düzeltmeden sonra PASS alındı ve iki dosya ana repoya aktarıldı.
 - Köprüye gönderilen yollar candidate worktree'nin mutlak yollarıydı. Gerçek IDE'nin bu
   yolları kabul edip etmediği 1b'de doğrulanacak.
+
+## Adım 4: Resmi `openai` Python SDK (3.66) ile LLM Gateway
+
+Kurulum:
+- `tools/qa-spike/gateway-e2e/sdk_agent.py`: Continue/Cline'ın yaptığı gibi tool döngüsü yürüten
+  minimal bir istemci. Resmi SDK'yı streaming ve non-streaming modda kullanır.
+- `scripted_llm.py`: senaryolu OpenAI-compatible upstream.
+- Provider: `pattern`.
+
+| Senaryo | Sonuç |
+|---|---|
+| stream / non-stream / stream, art arda üç konuşma | Model önce `eval` yazdı ve final cevap verdi. Gateway final cevabı tuttu, feedback'i enjekte etti, model düzeltmeyi tool çağrısı olarak gönderdi, istemci uyguladı ve PASS alındı. Her çalıştırma ayrı oturumda `PROMOTED` oldu. SDK, keep-alive yorumlarını ve chunk'lanmış `tool_calls`'ı sorunsuz işledi. |
+| Model düzeltmiyor | Bulgu turlar arasında değişmedi, "ilerleme yok" kuralıyla oturum `BLOCKED` oldu. AI'ın yazdığı `calc.js` geri alındı ve `candidate.patch` olarak saklandı. Kullanıcının oturumdan önce oluşturduğu `notes.txt` korundu. |
+
+Bu deneyde bulunup düzeltilen hata:
+- Konuşma kimliği sistem mesajı ile ilk kullanıcı mesajının hash'inden üretiliyor. Aynı başlangıca
+  sahip ikinci bir konuşma, önceki (bitmiş) konuşmayla eşleşti. Bu yüzden oturum dosya yazıldıktan
+  **sonra** açıldı, snapshot AI değişikliğini "kullanıcının değişikliği" saydı ve revert hiçbir
+  şeyi geri almadı.
+- Düzeltme: istemci geçmişi `user` ile bitiyorsa (yeni istem) gateway araçlar çalışmadan önce
+  `PromptSubmitted` gönderir. Geriye sarılmış geçmişte eski enjeksiyonlar atılır.
+- Regresyon testi: `new_prompt_with_same_prefix_reopens_session_and_drops_stale_injections`.
