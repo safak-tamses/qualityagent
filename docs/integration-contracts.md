@@ -24,6 +24,7 @@ Makine tarafından okunabilir şemalar `schemas/` altındadır (`qualityagent sc
 | POST | `/v1/sessions/{id}/cleanup` | → `{ok}` |
 | POST | `/v1/runtime/runs` | `{path, prompt, maxSteps?}` → `SessionView` (Managed Runtime arka planda çalışır) |
 | GET | `/v1/runtime/runs/{sessionId}` | → `{running}` / `{running:false, report}` / `{running:false, error}` |
+| GET | `/v1/ide/open-requests` | → `{paths: [abs...]}`: SonarQube for IDE'nin henüz tanımadığı dosyalar. IDE eklentisi kendi workspace'indekileri arka planda açar (`openTextDocument`). |
 | POST | `/v1/shutdown` | → `{ok}` |
 
 Hata gövdesi `{error, code}` biçimindedir. HTTP kodları:

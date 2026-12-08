@@ -1,0 +1,9 @@
+{
+  "content": [
+    {
+      "text": "{\"findings\":[{\"ruleKey\":\"python:S3776\",\"severity\":\"CRITICAL\",\"message\":\"Refactor this function to reduce its Cognitive Complexity from 17 to the 15 allowed.\",\"filePath\":\"/repo/tools/qa-spike/fake-ide-bridge.py\",\"textRange\":{\"startLine\":7,\"endLine\":7}},{\"ruleKey\":\"python:S1186\",\"severity\":\"CRITICAL\",\"message\":\"Add a nested comment explaining why this method is empty, or complete the implementation.\",\"filePath\":\"/repo/tools/qa-spike/fake-ide-bridge.py\",\"textRange\":{\"startLine\":25,\"endLine\":25}},{\"ruleKey\":\"python:S5332\",\"severity\":\"MINOR\",\"message\":\"Using HTTP protocol is insecure. Use HTTPS instead.\",\"filePath\":\"/repo/tools/qa-spike/fake-ide-bridge.py\",\"textRange\":{\"startLine\":26,\"endLine\":26}}],\"findingsCount\":3}",
+      "type": "text"
+    }
+  ],
+  "isError": false
+}

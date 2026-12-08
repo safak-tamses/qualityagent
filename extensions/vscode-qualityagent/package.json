@@ -41,6 +41,7 @@
           "type": "string", "enum": ["addToWorkspace", "newWindow", "none"], "default": "addToWorkspace",
           "description": "How to open a candidate worktree when a session starts (multi-root keeps SonarQube for IDE analysing it)."
         },
+        "qualityagent.announceFilesToSonar": { "type": "boolean", "default": true, "description": "Open (in the background) files that QualityAgent needs SonarQube for IDE to analyse but that it does not know yet (new files, candidate worktrees)." },
         "qualityagent.showIntermediateFindings": { "type": "boolean", "default": true, "description": "Show blocking findings as diagnostics while the agent is repairing." }
       }
     }

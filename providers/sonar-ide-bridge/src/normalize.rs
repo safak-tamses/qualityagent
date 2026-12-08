@@ -254,6 +254,18 @@ mod tests {
         assert!(empty.recognized && empty.issues.is_empty());
     }
 
+    /// Gerçek SonarQube for IDE 6.5 (VS Code) + MCP Server 1.34 çıktısı (Phase 0, 2026-12-08).
+    #[test]
+    fn real_ide_output_three_python_findings() {
+        let raw: Value = serde_json::from_str(include_str!("../tests/fixtures/analyze_file_list-real-ide-6.5.json")).unwrap();
+        let texts: Vec<String> = raw["content"].as_array().unwrap().iter().filter_map(|c| c["text"].as_str().map(String::from)).collect();
+        let n = normalize(raw.get("structuredContent"), &texts, &["/repo/tools/qa-spike/fake-ide-bridge.py".into()]);
+        assert!(n.recognized);
+        let rules: Vec<&str> = n.issues.iter().map(|i| i.rule.as_str()).collect();
+        assert_eq!(rules, vec!["python:S3776", "python:S1186", "python:S5332"]);
+        assert!(n.issues.iter().all(|i| i.path.as_deref() == Some("/repo/tools/qa-spike/fake-ide-bridge.py") && i.start_line.is_some()));
+    }
+
     #[test]
     fn json_inside_text_and_empty_list_is_recognized() {
         let n = normalize(None, &["Analysis result:\n{\"issues\": []}".into()], &[]);

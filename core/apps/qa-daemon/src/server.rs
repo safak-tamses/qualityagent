@@ -72,6 +72,7 @@ pub fn router(st: AppState) -> Router {
         .route("/adapter-events", post(adapter_event))
         .route("/runtime/runs", post(start_run))
         .route("/runtime/runs/{id}", get(get_run))
+        .route("/ide/open-requests", get(ide_open_requests))
         .route("/shutdown", post(shutdown))
         .route_layer(middleware::from_fn_with_state(st.clone(), auth));
     Router::new().route(&format!("{API_PREFIX}/health"), get(health)).nest(API_PREFIX, api).with_state(st)
@@ -79,6 +80,13 @@ pub fn router(st: AppState) -> Router {
 
 async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")}))
+}
+
+/// SonarQube for IDE'nin henüz tanımadığı, IDE eklentisinin arka planda açması gereken dosyalar
+/// (mutlak yollar). Eklenti yalnızca kendi workspace'indeki yolları açar.
+async fn ide_open_requests() -> Json<serde_json::Value> {
+    let paths: Vec<String> = qa_provider_sonar::IDE_OPEN_REQUESTS.lock().unwrap_or_else(|p| p.into_inner()).iter().cloned().collect();
+    Json(serde_json::json!({ "paths": paths }))
 }
 
 async fn capabilities(State(st): State<AppState>) -> Json<CapabilitiesResponse> {

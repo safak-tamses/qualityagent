@@ -39,6 +39,26 @@ async fn probe(port: u16) -> Option<IdeInstance> {
     tokio::time::timeout(Duration::from_millis(400), fut).await.ok().flatten()
 }
 
+/// Bu IDE penceresi dosyayı kendi workspace'inde tanıyor mu? Köprü, pencerenin
+/// workspace klasörleri dışındaki dosyalar için 500 ("No files belong to any configured
+/// scope") döner; gerçek ortamda `description` boş geldiği için pencere bu yolla bulunur.
+pub async fn accepts_file(port: u16, abs_path: &str, timeout: Duration) -> bool {
+    let fut = async {
+        let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.ok()?;
+        let body = serde_json::json!({ "fileAbsolutePaths": [abs_path] }).to_string();
+        let req = format!(
+            "POST /sonarlint/api/analysis/files HTTP/1.1\r\nHost: localhost:{port}\r\nOrigin: http://localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        s.write_all(req.as_bytes()).await.ok()?;
+        let mut buf = Vec::new();
+        s.read_to_end(&mut buf).await.ok()?;
+        let text = String::from_utf8_lossy(&buf);
+        Some(text.starts_with("HTTP/1.1 200") || text.starts_with("HTTP/1.0 200"))
+    };
+    tokio::time::timeout(timeout, fut).await.ok().flatten().unwrap_or(false)
+}
+
 pub async fn discover() -> Vec<IdeInstance> {
     let mut set = tokio::task::JoinSet::new();
     for p in PORT_RANGE {

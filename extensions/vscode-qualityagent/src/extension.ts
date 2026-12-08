@@ -291,6 +291,21 @@ export async function activate(ctx: vscode.ExtensionContext) {
     pending = setTimeout(() => void currentSession().then(reportDirty), 400);
   };
   ctx.subscriptions.push(vscode.workspace.onDidChangeTextDocument(dirtySoon), vscode.workspace.onDidSaveTextDocument(dirtySoon));
+  // SonarQube for IDE, diskte yeni oluşan JS/TS/Java... dosyalarını (candidate worktree dahil) editörde
+  // açılana kadar tanımaz; Core analiz için gerekenleri bildirir, bu pencerenin workspace'indekiler
+  // arka planda açılır (görünür editör açılmaz). Bkz. docs/phase0-results.md.
+  const announce = async () => {
+    if (!cfg<boolean>("announceFilesToSonar")) { return; }
+    let paths: string[] = [];
+    try { paths = (await client.ideOpenRequests()).paths; } catch { return; }
+    for (const p of paths) {
+      const uri = vscode.Uri.file(p);
+      if (!vscode.workspace.getWorkspaceFolder(uri)) { continue; }
+      try { await vscode.workspace.openTextDocument(uri); } catch { /* dosya silinmiş olabilir */ }
+    }
+  };
+  const announceTimer = setInterval(() => void announce(), 1000);
+  ctx.subscriptions.push({ dispose: () => clearInterval(announceTimer) });
   const timer = setInterval(() => void refresh(), 3000);
   ctx.subscriptions.push({ dispose: () => clearInterval(timer) });
   void ensureDaemon().then(() => refresh());

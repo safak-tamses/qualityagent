@@ -3,8 +3,8 @@
 | Adım | Durum | Kanıt / not |
 |---|---|---|
 | 1a. Gerçek SonarQube MCP Server ↔ QualityAgent (MCP istemcisi, araç keşfi, normalizer, gate) | **Doğrulandı (2026-12-08)** | Resmi `sonarqube-mcp-server-1.34.0.5518.jar` (Java 21) ile. Ayrıntılar aşağıda. |
-| 1b. Gerçek SonarQube for IDE, candidate worktree dosyalarını analiz ediyor mu? (go/no-go) | **Bekliyor: hedef ortam** | VS Code + SonarQube for IDE + geçerli `SONARQUBE_TOKEN` gerekli. Komut: `qa-spike worktree-matrix . <bulgulu-dosya>` ve `qa-spike buffer-test <dosya>`. |
-| 2. Claude Code `Stop` → gate → `block`/`reason` → düzeltme → PASS | **Doğrulandı (2026-12-08)** | Ayrıntılar aşağıda. |
+| 1b. Gerçek SonarQube for IDE, candidate worktree dosyalarını analiz ediyor mu? (go/no-go) | **GO, koşullu (2026-12-08)** | VS Code 1.143 + SonarQube for IDE 6.5.0 + MCP Server 1.34. Koşullar ve bulunan üç fail-open açığının düzeltmeleri aşağıda (Adım 1b). `buffer-test` editör etkileşimi gerektirdiği için şirket ortamında yapılacak. |
+| 2. Claude Code `Stop` → gate → `block`/`reason` → düzeltme → PASS | **Doğrulandı (2026-12-08), gerçek Sonar ile de** | Pattern provider ile (Adım 2) ve tamamen gerçek araçlarla (Adım 1b sonu). |
 | 3. Copilot (VS Code agent hooks) | **Bekliyor: hedef ortam** | `qa-hook install copilot` → `.github/hooks/qualityagent.json`. `Stop` sonrası `stop_hook_active=true` gözlendiğinde Core adapter'ı otomatik olarak "doğrulandı" işaretler. |
 | 4. LLM Gateway, iki gerçek istemci | **Kısmen: resmi `openai` SDK doğrulandı (2026-12-08)** | Ayrıntılar aşağıda (Adım 4). Kalan: Continue ve Cline ile gerçek şirket LLM'ine karşı deneme; istemci başına final sinyali profili buraya kaydedilmeli. |
 | 5. Lazy baseline fingerprint karşılaştırması | **Doğrulandı (otomatik test)** | `qa-findings` ve `qa-orchestrator` AT-09/AT-10 (önceden var olan bulgu engellemez; satır kayması "yeni" sayılmaz). |
@@ -79,3 +79,74 @@ Bu deneyde bulunup düzeltilen hata:
 - Düzeltme: istemci geçmişi `user` ile bitiyorsa (yeni istem) gateway araçlar çalışmadan önce
   `PromptSubmitted` gönderir. Geriye sarılmış geçmişte eski enjeksiyonlar atılır.
 - Regresyon testi: `new_prompt_with_same_prefix_reopens_session_and_drops_stale_injections`.
+
+## Adım 1b: Gerçek SonarQube for IDE (VS Code), 2026-12-08
+
+Ortam:
+- macOS, VS Code 1.143, SonarQube for IDE 6.5.0 (standalone, connected mode yok), SonarQube MCP
+  Server 1.34 (jar, Java 21).
+- Üç VS Code penceresi açıktı (port 64120–64122).
+- MCP sunucusu için `SONARQUBE_ORG` ve geçici bir token verildi. IDE köprüsü için geçerli bir token
+  gerekmiyor.
+
+`qa-spike worktree-matrix . tools/qa-spike/fake-ide-bridge.py` (port 64121):
+
+| Konum | Sonuç |
+|---|---|
+| (a) ana workspace | 3 bulgu (python:S3776, S1186, S5332) |
+| (b) workspace içindeki candidate worktree (`.qualityagent/...`, `info/exclude`) | **3 bulgu: GO** |
+| (c) workspace dışı worktree | köprü 500 ("No files belong to any configured scope"). MCP `isError`, gate UNKNOWN (fail-closed). |
+
+Gerçek ortamda bulunan ve düzeltilen sorunlar:
+
+1. **`.gitignore`'lu dosyalar sessizce "0 bulgu" döner (fail-open).**
+   - Köprü bu dosyaları indekslemez (`inputFiles: []`), ama başarılı ve boş bir sonuç döner.
+   - Bu repoda `.gitignore` içinde `.qualityagent/` vardı; bu yüzden candidate hiç analiz
+     edilmeden temiz görünüyordu.
+   - `.git/info/exclude` köprü tarafından dikkate **alınmıyor**. QualityAgent kendi klasörünü bu
+     yolla gizlediği için tasarım geçerli.
+   - Düzeltme: provider analizden önce `.gitignore` kurallarını kontrol eder (`ide_ignored`). Yok
+     sayılan dosya analiz edilmemiş sayılır ve gate UNKNOWN verir.
+   - Kullanıcıya not: `.qualityagent/` dizinini `.gitignore`'a **eklemeyin**.
+2. **Yeni JS/TS/Java dosyaları editörde açılana kadar tanınmaz.**
+   - SonarQube for IDE (VS Code) diskte yeni oluşan dosyaları yalnızca `**/*.py` ve
+     yaml/txt/toml/tpl için izler.
+   - Candidate worktree'deki tüm dosyalar ve agent'ın yazdığı yeni dosyalar bu yüzden
+     "No files were found to be indexed" hatası alır. Var olan `.ts` dosyası ana workspace'te
+     analiz edilirken candidate'taki aynı dosya edilmedi.
+   - Düzeltme:
+     - Provider tanımadığı dosyayı `/v1/ide/open-requests` listesine ekler ve tekrar dener
+       (8 × 2 sn).
+     - QualityAgent VS Code eklentisi bu listeyi saniyede bir okur. Kendi workspace'indeki
+       dosyaları arka planda açar (`openTextDocument`; editör sekmesi açılmaz).
+     - Ayar: `qualityagent.announceFilesToSonar`.
+3. **Çoklu dosya isteğinde tanınmayan dosya sessizce atlanır (fail-open).**
+   - Bilinen ve bilinmeyen birer dosya istendiğinde yalnızca bilinenin bulguları döndü ve hata
+     verilmedi.
+   - Düzeltme: provider her dosyayı ayrı istekle analiz eder. Tanınmayan dosya hata döner; tüm
+     denemelerden sonra hâlâ tanınmıyorsa analiz edilmemiş sayılır.
+4. **Port keşfi:**
+   - Gerçek köprünün `/sonarlint/api/status` cevabındaki `description` alanı **boş** geliyor.
+     Birden fazla pencere açıkken workspace adıyla eşleştirme yapılamıyordu.
+   - Düzeltme: belirsizlikte her porta tek dosyalık bir istek gönderilir; dosyayı kendi
+     workspace'inde tanıyan pencere seçilir ve sonuç önbelleğe alınır. Pencere bulunamazsa önce
+     IDE eklentisinden dosyayı açması istenir.
+   - Birden fazla pencere artık provider'ı "sağlıksız" yapmaz.
+
+Tamamen gerçek araçlarla uçtan uca (düzeltmelerden sonra):
+- Akış: gerçek Claude Code (`claude -p`, hook'lar `--settings` ile), `qualityagent serve
+  --provider sonar`, gerçek MCP Server ve gerçek SonarQube for IDE. Üç pencere açıktı; port
+  otomatik seçildi.
+- Görev: Claude `tools/qa-spike/e2e-sample/calc.js` dosyasını `eval` ile yazdı.
+- Gate FAIL, 2 engelleyici bulgu: `javascript:S1523` (satır 10) ve `javascript:S7786`
+  (satır 12). `decision: block` ile aynı oturuma feedback gönderildi (1/5).
+- Claude parser'a geçti; gate PASS verdi ve dosya ana repoya aktarıldı (`PROMOTED`).
+- Düzeltmelerden önceki deneme gate UNKNOWN verdi (dosya tanınmadı). Fail-closed çalıştı; ana
+  repo değişmedi.
+
+Şirket ortamında yapılacaklar:
+- `qa-spike buffer-test <dosya>`: kaydedilmemiş buffer mı, disk mi okunuyor? Bir dosyayı
+  editörde değiştirip kaydetmeden çalıştırın.
+- Connected mode (SonarQube Server/Cloud bağlı) ile aynı matris, `assurance: IDE_CONNECTED`.
+- IntelliJ + SonarQube for IDE: yeni dosya tanıma davranışı ayrı doğrulanmalı. IntelliJ eklentisi
+  henüz `open-requests` uygulamıyor.

@@ -83,8 +83,14 @@ config/                      örnek konfigürasyon
 
 Gereksinimler:
 - Rust 1.88+ (stable) ve git
-- Sonar için: VS Code + SonarQube for IDE (bridge açık), Docker ya da Java 21, ve
-  `SONARQUBE_TOKEN` ortam değişkeni
+- Sonar için:
+  - VS Code + SonarQube for IDE + **QualityAgent VS Code eklentisi**. Eklenti, Sonar'ın
+    henüz tanımadığı yeni ve candidate dosyalarını IDE'ye tanıtır.
+  - Docker ya da Java 21.
+  - `SONARQUBE_TOKEN`: ortam değişkeni ya da OS anahtar zinciri.
+  - SonarQube Cloud kullanılıyorsa `sonar.mcpServer.env.SONARQUBE_ORG`.
+  - Repo `.gitignore`'u `.qualityagent/` dizinini **yok saymamalı**. SonarQube for IDE
+    `.gitignore`'lu dosyaları sessizce atlar; QualityAgent bu klasörü `.git/info/exclude` ile gizler.
 
 ```bash
 ./scripts/install.sh            # qualityagent, qa-hook ve qa-spike'ı ~/.cargo/bin'e kurar
