@@ -205,6 +205,29 @@ export async function activate(ctx: vscode.ExtensionContext) {
       t.sendText("# Start your agent here, e.g.: claude", false);
     }
   });
+  cmd("qualityagent.runManaged", async () => {
+    const root = workspaceRoots()[0];
+    if (!root) { return; }
+    const prompt = await vscode.window.showInputBox({ title: "QualityAgent Managed Agent", prompt: "Task for the agent (runs in an isolated worktree, Strict mode)", ignoreFocusOut: true });
+    if (!prompt) { return; }
+    const v = await run("Starting managed agent…", () => client.runManaged(root, prompt));
+    if (!v) { return; }
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "QualityAgent agent working…", cancellable: false }, async () => {
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const r = await client.run(v.session.id).catch(() => undefined);
+        if (!r || r.running) { continue; }
+        if (r.error) { vscode.window.showErrorMessage(`QualityAgent agent: ${r.error}`); }
+        else if (r.report) {
+          output.appendLine(r.report.finalMessage);
+          output.show(true);
+          vscode.window.showInformationMessage(`QualityAgent agent: ${r.report.state} (${r.report.gateRounds} gate round(s))`);
+        }
+        break;
+      }
+    });
+    void refresh();
+  });
   cmd("qualityagent.validate", async () => {
     const s = await pickSession();
     if (!s) { return; }

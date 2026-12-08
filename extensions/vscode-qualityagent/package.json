@@ -13,6 +13,7 @@
   "contributes": {
     "commands": [
       { "command": "qualityagent.startSession", "title": "QualityAgent: Start Quality Session" },
+      { "command": "qualityagent.runManaged", "title": "QualityAgent: Run Managed Agent (Strict)" },
       { "command": "qualityagent.validate", "title": "QualityAgent: Validate Now" },
       { "command": "qualityagent.promote", "title": "QualityAgent: Promote Verified Changes" },
       { "command": "qualityagent.override", "title": "QualityAgent: Apply Unverified Changes (Override)" },

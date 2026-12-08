@@ -152,7 +152,7 @@ impl Gateway {
     }
 
     fn auth(&self, incoming: &HeaderMap) -> Option<String> {
-        if let Some(k) = self.cfg.upstream_key_env.as_deref().and_then(|e| std::env::var(e).ok()) {
+        if let Some(k) = self.cfg.upstream_key_env.as_deref().and_then(qa_ipc::secret) {
             return Some(format!("Bearer {k}"));
         }
         incoming.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).map(str::to_owned)

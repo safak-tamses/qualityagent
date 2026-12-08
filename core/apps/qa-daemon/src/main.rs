@@ -68,6 +68,14 @@ enum Cmd {
         #[arg(long, default_value = "schemas")]
         out: PathBuf,
     },
+    /// Managed Runtime: QualityAgent'ın kendi agent'ı ile görevi candidate worktree'de çalıştırır (Strict).
+    Run {
+        prompt: String,
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+        #[arg(long)]
+        max_steps: Option<u32>,
+    },
     /// Daemon'u durdurur.
     Stop,
 }
@@ -244,6 +252,31 @@ fn main() -> Result<()> {
         }
         Cmd::Doctor { path } => doctor::run(&home, &path, json),
         Cmd::Schema { out } => schema::write_all(&out),
+        Cmd::Run { prompt, path, max_steps } => {
+            let c = Client::connect(&home)?;
+            let path = std::fs::canonicalize(&path)?;
+            let v: SessionView = c.post("/runtime/runs", &serde_json::json!({"path": path, "prompt": prompt, "maxSteps": max_steps}))?;
+            eprintln!("session {} ({:?}); candidate {}", v.session.id, v.mode.effective, v.session.candidate_root);
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(700));
+                let r: serde_json::Value = c.get(&format!("/runtime/runs/{}", v.session.id))?;
+                if r["running"] == true {
+                    continue;
+                }
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&r)?);
+                } else if let Some(e) = r["error"].as_str() {
+                    anyhow::bail!("run failed: {e}");
+                } else {
+                    let rep = &r["report"];
+                    println!("{}", rep["finalMessage"].as_str().unwrap_or(""));
+                    println!("state: {}  llm calls: {}  gate rounds: {}", rep["state"], rep["llmCalls"], rep["gateRounds"]);
+                    println!("transcript: {}", rep["transcript"].as_str().unwrap_or(""));
+                }
+                break;
+            }
+            Ok(())
+        }
         Cmd::Stop => {
             let _: serde_json::Value = Client::connect(&home)?.post("/shutdown", &serde_json::json!({}))?;
             println!("stopping");

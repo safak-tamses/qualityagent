@@ -68,6 +68,8 @@ pub struct LlmGatewayConfig {
     /// `auto`, `no-tool-calls`, `attempt-completion`.
     pub final_signal_profile: Option<String>,
     pub gate_timeout_seconds: Option<u64>,
+    /// Managed Runtime'ın kullanacağı model adı (upstream ile aynı LLM).
+    pub runtime_model: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]

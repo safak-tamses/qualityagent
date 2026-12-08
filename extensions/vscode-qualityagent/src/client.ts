@@ -77,6 +77,10 @@ export class CoreClient {
   promote(id: string, override = false, justification?: string): Promise<{ state: string; files: string[]; overridden: boolean }> {
     return this.request("POST", `/sessions/${id}/promote`, { overrideUnverified: override, justification });
   }
+  runManaged(p: string, prompt: string): Promise<SessionView> { return this.request("POST", "/runtime/runs", { path: p, prompt }); }
+  run(id: string): Promise<{ running: boolean; error?: string; report?: { finalMessage: string; state: string; llmCalls: number; gateRounds: number } }> {
+    return this.request("GET", `/runtime/runs/${id}`);
+  }
   cancel(id: string): Promise<SessionView> { return this.request("POST", `/sessions/${id}/cancel`, {}); }
   event(id: string, eventType: string, payload: unknown): Promise<EventResponse> {
     const now = new Date().toISOString();

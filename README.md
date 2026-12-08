@@ -43,7 +43,8 @@ Tasarım belgeleri:
 | Claude Code | `WORKTREE` (agent candidate dizininde) | **Strict** | `Stop` hook → `decision: block` + `reason` |
 | Copilot (VS Code) | `SNAPSHOT_REVERT` | **Assisted** | VS Code `Stop` hook (aynı `qa-hook`) |
 | OpenAI-compatible istemciler | `SNAPSHOT_REVERT` | **Assisted** | LLM Gateway final cevabı tutar, feedback mesajı enjekte eder |
-| Elle (IDE) | `SNAPSHOT_REVERT` / `WORKTREE` | Advisory | VS Code komutları / CLI |
+| QualityAgent Managed Runtime | `WORKTREE` | **Strict** | Kendi agent döngüsü (şirket LLM'i); gate raporu aynı konuşmaya eklenir |
+| Elle (IDE) | `SNAPSHOT_REVERT` / `WORKTREE` | Advisory | VS Code / IntelliJ komutları, CLI |
 
 Strict Mode için candidate workspace izolasyonu şarttır (platform Karar 4). Ana workspace'e yazan
 entegrasyonlar en fazla Assisted olur; repair loop bu entegrasyonlarda da çalışır. BLOCK
@@ -64,11 +65,13 @@ core/crates/qa-remediation   repair loop kararı, feedback üretimi
 core/crates/qa-audit         SQLite audit + session store
 core/crates/qa-ipc           yerel API sözleşmeleri, runtime.json (0600), token
 core/crates/qa-orchestrator  control plane: event → doğrulama → loop → promote/revert, recovery
+core/crates/qa-agent-runtime Managed Runtime: OpenAI-compatible LLM + worktree'ye sınırlı dosya araçları
 core/apps/qa-daemon          `qualityagent` daemon + CLI
 adapters/hooks               `qa-hook`: Claude Code + VS Code Copilot hook adapter'ı
 adapters/llm-gateway         OpenAI-compatible LLM Gateway adapter'ı
 providers/sonar-ide-bridge   Sonar MCP istemcisi, port keşfi, toleranslı normalizer
 extensions/vscode-qualityagent  VS Code eklentisi (durum, bulgular, komutlar, dirty buffer)
+extensions/intellij-qualityagent IntelliJ eklentisi (tool window, durum çubuğu, Tools menüsü, dirty buffer)
 agents/manifests             sonar-quality agent manifest'i
 schemas/                     JSON Schema'lar (events, findings, manifests, policies, api)
 tools/qa-spike               Phase 0 go/no-go deney aracı
@@ -145,6 +148,28 @@ Gateway nasıl davranır:
 - Streaming istemcilere beklerken SSE keep-alive gönderilir.
 - `tools` göndermeyen sohbet istekleri doğrudan geçer.
 
+### Managed Runtime (Strict, istemci gerekmez)
+
+```bash
+qualityagent serve --runtime-llm https://llm.sirket.local/v1 --runtime-model <model> --gateway-key-env COMPANY_LLM_API_KEY
+qualityagent run "fatura modülüne KDV hesaplaması ekle" --path .
+```
+
+QualityAgent kendi agent döngüsünü çalıştırır:
+- Araçlar: `read_file`, `write_file`, `edit_file`, `list_dir`, `search`. Yalnızca candidate
+  worktree'ye yazabilirler; `..`, mutlak yol, `.git` ve symlink kaçışı engellenir.
+- Tur bittiğinde gate çalışır; bulgular aynı konuşmaya eklenir.
+- PASS olunca değişiklik ana workspace'e aktarılır.
+- Konuşma dökümü `.qualityagent/sessions/<id>/transcript.json` dosyasına yazılır.
+- VS Code'da: "QualityAgent: Run Managed Agent". IntelliJ'de: Tools → QualityAgent →
+  Run Managed Agent.
+
+### IntelliJ
+
+```bash
+cd extensions/intellij-qualityagent && ./gradlew buildPlugin   # build/distributions/*.zip → Settings › Plugins › Install from Disk
+```
+
 ### CLI
 
 ```text
@@ -152,6 +177,7 @@ qualityagent status | session list | session show <id>
 qualityagent validate <id>                     # elle doğrulama (döngü ilerlemez)
 qualityagent promote <id>                      # PASS almış worktree oturumu
 qualityagent promote <id> --override --justification "…"   # policy izin veriyorsa; audit'e yazılır
+qualityagent run "<görev>" [--path .]               # Managed Runtime
 qualityagent cancel <id> | cleanup <id> | stop
 qualityagent schema --out schemas
 ```

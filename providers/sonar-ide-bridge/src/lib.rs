@@ -120,8 +120,9 @@ impl SonarIdeProvider {
 
     /// MCP server sürecini başlatır. Token yalnızca ortamdan okunur.
     pub async fn connect(&self, port: u16) -> Result<Client, ProviderError> {
-        let token = std::env::var(&self.cfg.token_env)
-            .map_err(|_| ProviderError::Config(format!("environment variable {} (Sonar token) is not set", self.cfg.token_env)))?;
+        let token = qa_ipc::secret(&self.cfg.token_env).ok_or_else(|| {
+            ProviderError::Config(format!("Sonar token {} not found in environment or OS credential store", self.cfg.token_env))
+        })?;
         let env = self.cfg.env.clone();
         let cmd = tokio::process::Command::new(&self.cfg.command).configure(|c| {
             c.args(&self.cfg.args);
@@ -274,7 +275,7 @@ impl AnalyzerProvider for SonarIdeProvider {
     }
 
     async fn health(&self) -> ProviderHealth {
-        if std::env::var(&self.cfg.token_env).is_err() {
+        if qa_ipc::secret(&self.cfg.token_env).is_none() {
             return ProviderHealth::Unhealthy { reason: format!("{} not set", self.cfg.token_env) };
         }
         match self.resolve_port(None).await {

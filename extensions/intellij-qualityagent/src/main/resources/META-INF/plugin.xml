@@ -1,0 +1,30 @@
+<idea-plugin>
+    <id>io.qualityagent.intellij</id>
+    <name>QualityAgent</name>
+    <vendor>QualityAgent</vendor>
+    <description><![CDATA[
+      Deterministic quality gate for AI coding agents backed by SonarQube for IDE.
+      Shows QualityAgent sessions and gate decisions, and runs validation, promotion
+      and the managed agent through the local QualityAgent Core.
+    ]]></description>
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="QualityAgent" anchor="right" icon="AllIcons.General.InspectionsOK"
+                    factoryClass="io.qualityagent.intellij.QualityAgentToolWindowFactory"/>
+        <statusBarWidgetFactory id="QualityAgentStatus" implementation="io.qualityagent.intellij.QualityAgentStatusFactory"/>
+        <postStartupActivity implementation="io.qualityagent.intellij.QualityAgentStartup"/>
+        <notificationGroup id="QualityAgent" displayType="BALLOON"/>
+    </extensions>
+
+    <actions>
+        <group id="QualityAgent.Menu" text="QualityAgent" popup="true">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+            <action id="QualityAgent.StartSession" class="io.qualityagent.intellij.StartSessionAction" text="Start Quality Session"/>
+            <action id="QualityAgent.RunManaged" class="io.qualityagent.intellij.RunManagedAction" text="Run Managed Agent (Strict)"/>
+            <action id="QualityAgent.Validate" class="io.qualityagent.intellij.ValidateAction" text="Validate Now"/>
+            <action id="QualityAgent.Promote" class="io.qualityagent.intellij.PromoteAction" text="Promote Verified Changes"/>
+            <action id="QualityAgent.Cancel" class="io.qualityagent.intellij.CancelAction" text="Cancel Session"/>
+        </group>
+    </actions>
+</idea-plugin>

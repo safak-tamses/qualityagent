@@ -221,6 +221,27 @@ pub struct ApiError {
     pub code: Option<String>,
 }
 
+/// Gizli değer okuma (MVP §16): önce ortam değişkeni, yoksa işletim sisteminin
+/// kimlik deposu (macOS Keychain `security`, Linux Secret Service `secret-tool`,
+/// servis adı `qualityagent`, hesap adı = değişken adı). Değer hiçbir zaman
+/// config dosyasına veya komut satırı argümanına yazılmaz.
+pub fn secret(name: &str) -> Option<String> {
+    if let Ok(v) = std::env::var(name)
+        && !v.is_empty()
+    {
+        return Some(v);
+    }
+    let out = if cfg!(target_os = "macos") {
+        std::process::Command::new("security").args(["find-generic-password", "-s", "qualityagent", "-a", name, "-w"]).output().ok()
+    } else if cfg!(target_os = "linux") {
+        std::process::Command::new("secret-tool").args(["lookup", "service", "qualityagent", "account", name]).output().ok()
+    } else {
+        None
+    }?;
+    let v = String::from_utf8(out.stdout).ok()?.trim_end_matches(['\n', '\r']).to_owned();
+    (out.status.success() && !v.is_empty()).then_some(v)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {

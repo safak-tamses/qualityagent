@@ -37,6 +37,11 @@ pub struct ServeArgs {
     /// auto | no-tool-calls | attempt-completion
     #[arg(long)]
     pub final_signal: Option<String>,
+    /// Managed Runtime LLM'i (OpenAI-compatible, `/v1` dahil); verilmezse gateway upstream'i.
+    #[arg(long, env = "QUALITYAGENT_RUNTIME_LLM")]
+    pub runtime_llm: Option<String>,
+    #[arg(long)]
+    pub runtime_model: Option<String>,
     /// Analiz zaman aşımı (sn).
     #[arg(long)]
     pub analysis_timeout: Option<u64>,
@@ -77,7 +82,7 @@ fn providers(spec: &str, cfg: &ProjectConfig, args: &ServeArgs) -> ProviderRegis
             "sonar" => reg.register(Arc::new(SonarIdeProvider::new(sonar_config(cfg, args)))),
             "auto" => {
                 let sc = sonar_config(cfg, args);
-                if std::env::var(&sc.token_env).is_ok() && cfg.sonar.provider.as_deref() != Some("none") {
+                if qa_ipc::secret(&sc.token_env).is_some() && cfg.sonar.provider.as_deref() != Some("none") {
                     reg.register(Arc::new(SonarIdeProvider::new(sc)));
                 } else {
                     tracing::warn!("{} tanımlı değil: Sonar provider kaydedilmedi; gate fail-closed çalışır (UNKNOWN)", sc.token_env);
@@ -159,7 +164,16 @@ pub async fn serve(home: PathBuf, args: ServeArgs) -> Result<()> {
         info.gateway_url.as_deref().map(|g| format!(" (LLM gateway {g})")).unwrap_or_default()
     );
 
-    let st = AppState { orch: orch.clone(), token: Arc::new(token), shutdown: shutdown.clone() };
+    let runtime_llm: Option<Arc<dyn qa_agent_runtime::LlmClient>> =
+        args.runtime_llm.clone().or(args.gateway_upstream.clone()).or(cfg.llm_gateway.upstream.clone()).map(|base| {
+            Arc::new(qa_agent_runtime::OpenAiClient {
+                base_url: base,
+                model: args.runtime_model.clone().or(cfg.llm_gateway.runtime_model.clone()).unwrap_or_else(|| "default".into()),
+                api_key_env: args.gateway_key_env.clone().or(cfg.llm_gateway.upstream_key_env.clone()),
+                timeout: Duration::from_secs(600),
+            }) as Arc<dyn qa_agent_runtime::LlmClient>
+        });
+    let st = AppState { orch: orch.clone(), runtime_llm, runs: Default::default(), token: Arc::new(token), shutdown: shutdown.clone() };
     let sd = shutdown.clone();
     let server = axum::serve(listener, router(st)).with_graceful_shutdown(async move {
         tokio::select! {

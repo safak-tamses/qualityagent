@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 qa-domain.workspace = true
+qa-ipc.workspace = true
 qa-provider.workspace = true
 regex.workspace = true
 rmcp.workspace = true

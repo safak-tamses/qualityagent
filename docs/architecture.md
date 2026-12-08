@@ -12,7 +12,7 @@ Core'u yeniden yazmak gerekmez.
 | `qa-policy` | `core/crates/qa-policy` | Katmanlı policy (user < repository), kilitli alanlar, mod çözümleme | Enterprise/team katmanları `with_org_layers` ile eklenir (locked alanlar zaten destekli) |
 | `qa-session` | `core/crates/qa-session` | 13 durumlu makine, repair sayacı | Değişmez |
 | `qa-workspace` | `core/crates/qa-workspace` | Git change set, içerik hash'i, worktree, snapshot-revert, güvenli promotion | Uzak/sandbox workspace'ler aynı API'nin yeni uygulaması olur |
-| `qa-agent-runtime` | *(yok)* | MVP'de tek agent deterministik Sonar sarmalayıcısıdır; manifest `agents/manifests/sonar-quality.yaml` | Agent kataloğu ve runtime bu crate olarak eklenir; manifest şeması hazır |
+| `qa-agent-runtime` | `core/crates/qa-agent-runtime` | Managed Runtime: OpenAI-compatible LLM döngüsü, worktree'ye sınırlı araçlar, Core kontrollü repair loop (MVP §9.3.2). Kalite agent'ı deterministik Sonar sarmalayıcısıdır (`agents/manifests/sonar-quality.yaml`) | Agent kataloğu (manifest yükleme, izinler, limitler) bu crate'e eklenir; `LlmClient` ve sandbox yeniden kullanılır |
 | `qa-findings` | `core/crates/qa-findings` | Fingerprint (kural + yol + maskeli mesaj + satır + bağlam), exact/fuzzy eşleşme | Server issue key eşlemesi ve çapraz provider dedup buraya eklenir |
 | `qa-remediation` | `core/crates/qa-remediation` | Loop kararı, ilerleme yok tespiti, agent'a görev metni + JSON blok | Remediation agent'ları aynı `RemediationTask`'ı tüketir |
 | `qa-gate` | `core/crates/qa-gate` | Kanıt tabanlı karar; kanıt eksikse UNKNOWN | Çok provider'lı gate'ler aynı `GateInput` ile çalışır |
@@ -24,7 +24,8 @@ Core'u yeniden yazmak gerekmez.
 | *(yeni)* | `adapters/llm-gateway` | OpenAI-compatible proxy adapter'ı | ACP / custom runtime adapter'ları aynı `GateClient` trait'ini kullanır |
 | `providers/sonar-ide-bridge` | `providers/sonar-ide-bridge` | rmcp istemcisi, port keşfi, toleranslı normalizer | `providers/sonar-mcp` (server/cloud) aynı `AnalyzerProvider` trait'iyle; assurance `SERVER_ANALYSIS` |
 | `providers/{build,test,sast,sca,secrets}` | `qa-provider::AnalyzerProvider` SPI | Pattern provider referans uygulama | Her biri yeni bir crate + `ProviderRegistry::register` |
-| `extensions/vscode-qualityagent` | `extensions/vscode-qualityagent` | Durum, oturum ağacı, bulgu diagnostics, komutlar, dirty buffer | IntelliJ eklentisi aynı `/v1` API'sini kullanır |
+| `extensions/vscode-qualityagent` | `extensions/vscode-qualityagent` | Durum, oturum ağacı, bulgu diagnostics, komutlar, dirty buffer, managed agent | — |
+| `extensions/intellij-qualityagent` | `extensions/intellij-qualityagent` | Kotlin: tool window, durum çubuğu, Tools menüsü, dirty buffer, managed agent; aynı `/v1` API | IntelliJ SonarQube for IDE bridge doğrulaması (Phase 0/5) |
 | `schemas/` | `schemas/{events,findings,manifests,policies,api}` | `qualityagent schema` ile Rust tiplerinden üretilir | Dil bağımsız SDK'lar bu şemalardan üretilir |
 
 ## Genişleme noktaları

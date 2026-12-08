@@ -19,6 +19,7 @@ members = [
     "core/crates/qa-audit",
     "core/crates/qa-ipc",
     "core/crates/qa-orchestrator",
+    "core/crates/qa-agent-runtime",
     "core/apps/qa-daemon",
     "adapters/hooks",
     "adapters/llm-gateway",
@@ -46,6 +47,7 @@ qa-remediation = { path = "core/crates/qa-remediation" }
 qa-audit = { path = "core/crates/qa-audit" }
 qa-ipc = { path = "core/crates/qa-ipc" }
 qa-orchestrator = { path = "core/crates/qa-orchestrator" }
+qa-agent-runtime = { path = "core/crates/qa-agent-runtime" }
 qa-provider-sonar = { path = "providers/sonar-ide-bridge" }
 qa-llm-gateway = { path = "adapters/llm-gateway" }
 

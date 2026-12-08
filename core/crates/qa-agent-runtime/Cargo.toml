@@ -1,0 +1,29 @@
+[package]
+name = "qa-agent-runtime"
+description = "QualityAgent Managed Runtime: OpenAI-compatible LLM ile candidate worktree'ye sınırlı kendi agent döngüsü (MVP §9.3.2)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+qa-domain.workspace = true
+qa-ipc.workspace = true
+qa-orchestrator.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+qa-audit.workspace = true
+qa-provider.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

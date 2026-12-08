@@ -14,6 +14,9 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct AppState {
     pub orch: Arc<Orchestrator>,
+    /// Managed Runtime LLM istemcisi (yapılandırılmamışsa `None`).
+    pub runtime_llm: Option<Arc<dyn qa_agent_runtime::LlmClient>>,
+    pub runs: Arc<std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>>,
     pub token: Arc<String>,
     pub shutdown: Arc<tokio::sync::Notify>,
 }
@@ -67,6 +70,8 @@ pub fn router(st: AppState) -> Router {
         .route("/sessions/{id}/cancel", post(cancel))
         .route("/sessions/{id}/cleanup", post(cleanup))
         .route("/adapter-events", post(adapter_event))
+        .route("/runtime/runs", post(start_run))
+        .route("/runtime/runs/{id}", get(get_run))
         .route("/shutdown", post(shutdown))
         .route_layer(middleware::from_fn_with_state(st.clone(), auth));
     Router::new().route(&format!("{API_PREFIX}/health"), get(health)).nest(API_PREFIX, api).with_state(st)
@@ -137,6 +142,46 @@ async fn cancel(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult
 async fn cleanup(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult<serde_json::Value> {
     st.orch.cleanup(&SessionId::from(id.as_str()))?;
     Ok(Json(serde_json::json!({"ok": true})))
+}
+
+/// Managed Runtime: oturumu açar, agent döngüsünü arka planda yürütür.
+async fn start_run(State(st): State<AppState>, Json(req): Json<qa_agent_runtime::RunRequest>) -> ApiResult<SessionView> {
+    let Some(llm) = st.runtime_llm.clone() else {
+        return Err(ApiFailure(
+            StatusCode::BAD_REQUEST,
+            "managed runtime is not configured (--runtime-llm / llmGateway.upstream)".into(),
+            "not-configured",
+        ));
+    };
+    let o = st.orch.clone();
+    let r2 = req.clone();
+    let session = tokio::task::spawn_blocking(move || qa_agent_runtime::start(&o, &r2))
+        .await
+        .map_err(join)?
+        .map_err(|e| ApiFailure(StatusCode::UNPROCESSABLE_ENTITY, e.to_string(), "runtime"))?;
+    let sid = session.id.clone();
+    let id = sid.to_string();
+    st.runs.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone(), serde_json::json!({"running": true}));
+    let (orch, runs) = (st.orch.clone(), st.runs.clone());
+    tokio::spawn(async move {
+        let res = qa_agent_runtime::drive(&orch, llm.as_ref(), session, &req).await;
+        let v = match res {
+            Ok(r) => serde_json::json!({"running": false, "report": r}),
+            Err(e) => serde_json::json!({"running": false, "error": e.to_string()}),
+        };
+        runs.lock().unwrap_or_else(|p| p.into_inner()).insert(id, v);
+    });
+    Ok(Json(st.orch.view(&sid)?))
+}
+
+async fn get_run(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult<serde_json::Value> {
+    st.runs
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(&id)
+        .cloned()
+        .map(Json)
+        .ok_or_else(|| ApiFailure(StatusCode::NOT_FOUND, format!("no run {id}"), "not-found"))
 }
 
 async fn shutdown(State(st): State<AppState>) -> Json<serde_json::Value> {

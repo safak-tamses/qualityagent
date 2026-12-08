@@ -51,7 +51,7 @@ pub fn run(home: &Path, path: &Path, json: bool) -> Result<()> {
         Ok(cfg) => {
             c.push(ok("project config", ProjectConfig::path_for(root).display().to_string()));
             let token_env = cfg.sonar.mcp_server.as_ref().map(|m| m.token_env.clone()).unwrap_or_else(|| "SONARQUBE_TOKEN".into());
-            if std::env::var(&token_env).is_ok() {
+            if qa_ipc::secret(&token_env).is_some() {
                 c.push(ok("sonar token", format!("{token_env} is set")));
             } else {
                 c.push(warn("sonar token", format!("{token_env} is not set: the Sonar provider cannot start (gate will be UNKNOWN)")));
