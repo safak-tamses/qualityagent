@@ -18,6 +18,7 @@ Tasarım belgeleri:
 - [`docs/architecture.md`](docs/architecture.md): MVP → platform eşlemesi
 - [`docs/integration-contracts.md`](docs/integration-contracts.md): hook, API ve gateway sözleşmeleri
 - [`docs/adr/`](docs/adr): mimari kararlar
+- [`docs/phase0-results.md`](docs/phase0-results.md): Phase 0 doğrulama sonuçları
 - [`docs/qualityagent-mimari.html`](docs/qualityagent-mimari.html): görsel şema
 
 ## Nasıl çalışır

@@ -51,7 +51,7 @@ impl PatternProvider {
             "pattern",
             vec![
                 r("qa:no-todo", r"\bTODO\b", "Complete the task associated to this 'TODO' comment.", Severity::Info),
-                r("qa:no-eval", r"\beval\s*\(", "Make sure that this dynamic code execution is safe.", Severity::Critical),
+                r("qa:no-eval", r"\b(eval|Function)\s*\(", "Make sure that this dynamic code execution is safe.", Severity::Critical),
                 r(
                     "qa:no-hardcoded-password",
                     r#"(?i)password\s*[:=]\s*["'][^"']+["']"#,
