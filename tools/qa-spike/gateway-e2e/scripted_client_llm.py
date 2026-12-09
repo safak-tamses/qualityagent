@@ -2,23 +2,29 @@
 uyumunu, şirket LLM'i olmadan test etmek için. İstemcinin yazma aracını adına göre seçer.
 Akış: istem → write(eval) → final → [gateway feedback] → write(düzeltme) → final.
 Kullanım: python3 scripted_client_llm.py <port> <log.jsonl> [stubborn]"""
-import json, http.server, sys
+import json, http.server, os, sys
+
+FILE = os.environ.get("QA_FILE", "calc.js")
 
 STUBBORN = len(sys.argv) > 3 and sys.argv[3] == "stubborn"
 BAD = "module.exports = (s) => eval(s);\n"
 GOOD = BAD if STUBBORN else "module.exports = (s) => Number(s);\n"
-WRITERS = {"Write": ("filepath", "content"), "write_to_file": ("path", "content"), "write_file": ("path", "content")}
+WRITERS = {"Write": ("filepath", "content"), "create_new_file": ("filepath", "contents"), "write_to_file": ("path", "content"), "write_file": ("path", "content")}
 
 
 def write_call(tools, i, content, fix=False):
     if "editor" in tools:  # Cline CLI 3.x
-        args = {"path": "calc.js", "new_text": content, **({"old_text": BAD} if fix else {})}
+        args = {"path": FILE, "new_text": content, **({"old_text": BAD} if fix else {})}
         return {"role": "assistant", "content": None, "tool_calls": [
             {"id": i, "type": "function", "function": {"name": "editor", "arguments": json.dumps(args)}}]}
+    if fix and "single_find_and_replace" in tools:  # Continue (VS Code): mevcut dosyayı düzenle
+        args = {"filepath": FILE, "old_string": BAD.strip(), "new_string": content.strip()}
+        return {"role": "assistant", "content": None, "tool_calls": [
+            {"id": i, "type": "function", "function": {"name": "single_find_and_replace", "arguments": json.dumps(args)}}]}
     for name, (p, c) in WRITERS.items():
         if name in tools:
             return {"role": "assistant", "content": None, "tool_calls": [
-                {"id": i, "type": "function", "function": {"name": name, "arguments": json.dumps({p: "calc.js", c: content})}}]}
+                {"id": i, "type": "function", "function": {"name": name, "arguments": json.dumps({p: FILE, c: content})}}]}
     return {"role": "assistant", "content": "no writer tool: " + ",".join(tools)}
 
 
@@ -29,7 +35,7 @@ class H(http.server.BaseHTTPRequestHandler):
         last = body["messages"][-1]
         text = json.dumps(last.get("content"))
         with open(sys.argv[2], "a") as f:
-            f.write(json.dumps({"n": len(body["messages"]), "last_role": last["role"], "last": text[:160]}) + "\n")
+            f.write(json.dumps({"n": len(body["messages"]), "last_role": last["role"], "tools": tools, "last": text[:600]}) + "\n")
         if "QualityAgent quality gate BLOCKED" in text:  # gateway feedback (user ya da completion tool sonucu)
             msg = write_call(tools, "t2", GOOD, fix=True)
         elif last["role"] == "user" and not any(m["role"] == "tool" for m in body["messages"]):

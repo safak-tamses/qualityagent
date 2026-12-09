@@ -248,3 +248,26 @@ tanıttığında analiz ediliyor. Bu mekanizma IntelliJ için de zorunlu ve çal
   formdan girilir) ve projeyi bağla. Sonra sunucuda kapatılmış bir kuralın gate'te bulgu
   üretmediğini, açık bir kuralın ise BLOCK ettiğini doğrula. QualityAgent tarafında ek kod
   gerekmiyor: bridge, IDE'nin o anki (bağlı) kural setiyle analiz yapıyor.
+
+## Adım 7: Continue VS Code eklentisi (2.0.0) ve gateway, 2026-12-09
+
+Kurulum: Continue `config.yaml` içinde `provider: openai`, `apiBase: http://127.0.0.1:18787/v1`.
+Upstream olarak senaryolu sahte LLM (`scripted_client_llm.py`, `QA_FILE=parse.js`) kullanıldı;
+şirket LLM'i yerine geçiyor.
+
+| Adım | Sonuç |
+|---|---|
+| Agent modu isteği | Gateway'den geçti. Continue'nun araç listesi: `create_new_file`, `single_find_and_replace`, `edit_existing_file`, ... |
+| `create_new_file` (eval içeren dosya) | Kullanıcı onayından sonra dosya yazıldı |
+| Final cevap | Gateway cevabı tuttu, gate **FAIL** verdi (eval). Feedback aynı konuşmaya eklendi, upstream yeniden çağrıldı |
+| Düzeltme (`single_find_and_replace`) | İstemciye iletildi. Continue'da onay ekranı otomasyonla tıklanamadı; uçtan uca PASS bu makinede gözlenemedi |
+
+Gözlemler:
+- Continue, yolunda `private/` geçen dosyaları "security concern" diyerek reddediyor. macOS'ta
+  `/private/tmp` altındaki repolar bu yüzden çalışmaz.
+- Continue'nun yazma araçları varsayılan olarak kullanıcı onayı ister (`allowedWithPermission`).
+- Aynı makinedeki başka bir kaydetme-anı düzeltici eklenti (ör. AIGW Sonar Guard) dosyayı
+  kendisi değiştirebilir. Testte devre dışı bırakılmalı.
+- **Şirket makinesinde yapılacak:** Aynı akışı şirket LLM'i ile çalıştırın, düzeltme onayını
+  verin, ikinci final'de PASS'i doğrulayın. Cline (VS Code) için de aynı kurulum geçerli
+  (OpenAI Compatible, base URL = gateway).
