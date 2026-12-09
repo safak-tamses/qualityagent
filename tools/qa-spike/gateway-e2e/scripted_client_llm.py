@@ -13,7 +13,7 @@ WRITERS = {"Write": ("filepath", "content"), "create_new_file": ("filepath", "co
 
 
 def write_call(tools, i, content, fix=False):
-    if "editor" in tools:  # Cline CLI 3.x
+    if "editor" in tools:  # Cline CLI 3.x ve Cline VS Code 4.1
         args = {"path": FILE, "new_text": content, **({"old_text": BAD} if fix else {})}
         return {"role": "assistant", "content": None, "tool_calls": [
             {"id": i, "type": "function", "function": {"name": "editor", "arguments": json.dumps(args)}}]}

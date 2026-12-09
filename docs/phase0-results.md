@@ -6,7 +6,7 @@
 | 1b. Gerçek SonarQube for IDE, candidate worktree dosyalarını analiz ediyor mu? (go/no-go) | **GO, koşullu (2026-12-08)** | VS Code 1.143 + SonarQube for IDE 6.5.0 + MCP Server 1.34. Koşullar ve bulunan üç fail-open açığının düzeltmeleri aşağıda (Adım 1b). `buffer-test` de yapıldı: köprü **buffer'ı** okuyor (Adım 1c). |
 | 2. Claude Code `Stop` → gate → `block`/`reason` → düzeltme → PASS | **Doğrulandı (2026-12-08), gerçek Sonar ile de** | Pattern provider ile (Adım 2) ve tamamen gerçek araçlarla (Adım 1b sonu). |
 | 3. Copilot (VS Code agent hooks) | **Doğrulandı (2026-12-08), gerçek Copilot + gerçek Sonar** | Ayrıntılar aşağıda (Adım 3). |
-| 4. LLM Gateway, iki gerçek istemci | **Doğrulandı (2026-12-08): Continue CLI 1.5.47 + Cline CLI 3.0.76 (+ openai SDK)** | Upstream senaryolu sahte LLM idi. Şirket LLM'iyle ve VS Code içindeki Continue/Cline eklentileriyle deneme şirket ortamında yapılacak. Ayrıntılar: Adım 4 ve 4b. |
+| 4. LLM Gateway, iki gerçek istemci | **Doğrulandı (2026-12-08): Continue CLI 1.5.47 + Cline CLI 3.0.76 (+ openai SDK); 2026-12-09: Cline VS Code 4.1.28 uçtan uca PASS** | Upstream senaryolu sahte LLM idi. Şirket LLM'iyle deneme ve Continue VS Code eklentisinde düzeltme sonrası PASS şirket ortamında yapılacak. Ayrıntılar: Adım 4, 4b, 7, 8. |
 | 5b. IntelliJ + SonarQube for IDE | **Doğrulandı (2026-12-09)** | Ayrıntılar aşağıda (Adım 5). |
 | 5. Lazy baseline fingerprint karşılaştırması | **Doğrulandı (otomatik test)** | `qa-findings` ve `qa-orchestrator` AT-09/AT-10 (önceden var olan bulgu engellemez; satır kayması "yeni" sayılmaz). |
 
@@ -269,5 +269,29 @@ Gözlemler:
 - Aynı makinedeki başka bir kaydetme-anı düzeltici eklenti (ör. AIGW Sonar Guard) dosyayı
   kendisi değiştirebilir. Testte devre dışı bırakılmalı.
 - **Şirket makinesinde yapılacak:** Aynı akışı şirket LLM'i ile çalıştırın, düzeltme onayını
-  verin, ikinci final'de PASS'i doğrulayın. Cline (VS Code) için de aynı kurulum geçerli
-  (OpenAI Compatible, base URL = gateway).
+  verin, ikinci final'de PASS'i doğrulayın.
+
+## Adım 8: Cline VS Code eklentisi (4.1.28) ve gateway, 2026-12-09
+
+Kurulum: Cline ayarları `~/.cline/data/globalState.json` içinde: `actModeApiProvider: openai`,
+`openAiBaseUrl: http://127.0.0.1:18787/v1`, model `qa-scripted`, `mode: act`,
+`yoloModeToggled: true` (araç onaylarını otomatik verir). API anahtarı `~/.cline/data/secrets.json`
+(`openAiApiKey`). Upstream senaryolu sahte LLM (`scripted_client_llm.py`, `QA_FILE=calc.js`).
+Görev, Cline'ın dışa açtığı eklenti API'si (`startNewTask`) üzerinden küçük bir test eklentisiyle
+başlatıldı; sohbet webview'ine dokunulmadı.
+
+| Adım | Sonuç |
+|---|---|
+| Görev isteği | Gateway'den geçti. Cline 4.1'in araç listesi: `read_files`, `search_codebase`, `fetch_web_content`, `editor`, `ask_question`, `run_commands` (Cline CLI 3.x ile aynı `editor` aracı; `attempt_completion` yok) |
+| `editor` (eval içeren `calc.js`) | Dosya oluşturuldu |
+| Final cevap (düz metin) | Gateway cevabı tuttu, gate **FAIL** (blocking=1). Feedback kullanıcı mesajı olarak eklendi, upstream yeniden çağrıldı |
+| Düzeltme (`editor`, `old_text`/`new_text`) | Cline uyguladı: `eval(s)` → `Number(s)` |
+| İkinci final | Gate **PASS** (blocking=0) |
+
+Gözlemler:
+- Cline'ın `editor` aracı, var olan bir dosyaya `old_text` olmadan yazmayı reddediyor. Test
+  reposunda önceki denemeden kalan dosya varsa akış ilk adımda takılır; temiz repo kullanın.
+- `yoloModeToggled: true` olmadan her yazma için onay ister. Şirket testinde onay elle verilebilir.
+- Test sonrası Cline ayarları yedekten geri yüklendi, `secrets.json` ve test eklentisi kaldırıldı.
+- **Şirket makinesinde yapılacak:** Aynı kurulumu şirket LLM'iyle (gerçek model adı ve anahtar)
+  çalıştırın.
