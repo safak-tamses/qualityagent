@@ -7,6 +7,7 @@
 | 2. Claude Code `Stop` → gate → `block`/`reason` → düzeltme → PASS | **Doğrulandı (2026-12-08), gerçek Sonar ile de** | Pattern provider ile (Adım 2) ve tamamen gerçek araçlarla (Adım 1b sonu). |
 | 3. Copilot (VS Code agent hooks) | **Doğrulandı (2026-12-08), gerçek Copilot + gerçek Sonar** | Ayrıntılar aşağıda (Adım 3). |
 | 4. LLM Gateway, iki gerçek istemci | **Doğrulandı: Continue CLI 1.5.47 + Cline CLI 3.0.76 (2026-12-08); Continue VS Code 2.0.0 ve Cline VS Code 4.1.28 eklentileri uçtan uca FAIL → düzeltme → PASS (2026-12-09)** | Upstream senaryolu sahte LLM idi. Şirket LLM'iyle deneme şirket ortamında yapılacak. Ayrıntılar: Adım 4, 4b, 7, 8. |
+| 6. Connected mode (SonarQube Server bağlı IDE) | **Doğrulandı (2026-12-09)** | Sunucuda kapatılan kural gate'te engellemedi, yalnızca sunucuda açık kural engelledi. Bu test buffer/disk yarışını ortaya çıkardı ve düzeltildi. Ayrıntılar: Adım 6. |
 | 5b. IntelliJ + SonarQube for IDE | **Doğrulandı (2026-12-09)** | Ayrıntılar aşağıda (Adım 5). |
 | 5. Lazy baseline fingerprint karşılaştırması | **Doğrulandı (otomatik test)** | `qa-findings` ve `qa-orchestrator` AT-09/AT-10 (önceden var olan bulgu engellemez; satır kayması "yeni" sayılmaz). |
 
@@ -146,7 +147,7 @@ Tamamen gerçek araçlarla uçtan uca (düzeltmelerden sonra):
   repo değişmedi.
 
 Şirket ortamında yapılacaklar:
-- Connected mode (SonarQube Server/Cloud bağlı) ile aynı matris, `assurance: IDE_CONNECTED`.
+- Connected mode: Adım 6'da yerel SonarQube Server ile doğrulandı; şirket sunucusuyla tekrarlanacak.
 - IntelliJ: Adım 5'te doğrulandı.
 
 ## Adım 3: Gerçek GitHub Copilot (VS Code agent mode), 2026-12-08
@@ -210,8 +211,8 @@ Bunun sonuçları:
   ve açık kalır.
 - Disk değişmiş ama açık belge henüz yeniden yüklenmemişse buffer eski kalır. VS Code eklentisi
   bu tür belgeleri de "kirli" raporlar (`stale`), gate UNKNOWN verir ve tekrar dener.
-- Kalan küçük yarış: Agent'ın yazdığı dosya editörde açıksa, VS Code'un yeniden yüklemesi ile
-  analiz arasında milisaniyelik bir pencere kalır. Snapshot hash'i diski izler.
+- Yarış: Agent'ın yazdığı dosya editörde açıksa, VS Code'un yeniden yüklemesi ile analiz arasında
+  bir pencere kalıyordu. Adım 6'da gerçekten görüldü ve buffer ↔ disk el sıkışmasıyla kapatıldı.
 
 Not: `eval("1+1")` gibi sabit argümanlı çağrıyı S1523 raporlamıyor. Testlerde değişken argüman
 kullanılmalı.
@@ -235,19 +236,60 @@ Ortam:
 Sonuç: IntelliJ'de de candidate worktree dosyaları ancak QualityAgent eklentisi dosyaları IDE'ye
 tanıttığında analiz ediliyor. Bu mekanizma IntelliJ için de zorunlu ve çalışıyor.
 
-## Adım 6: Bağlı mod (connected mode) denemesi, 2026-12-09, tamamlanamadı
+## Adım 6: Bağlı mod (connected mode), 2026-12-09
 
-- Yerel SonarQube Community Build 26.12 kuruldu. Proje, kullanıcı token'ı ve S1523'ün kapatıldığı
-  bir JS quality profile oluşturuldu.
-- SonarQube for VS Code 6.5.0 token'ı yalnızca kendi SecretStorage'ından okuyor. Ayar dosyasına
-  yazılan `token` alanı "Migrate" istemini tetiklemedi; logda `No token for connection`.
-- Bağlantı formu bir webview. macOS erişilebilirlik ağacında form alanları görünmüyor, bu yüzden
-  token arayüzsüz girilemedi.
-- Ek bilgi: SonarQube Server, Elasticsearch için en az ~23 GB boş disk ister.
-- **Şirket makinesinde yapılacak:** SonarQube for IDE'yi sunucuya bağla (Connected Mode, token
-  formdan girilir) ve projeyi bağla. Sonra sunucuda kapatılmış bir kuralın gate'te bulgu
-  üretmediğini, açık bir kuralın ise BLOCK ettiğini doğrula. QualityAgent tarafında ek kod
-  gerekmiyor: bridge, IDE'nin o anki (bağlı) kural setiyle analiz yapıyor.
+Ortam: Yerel SonarQube Community Build 26.12, VS Code 1.143 + SonarQube for IDE 6.5.0, SonarQube MCP
+Server 1.34 (jar, Java 21), `qualityagent serve --provider sonar`, LLM Gateway + senaryolu sahte LLM +
+`sdk_agent.py` (openai SDK ile minimal agent döngüsü).
+
+Sunucu hazırlığı: "Sonar way core" kopyalanıp `QA connected` profili oluşturuldu. Bu profilde
+`javascript:S1523` (eval) **kapalı**, `javascript:S1442` (alert, hiçbir varsayılan profilde yok)
+**açık**. Profil `qa-connected` projesine atandı.
+
+Bağlantının kurulması (arayüzsüz):
+- Bağlantı formu webview olduğu için token formdan girilemedi (ilk deneme). Bunun yerine
+  SonarQube for IDE'nin **otomatik bağlantı kurulumu** kullanıldı: IDE'nin yerel sunucusuna
+  "Open in IDE" isteği (`GET /sonarlint/api/issues/show?server=…&project=…&issue=…&tokenName=…&tokenValue=…`,
+  `Origin: http://localhost:9000`) gönderildi.
+- IDE yerel (native) bir onay penceresi gösterdi ("Do you trust this SonarQube Server instance?").
+  "Connect to this SonarQube Server instance" düğmesine tıklandı. Bağlantı kaydedildi; token
+  IDE'nin SecretStorage'ına yazıldı.
+- Workspace `.vscode/settings.json` içinde `sonarlint.connectedMode.project` ile projeye bağlandı.
+
+Köprü sonuçları (aynı dosya: `alert(s)` ve `eval(s)` içeriyor):
+
+| Mod | Bulgular |
+|---|---|
+| Standalone (bağlantı öncesi) | `javascript:S1523` (eval) |
+| Connected (`QA connected` profili) | `javascript:S1442` (alert). S1523 yok |
+
+Uçtan uca gate (`minimumAssurance: IDE_CONNECTED`, Assisted, snapshot-revert):
+1. Agent `alert` + `eval` içeren `calc.js` yazdı → gate **FAIL**, yalnızca `javascript:S1442`.
+2. Feedback aynı konuşmaya eklendi; agent `alert`'i `console.log` ile değiştirdi, `eval` kaldı →
+   gate **PASS** ("Connected IDE checks"). Sunucuda kapalı kural gate'i engellemedi.
+
+**Bu testte bulunan hata: IDE buffer'ı ile disk arasındaki yarış.**
+- İlk çalıştırmada 2. adımda gate yine FAIL verdi. Bulgu (`S1442`, satır 2) artık `alert` içermeyen
+  snapshot'a aitti. Analiz, yazmadan ~130 ms sonra yapılmıştı. VS Code arka planda açık belgeyi
+  henüz diskten yeniden yüklememişti ve köprü eski buffer'ı analiz etti. Üçüncü deneme PASS verdi.
+- Bu durumda hata yanlış FAIL olarak görüldü. Tersi yanlış PASS olurdu (fail-open): buffer temiz,
+  disk kötü. Eklentinin mevcut "stale" bildirimi bu durumu yakalamıyordu, çünkü yalnızca belge
+  değiştikten sonra (yani yeniden yüklemeden sonra) tetikleniyordu.
+- Düzeltme: buffer ↔ disk el sıkışması (`providers/sonar-ide-bridge/src/buffer_sync.rs`,
+  `/v1/ide/sync`, `/v1/ide/sync-acks`; VS Code ve IntelliJ eklentileri). Provider her dosyadan önce
+  disk sha256'sını yayınlar. Dosyanın sahibi olan eklenti, açık belge diskle aynı olduğunda onay
+  verir. Onay gelmezse dosya analiz edilmemiş sayılır (UNKNOWN). Eklentisi olmayan kurulumlarda
+  davranış değişmez.
+- Düzeltmeden sonra üç çalıştırma: her biri FAIL → tek düzeltme → PASS. El sıkışması
+  100–300 ms sürdü (`IDE buffer sync … outcome=InSync`).
+
+Not: Provider komutu (`sonar.mcpServer`) yalnızca kullanıcı düzeyindeki
+`~/.qualityagent/config.yaml` dosyasından okunur. Repo config'i daemon'un hangi komutu
+çalıştıracağını belirleyemez. Repo config'indeki `minimumAssurance` ise oturum politikasına
+uygulanır.
+
+Şirket makinesinde: aynı adımlar şirketin SonarQube Server/Cloud'u ile yapılır. Bağlantı normal
+yoldan (formdan token ya da "Generate token") kurulabilir.
 
 ## Adım 7: Continue VS Code eklentisi (2.0.0) ve gateway, 2026-12-09
 

@@ -1445,6 +1445,7 @@ name = "qa-provider-sonar"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "hex",
  "qa-domain",
  "qa-ipc",
  "qa-provider",
@@ -1452,6 +1453,7 @@ dependencies = [
  "rmcp",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "tracing",
 ]

@@ -68,6 +68,12 @@ export class CoreClient {
   }
 
   ideOpenRequests(): Promise<{ paths: string[] }> { return this.request("GET", "/ide/open-requests", undefined, 2000); }
+  ideSync(client: string, roots: string[]): Promise<{ requests: { path: string; sha256: string }[] }> {
+    return this.request("POST", "/ide/sync", { client, roots }, 2000);
+  }
+  ideSyncAcks(acks: { path: string; sha256: string; inSync: boolean }[]): Promise<unknown> {
+    return this.request("POST", "/ide/sync-acks", { acks }, 2000);
+  }
   health(): Promise<{ status: string }> { return this.request("GET", "/health", undefined, 2000); }
   sessions(limit = 50): Promise<QualitySession[]> { return this.request("GET", `/sessions?limit=${limit}`); }
   session(id: string): Promise<SessionView> { return this.request("GET", `/sessions/${id}`); }

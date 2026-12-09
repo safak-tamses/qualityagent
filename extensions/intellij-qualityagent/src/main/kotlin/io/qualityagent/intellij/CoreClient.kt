@@ -56,6 +56,17 @@ class CoreClient(private val home: File = defaultHome()) {
     fun ideOpenRequests(): List<String> =
         call("GET", "/ide/open-requests", null, 2).asJsonObject["paths"]?.asJsonArray?.map { it.asString } ?: emptyList()
 
+    data class SyncRequest(val path: String, val sha256: String)
+
+    /** Buffer ↔ disk el sıkışması: workspace köklerini bildirir, karşılaştırılacak dosyaları alır. */
+    fun ideSync(client: String, roots: List<String>): List<SyncRequest> =
+        call("POST", "/ide/sync", mapOf("client" to client, "roots" to roots), 2).asJsonObject["requests"]?.asJsonArray
+            ?.map { it.asJsonObject.let { o -> SyncRequest(o["path"].asString, o["sha256"].asString) } } ?: emptyList()
+
+    fun ideSyncAcks(acks: List<Map<String, Any>>) {
+        call("POST", "/ide/sync-acks", mapOf("acks" to acks), 2)
+    }
+
     fun sessions(limit: Int = 50) = call("GET", "/sessions?limit=$limit").asJsonArray.map { it.asJsonObject }
     fun session(id: String) = call("GET", "/sessions/$id").asJsonObject
     fun create(path: String, adapter: String, isolation: String) =

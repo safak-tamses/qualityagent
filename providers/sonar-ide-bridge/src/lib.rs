@@ -6,6 +6,7 @@
 //! Core bu crate'i yalnızca `AnalyzerProvider` trait'i üzerinden görür; ana
 //! üründe server/cloud analizi yapan bir provider aynı trait ile eklenir.
 
+pub mod buffer_sync;
 pub mod discovery;
 pub mod normalize;
 
@@ -102,6 +103,8 @@ fn request_open(path: &str, on: bool) {
 /// Phase 0'da gerçek ortamda ~birkaç saniye ölçüldü).
 const INDEX_RETRIES: usize = 8;
 const INDEX_RETRY_DELAY: Duration = Duration::from_secs(2);
+/// IDE buffer'ının diskle aynı olduğu onayı için en uzun bekleme (bkz. `buffer_sync`).
+const BUFFER_SYNC_TIMEOUT_SECS: u64 = 15;
 
 /// IDE'de açık workspace klasörü: `<repo>/.qualityagent/...` → `<repo>`, aksi halde kökün kendisi.
 pub fn workspace_repo(root: &Path) -> PathBuf {
@@ -470,6 +473,15 @@ impl AnalyzerProvider for SonarIdeProvider {
             let abs = root.join(f).to_string_lossy().into_owned();
             let mut attempt = 0;
             let part = loop {
+                // Köprü açık belgenin BUFFER'ını analiz eder: buffer diskle aynı olmadan analiz kanıt sayılmaz.
+                if let Some(sha) = buffer_sync::file_sha256(Path::new(&abs)) {
+                    let wait = Duration::from_secs(self.cfg.timeout_seconds.min(BUFFER_SYNC_TIMEOUT_SECS));
+                    if buffer_sync::await_in_sync(Path::new(&abs), &sha, wait).await == buffer_sync::Outcome::NotInSync {
+                        request_open(&abs, false);
+                        let msg = format!("IDE buffer of {f} differs from disk (unsaved or not reloaded yet); not analyzed");
+                        break to_analysis_result(&one, self.cfg.assurance, true, None, &[msg], started.clone());
+                    }
+                }
                 let res = self.call_raw(Some(&root), ANALYZE_TOOL, serde_json::json!({ ANALYZE_PARAM: [abs.clone()] })).await;
                 let res = match res {
                     Ok(r) => r,

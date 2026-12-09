@@ -7,6 +7,7 @@
 // - Blocking bulguları Problems paneline yazar.
 // Gate'in kendisi Core'dadır; eklenti yalnızca görünürlük ve komut yüzeyidir.
 import * as cp from "child_process";
+import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
@@ -312,9 +313,44 @@ export async function activate(ctx: vscode.ExtensionContext) {
   };
   const announceTimer = setInterval(() => void announce(), 1000);
   ctx.subscriptions.push({ dispose: () => clearInterval(announceTimer) });
+  // SonarQube for IDE açık belgenin BUFFER'ını analiz eder. Core, analizden önce dosyanın disk hash'ini
+  // yayınlar; bu pencere kendi workspace'indeki dosyalar için buffer'ın diskle aynı olup olmadığını
+  // bildirir. Agent'ın diske yazdığı dosya editörde henüz yeniden yüklenmemişse Core bekler.
+  const syncClient = crypto.randomUUID();
+  let syncing = false;
+  const sync = async () => {
+    if (syncing) { return; }
+    syncing = true;
+    try {
+      const roots = (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === "file").map((f) => f.uri.fsPath);
+      let requests: { path: string; sha256: string }[] = [];
+      try { requests = (await client.ideSync(syncClient, roots)).requests; } catch { return; }
+      const acks = [];
+      for (const r of requests) {
+        const ack = bufferSyncAck(r.path, r.sha256);
+        if (ack !== undefined) { acks.push({ path: r.path, sha256: r.sha256, inSync: ack }); }
+      }
+      if (acks.length) { try { await client.ideSyncAcks(acks); } catch { /* sonraki turda */ } }
+    } finally { syncing = false; }
+  };
+  const syncTimer = setInterval(() => void sync(), 250);
+  ctx.subscriptions.push({ dispose: () => clearInterval(syncTimer) });
   const timer = setInterval(() => void refresh(), 3000);
   ctx.subscriptions.push({ dispose: () => clearInterval(timer) });
   void ensureDaemon().then(() => refresh());
+}
+
+/** Buffer diskteki (verilen hash'li) içerikle aynı mı? `undefined`: bu pencereye ait değil ya da disk değişti. */
+export function bufferSyncAck(p: string, sha256: string): boolean | undefined {
+  const uri = vscode.Uri.file(p);
+  if (!vscode.workspace.getWorkspaceFolder(uri)) { return undefined; }
+  let raw: Buffer;
+  try { raw = fs.readFileSync(p); } catch { return undefined; }
+  if (crypto.createHash("sha256").update(raw).digest("hex") !== sha256) { return undefined; }
+  const doc = vscode.workspace.textDocuments.find((d) => d.uri.scheme === "file" && d.uri.fsPath === uri.fsPath);
+  // Açık değilse SonarQube for IDE diski okur.
+  if (!doc) { return true; }
+  return !doc.isDirty && raw.toString("utf8").replace(/^\uFEFF/, "") === doc.getText();
 }
 
 export function deactivate() { /* daemon diğer agent'lar için çalışmaya devam eder */ }

@@ -63,5 +63,31 @@ class QualityAgentStartup : ProjectActivity {
             }
         }, 1, 1, TimeUnit.SECONDS)
         Disposer.register(project) { task.cancel(false) }
+        // SonarQube for IDE açık belgenin içeriğini analiz eder. Core analizden önce dosyanın disk hash'ini
+        // yayınlar; bu proje kendi dosyaları için belgenin diskle aynı olup olmadığını bildirir.
+        val client = "intellij-" + java.util.UUID.randomUUID()
+        val sync = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay({
+            val reqs = try { QualityAgent.client.ideSync(client, listOf(base)) } catch (_: Exception) { return@scheduleWithFixedDelay }
+            val acks = reqs.filter { it.path.startsWith("$base/") }.mapNotNull { r ->
+                bufferInSync(r.path, r.sha256)?.let { mapOf("path" to r.path, "sha256" to r.sha256, "inSync" to it) }
+            }
+            if (acks.isNotEmpty()) try { QualityAgent.client.ideSyncAcks(acks) } catch (_: Exception) { }
+        }, 1000, 250, TimeUnit.MILLISECONDS)
+        Disposer.register(project) { sync.cancel(false) }
+    }
+}
+
+/** Belge diskteki (verilen hash'li) içerikle aynı mı? `null`: dosya okunamadı ya da disk değişti. */
+fun bufferInSync(path: String, sha256: String): Boolean? {
+    val raw = try { java.io.File(path).readBytes() } catch (_: Exception) { return null }
+    val hex = java.security.MessageDigest.getInstance("SHA-256").digest(raw).joinToString("") { "%02x".format(it) }
+    if (hex != sha256) return null
+    // Yeniden yüklemeyi tetikler (değişmemiş belgeler diskten yenilenir).
+    val vf = LocalFileSystem.getInstance().refreshAndFindFileByPath(path) ?: return null
+    return ReadAction.compute<Boolean, RuntimeException> {
+        val fdm = FileDocumentManager.getInstance()
+        val doc = fdm.getCachedDocument(vf) ?: return@compute true // açık belge yok: disk analiz edilir
+        val disk = String(raw, Charsets.UTF_8).removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
+        !fdm.isDocumentUnsaved(doc) && doc.text == disk
     }
 }

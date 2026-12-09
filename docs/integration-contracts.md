@@ -25,6 +25,8 @@ Makine tarafından okunabilir şemalar `schemas/` altındadır (`qualityagent sc
 | POST | `/v1/runtime/runs` | `{path, prompt, maxSteps?}` → `SessionView` (Managed Runtime arka planda çalışır) |
 | GET | `/v1/runtime/runs/{sessionId}` | → `{running}` / `{running:false, report}` / `{running:false, error}` |
 | GET | `/v1/ide/open-requests` | → `{paths: [abs...]}`: SonarQube for IDE'nin henüz tanımadığı dosyalar. IDE eklentisi kendi workspace'indekileri arka planda açar (`openTextDocument`). |
+| POST | `/v1/ide/sync` | `{client, roots: [abs...]}` → `{requests: [{path, sha256}]}`: IDE eklentisi yoklaması (~250 ms). Provider analizden önce dosyanın disk sha256'sını yayınlar. Son 5 sn içinde yoklama yapan bir eklentinin `roots`'u dosyayı kapsıyorsa analiz, aynı hash için "in sync" onayı gelene kadar bekler (en fazla 15 sn); gelmezse dosya analiz edilmemiş sayılır (UNKNOWN). |
+| POST | `/v1/ide/sync-acks` | `{acks: [{path, sha256, inSync}]}`: açık belge yoksa `inSync: true` (köprü diski okur); belge kirli ya da diskten farklıysa `false`. Dosya kendi workspace'inde değilse ya da disk hash'i farklıysa eklenti onay göndermez. |
 | POST | `/v1/shutdown` | → `{ok}` |
 
 Hata gövdesi `{error, code}` biçimindedir. HTTP kodları:
