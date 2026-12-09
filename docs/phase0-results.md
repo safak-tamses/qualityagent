@@ -234,3 +234,17 @@ Ortam:
 
 Sonuç: IntelliJ'de de candidate worktree dosyaları ancak QualityAgent eklentisi dosyaları IDE'ye
 tanıttığında analiz ediliyor. Bu mekanizma IntelliJ için de zorunlu ve çalışıyor.
+
+## Adım 6: Bağlı mod (connected mode) denemesi, 2026-12-09, tamamlanamadı
+
+- Yerel SonarQube Community Build 26.12 kuruldu. Proje, kullanıcı token'ı ve S1523'ün kapatıldığı
+  bir JS quality profile oluşturuldu.
+- SonarQube for VS Code 6.5.0 token'ı yalnızca kendi SecretStorage'ından okuyor. Ayar dosyasına
+  yazılan `token` alanı "Migrate" istemini tetiklemedi; logda `No token for connection`.
+- Bağlantı formu bir webview. macOS erişilebilirlik ağacında form alanları görünmüyor, bu yüzden
+  token arayüzsüz girilemedi.
+- Ek bilgi: SonarQube Server, Elasticsearch için en az ~23 GB boş disk ister.
+- **Şirket makinesinde yapılacak:** SonarQube for IDE'yi sunucuya bağla (Connected Mode, token
+  formdan girilir) ve projeyi bağla. Sonra sunucuda kapatılmış bir kuralın gate'te bulgu
+  üretmediğini, açık bir kuralın ise BLOCK ettiğini doğrula. QualityAgent tarafında ek kod
+  gerekmiyor: bridge, IDE'nin o anki (bağlı) kural setiyle analiz yapıyor.
