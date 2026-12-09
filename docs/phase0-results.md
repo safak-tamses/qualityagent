@@ -7,6 +7,7 @@
 | 2. Claude Code `Stop` → gate → `block`/`reason` → düzeltme → PASS | **Doğrulandı (2026-12-08), gerçek Sonar ile de** | Pattern provider ile (Adım 2) ve tamamen gerçek araçlarla (Adım 1b sonu). |
 | 3. Copilot (VS Code agent hooks) | **Doğrulandı (2026-12-08), gerçek Copilot + gerçek Sonar** | Ayrıntılar aşağıda (Adım 3). |
 | 4. LLM Gateway, iki gerçek istemci | **Doğrulandı (2026-12-08): Continue CLI 1.5.47 + Cline CLI 3.0.76 (+ openai SDK)** | Upstream senaryolu sahte LLM idi. Şirket LLM'iyle ve VS Code içindeki Continue/Cline eklentileriyle deneme şirket ortamında yapılacak. Ayrıntılar: Adım 4 ve 4b. |
+| 5b. IntelliJ + SonarQube for IDE | **Doğrulandı (2026-12-09)** | Ayrıntılar aşağıda (Adım 5). |
 | 5. Lazy baseline fingerprint karşılaştırması | **Doğrulandı (otomatik test)** | `qa-findings` ve `qa-orchestrator` AT-09/AT-10 (önceden var olan bulgu engellemez; satır kayması "yeni" sayılmaz). |
 
 ## Adım 2: Gerçek Claude Code ile hook döngüsü
@@ -146,9 +147,7 @@ Tamamen gerçek araçlarla uçtan uca (düzeltmelerden sonra):
 
 Şirket ortamında yapılacaklar:
 - Connected mode (SonarQube Server/Cloud bağlı) ile aynı matris, `assurance: IDE_CONNECTED`.
-- IntelliJ + SonarQube for IDE: yeni dosya tanıma davranışı ayrı doğrulanmalı. IntelliJ eklentisi
-  `open-requests` listesini okur, dosyayı VFS'e yükler ve belgesini açar; bu davranış gerçek
-  IntelliJ'de test edilmedi.
+- IntelliJ: Adım 5'te doğrulandı.
 
 ## Adım 3: Gerçek GitHub Copilot (VS Code agent mode), 2026-12-08
 
@@ -216,3 +215,22 @@ Bunun sonuçları:
 
 Not: `eval("1+1")` gibi sabit argümanlı çağrıyı S1523 raporlamıyor. Testlerde değişken argüman
 kullanılmalı.
+
+## Adım 5: IntelliJ IDEA + SonarQube for IDE, 2026-12-09
+
+Ortam:
+- IntelliJ IDEA 2025.3.2 (build 253), kullanıcı profilinden izole config/system/plugins
+  dizinleriyle çalıştırıldı.
+- SonarQube for IDE eklentisi (`installPlugins org.sonarlint.idea`) ve
+  `intellij-qualityagent-0.1.0.zip` kuruldu.
+- Köprü 64124 portunda açıldı (`ideName: "IntelliJ IDEA"`, `description` boş).
+
+| Deney | Sonuç |
+|---|---|
+| Ana projede commit'li dosya (`src/old.js`) | `javascript:S1523` |
+| `qa-spike worktree-matrix` (daemon yok, açılacak dosyalar listesi devrede değil) | (a) 1 bulgu; (b) workspace içi worktree **tanınmıyor**; (c) workspace dışı tanınmıyor. Hepsi fail-closed. |
+| Ürün yolu: daemon + QualityAgent IntelliJ eklentisi | Candidate'taki yeni `src/new.js` için provider `open-requests`'e yazdı. Eklenti dosyayı VFS'e yükledi; analiz yaklaşık 5 sn içinde S1523 ile **engelledi**. |
+| Düzeltme turu | İlk "düzeltme" (`(c) => Number(c)`) gerçek Sonar'da yeni bulgu verdi (`javascript:S7770`) ve yine engellendi. İkinci düzeltme PASS aldı → PROMOTED. |
+
+Sonuç: IntelliJ'de de candidate worktree dosyaları ancak QualityAgent eklentisi dosyaları IDE'ye
+tanıttığında analiz ediliyor. Bu mekanizma IntelliJ için de zorunlu ve çalışıyor.
