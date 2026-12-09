@@ -6,7 +6,7 @@
 | 1b. Gerçek SonarQube for IDE, candidate worktree dosyalarını analiz ediyor mu? (go/no-go) | **GO, koşullu (2026-12-08)** | VS Code 1.143 + SonarQube for IDE 6.5.0 + MCP Server 1.34. Koşullar ve bulunan üç fail-open açığının düzeltmeleri aşağıda (Adım 1b). `buffer-test` de yapıldı: köprü **buffer'ı** okuyor (Adım 1c). |
 | 2. Claude Code `Stop` → gate → `block`/`reason` → düzeltme → PASS | **Doğrulandı (2026-12-08), gerçek Sonar ile de** | Pattern provider ile (Adım 2) ve tamamen gerçek araçlarla (Adım 1b sonu). |
 | 3. Copilot (VS Code agent hooks) | **Doğrulandı (2026-12-08), gerçek Copilot + gerçek Sonar** | Ayrıntılar aşağıda (Adım 3). |
-| 4. LLM Gateway, iki gerçek istemci | **Doğrulandı (2026-12-08): Continue CLI 1.5.47 + Cline CLI 3.0.76 (+ openai SDK); 2026-12-09: Cline VS Code 4.1.28 uçtan uca PASS** | Upstream senaryolu sahte LLM idi. Şirket LLM'iyle deneme ve Continue VS Code eklentisinde düzeltme sonrası PASS şirket ortamında yapılacak. Ayrıntılar: Adım 4, 4b, 7, 8. |
+| 4. LLM Gateway, iki gerçek istemci | **Doğrulandı: Continue CLI 1.5.47 + Cline CLI 3.0.76 (2026-12-08); Continue VS Code 2.0.0 ve Cline VS Code 4.1.28 eklentileri uçtan uca FAIL → düzeltme → PASS (2026-12-09)** | Upstream senaryolu sahte LLM idi. Şirket LLM'iyle deneme şirket ortamında yapılacak. Ayrıntılar: Adım 4, 4b, 7, 8. |
 | 5b. IntelliJ + SonarQube for IDE | **Doğrulandı (2026-12-09)** | Ayrıntılar aşağıda (Adım 5). |
 | 5. Lazy baseline fingerprint karşılaştırması | **Doğrulandı (otomatik test)** | `qa-findings` ve `qa-orchestrator` AT-09/AT-10 (önceden var olan bulgu engellemez; satır kayması "yeni" sayılmaz). |
 
@@ -260,7 +260,8 @@ Upstream olarak senaryolu sahte LLM (`scripted_client_llm.py`, `QA_FILE=parse.js
 | Agent modu isteği | Gateway'den geçti. Continue'nun araç listesi: `create_new_file`, `single_find_and_replace`, `edit_existing_file`, ... |
 | `create_new_file` (eval içeren dosya) | Kullanıcı onayından sonra dosya yazıldı |
 | Final cevap | Gateway cevabı tuttu, gate **FAIL** verdi (eval). Feedback aynı konuşmaya eklendi, upstream yeniden çağrıldı |
-| Düzeltme (`single_find_and_replace`) | İstemciye iletildi. Continue'da onay ekranı otomasyonla tıklanamadı; uçtan uca PASS bu makinede gözlenemedi |
+| Düzeltme (`single_find_and_replace`) | Onaydan sonra Continue dosyada bir diff açıyor; diff kabul edilince (`continue.acceptDiff`) düzeltme uygulandı |
+| İkinci final | Gate **PASS** (blocking=0) |
 
 Gözlemler:
 - Continue, yolunda `private/` geçen dosyaları "security concern" diyerek reddediyor. macOS'ta
@@ -268,8 +269,13 @@ Gözlemler:
 - Continue'nun yazma araçları varsayılan olarak kullanıcı onayı ister (`allowedWithPermission`).
 - Aynı makinedeki başka bir kaydetme-anı düzeltici eklenti (ör. AIGW Sonar Guard) dosyayı
   kendisi değiştirebilir. Testte devre dışı bırakılmalı.
-- **Şirket makinesinde yapılacak:** Aynı akışı şirket LLM'i ile çalıştırın, düzeltme onayını
-  verin, ikinci final'de PASS'i doğrulayın.
+- `single_find_and_replace` iki onay ister: önce araç çağrısı (⌘⏎), sonra editördeki diff
+  ("Accept all", ⌘⇧⏎). Diff kabul edilmeden araç `calling` durumunda kalır ve sohbet ilerlemez.
+  2026-12-09 ilk denemede bu ikinci onay verilmediği için PASS görülmemişti; ikinci denemede
+  (onaylar küçük bir test eklentisi ve klavye kısayoluyla verildi) gate PASS verdi.
+- Continue yeni istekte, açık kalan eski sohbetin geçmişini de gönderir. Test için önce
+  `Continue: New Session` çalıştırın.
+- **Şirket makinesinde yapılacak:** Aynı akışı şirket LLM'iyle çalıştırın.
 
 ## Adım 8: Cline VS Code eklentisi (4.1.28) ve gateway, 2026-12-09
 
