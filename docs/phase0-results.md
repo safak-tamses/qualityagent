@@ -280,8 +280,12 @@ Uçtan uca gate (`minimumAssurance: IDE_CONNECTED`, Assisted, snapshot-revert):
   disk sha256'sını yayınlar. Dosyanın sahibi olan eklenti, açık belge diskle aynı olduğunda onay
   verir. Onay gelmezse dosya analiz edilmemiş sayılır (UNKNOWN). Eklentisi olmayan kurulumlarda
   davranış değişmez.
-- Düzeltmeden sonra üç çalıştırma: her biri FAIL → tek düzeltme → PASS. El sıkışması
+- Düzeltmeden sonra VS Code'da üç çalıştırma: her biri FAIL → tek düzeltme → PASS. El sıkışması
   100–300 ms sürdü (`IDE buffer sync … outcome=InSync`).
+- IntelliJ IDEA 2025.3.2 (izole profil, SonarQube for IDE + yeni QualityAgent eklentisi, Claude Code
+  hook akışı, worktree candidate): `eval` → FAIL (`javascript:S1523`); `(c) => Number(c)` → FAIL
+  (`javascript:S7770`, içeriğe uygun, eski buffer'dan değil); `Number` → PASS → PROMOTED. Üç
+  analizin her birinde el sıkışması `InSync` (200–300 ms).
 
 Not: Provider komutu (`sonar.mcpServer`) yalnızca kullanıcı düzeyindeki
 `~/.qualityagent/config.yaml` dosyasından okunur. Repo config'i daemon'un hangi komutu
