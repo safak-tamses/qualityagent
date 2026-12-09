@@ -21,6 +21,7 @@
       { "command": "qualityagent.showSession", "title": "QualityAgent: Show Session Details" },
       { "command": "qualityagent.markUserEdited", "title": "QualityAgent: Mark Current File as Edited by Me" },
       { "command": "qualityagent.installHooks", "title": "QualityAgent: Install Agent Hooks" },
+      { "command": "qualityagent.setSonarToken", "title": "QualityAgent: Set Sonar Token" },
       { "command": "qualityagent.doctor", "title": "QualityAgent: Run Doctor" },
       { "command": "qualityagent.refresh", "title": "QualityAgent: Refresh", "icon": "$(refresh)" }
     ],

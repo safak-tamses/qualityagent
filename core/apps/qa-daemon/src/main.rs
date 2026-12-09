@@ -3,6 +3,7 @@
 //! - `qualityagent serve` — daemon (API + opsiyonel LLM gateway)
 //! - `qualityagent session start|list|show`, `validate`, `promote`, `cancel`, `cleanup`
 //! - `qualityagent doctor` — kurulum kontrolü
+//! - `qualityagent secret set|status <NAME>` — token'ı OS kimlik deposuna yazar (stdin'den)
 //! - `qualityagent schema --out schemas/` — sözleşmelerin JSON Schema'ları
 
 mod client;
@@ -78,6 +79,17 @@ enum Cmd {
     },
     /// Daemon'u durdurur.
     Stop,
+    /// Gizli değerler (ör. SONARQUBE_TOKEN) için OS kimlik deposu.
+    #[command(subcommand)]
+    Secret(SecretCmd),
+}
+
+#[derive(Subcommand)]
+enum SecretCmd {
+    /// Değeri stdin'den okur ve OS kimlik deposuna yazar (macOS Keychain / Linux Secret Service).
+    Set { name: String },
+    /// Değerin bulunup bulunmadığını gösterir (değeri yazdırmaz).
+    Status { name: String },
 }
 
 #[derive(Subcommand)]
@@ -274,6 +286,22 @@ fn main() -> Result<()> {
                     println!("transcript: {}", rep["transcript"].as_str().unwrap_or(""));
                 }
                 break;
+            }
+            Ok(())
+        }
+        Cmd::Secret(SecretCmd::Set { name }) => {
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line)?;
+            qa_ipc::store_secret(&name, line.trim_end_matches(['\n', '\r'])).map_err(anyhow::Error::msg)?;
+            println!("{name} stored in the OS credential store");
+            Ok(())
+        }
+        Cmd::Secret(SecretCmd::Status { name }) => {
+            let set = qa_ipc::secret(&name).is_some();
+            if json {
+                println!("{}", serde_json::json!({ "name": name, "set": set }));
+            } else {
+                println!("{name}: {}", if set { "set" } else { "not set" });
             }
             Ok(())
         }

@@ -25,6 +25,7 @@
             <action id="QualityAgent.Validate" class="io.qualityagent.intellij.ValidateAction" text="Validate Now"/>
             <action id="QualityAgent.Promote" class="io.qualityagent.intellij.PromoteAction" text="Promote Verified Changes"/>
             <action id="QualityAgent.Cancel" class="io.qualityagent.intellij.CancelAction" text="Cancel Session"/>
+            <action id="QualityAgent.SetSonarToken" class="io.qualityagent.intellij.SetSonarTokenAction" text="Set Sonar Token"/>
         </group>
     </actions>
 </idea-plugin>

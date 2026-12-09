@@ -54,7 +54,7 @@ pub fn run(home: &Path, path: &Path, json: bool) -> Result<()> {
             if qa_ipc::secret(&token_env).is_some() {
                 c.push(ok("sonar token", format!("{token_env} is set")));
             } else {
-                c.push(warn("sonar token", format!("{token_env} is not set: the Sonar provider cannot start (gate will be UNKNOWN)")));
+                c.push(warn("sonar token", format!("{token_env} is not set: the Sonar provider cannot start (gate will be UNKNOWN). Store it with `qualityagent secret set {token_env}` (reads stdin) or the IDE command \"Set Sonar Token\"")));
             }
             let cmd = cfg.sonar.mcp_server.as_ref().map(|m| m.command.clone()).unwrap_or_else(|| "docker".into());
             match cmd_ok(&cmd, &["--version"]) {

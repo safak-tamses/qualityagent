@@ -286,6 +286,22 @@ export async function activate(ctx: vscode.ExtensionContext) {
       if (err) { vscode.window.showErrorMessage(`qa-hook: ${errOut || err.message}`); } else { vscode.window.showInformationMessage(out.trim()); }
     });
   });
+  // Provider kurulumu: Sonar token'ı OS kimlik deposuna yazılır (daemon oradan okur); token komut
+  // satırına ya da ayar dosyasına yazılmaz, CLI'ya stdin'den verilir.
+  cmd("qualityagent.setSonarToken", async () => {
+    const token = await vscode.window.showInputBox({
+      title: "QualityAgent: Sonar token", password: true, ignoreFocusOut: true,
+      prompt: "SonarQube Server/Cloud user token (stored in the OS credential store as SONARQUBE_TOKEN)",
+      validateInput: (v) => (/^[^\s"\\]+$/.test(v) ? undefined : "Token must not be empty or contain spaces, quotes or backslashes"),
+    });
+    if (!token) { return; }
+    const res = cp.spawnSync(cfg<string>("binaryPath"), ["secret", "set", "SONARQUBE_TOKEN"], { input: token + "\n", encoding: "utf8" });
+    if (res.status === 0) {
+      vscode.window.showInformationMessage("QualityAgent: Sonar token stored. Run \"QualityAgent: Run Doctor\" to check the setup.");
+    } else {
+      vscode.window.showErrorMessage(`QualityAgent: could not store the token: ${(res.stderr || res.error?.message || "").trim()}`);
+    }
+  });
   cmd("qualityagent.doctor", () => {
     const t = vscode.window.createTerminal({ name: "QualityAgent doctor", cwd: workspaceRoots()[0] });
     t.show();

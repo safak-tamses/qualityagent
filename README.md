@@ -87,7 +87,9 @@ Gereksinimler:
   - VS Code + SonarQube for IDE + **QualityAgent VS Code eklentisi**. Eklenti, Sonar'ın
     henüz tanımadığı yeni ve candidate dosyalarını IDE'ye tanıtır.
   - Docker ya da Java 21.
-  - `SONARQUBE_TOKEN`: ortam değişkeni ya da OS anahtar zinciri.
+  - `SONARQUBE_TOKEN`: ortam değişkeni ya da OS anahtar zinciri. Anahtar zincirine yazmak için
+    `qualityagent secret set SONARQUBE_TOKEN` (token stdin'den okunur) ya da IDE'de
+    "QualityAgent: Set Sonar Token" komutu.
   - SonarQube Cloud kullanılıyorsa `sonar.mcpServer.env.SONARQUBE_ORG`.
   - Repo `.gitignore`'u `.qualityagent/` dizinini **yok saymamalı**. SonarQube for IDE
     `.gitignore`'lu dosyaları sessizce atlar; QualityAgent bu klasörü `.git/info/exclude` ile gizler.

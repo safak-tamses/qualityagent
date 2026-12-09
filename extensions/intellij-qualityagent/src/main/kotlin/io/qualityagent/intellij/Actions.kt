@@ -97,3 +97,30 @@ class CancelAction : SessionAction("Cancelling session") {
         return "Session cancelled; unverified changes were not promoted."
     }
 }
+
+/** Provider kurulumu: Sonar token'ı OS kimlik deposuna yazılır (CLI'ya stdin'den verilir). */
+class SetSonarTokenAction : AnAction() {
+    override fun actionPerformed(e: AnActionEvent) {
+        val project = e.project ?: return
+        val token = Messages.showPasswordDialog(
+            project, "SonarQube Server/Cloud user token (stored in the OS credential store as SONARQUBE_TOKEN)",
+            "QualityAgent: Sonar Token", null,
+        )?.trim() ?: return
+        if (token.isEmpty() || token.any { it.isWhitespace() || it == '"' || it == '\\' }) {
+            Messages.showErrorDialog(project, "Token must not be empty or contain spaces, quotes or backslashes.", "QualityAgent")
+            return
+        }
+        // Daemon gerekmez: CLI doğrudan OS kimlik deposuna yazar.
+        com.intellij.openapi.application.ApplicationManager.getApplication().executeOnPooledThread {
+            try {
+                val p = ProcessBuilder("qualityagent", "secret", "set", "SONARQUBE_TOKEN").redirectErrorStream(true).start()
+                p.outputStream.use { it.write((token + "\n").toByteArray()) }
+                val out = p.inputStream.bufferedReader().readText().trim()
+                if (p.waitFor() != 0) error(out)
+                QualityAgent.notify(project, "QualityAgent: Sonar token stored in the OS credential store.")
+            } catch (ex: Exception) {
+                QualityAgent.notify(project, "QualityAgent: could not store the token: ${ex.message}", NotificationType.ERROR)
+            }
+        }
+    }
+}

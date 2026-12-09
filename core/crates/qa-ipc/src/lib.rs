@@ -242,10 +242,58 @@ pub fn secret(name: &str) -> Option<String> {
     (out.status.success() && !v.is_empty()).then_some(v)
 }
 
+/// Gizli değeri işletim sisteminin kimlik deposuna yazar (`secret` ile okunur). Değer komut satırı
+/// argümanı olarak hiçbir sürece verilmez: macOS'ta `security -i` stdin'inden, Linux'ta
+/// `secret-tool store` stdin'inden okunur.
+pub fn store_secret(name: &str, value: &str) -> Result<(), String> {
+    use std::io::Write;
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') {
+        return Err(format!("invalid secret name {name:?} (expected A-Z, 0-9, _)"));
+    }
+    // Token'lar boşluk, tırnak ya da ters bölü içermez; bunlara izin vermemek stdin komutunu güvenli tutar.
+    if value.is_empty() || value.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"' || c == '\\') {
+        return Err("invalid secret value (empty or contains whitespace, quotes or backslashes)".into());
+    }
+    let (mut cmd, input) = if cfg!(target_os = "macos") {
+        let mut c = std::process::Command::new("security");
+        c.arg("-i");
+        (c, format!("add-generic-password -U -s qualityagent -a {name} -w \"{value}\"\n"))
+    } else if cfg!(target_os = "linux") {
+        let mut c = std::process::Command::new("secret-tool");
+        c.args(["store", &format!("--label=QualityAgent {name}"), "service", "qualityagent", "account", name]);
+        (c, value.to_owned())
+    } else {
+        return Err("no supported OS credential store on this platform; set the environment variable instead".into());
+    };
+    let mut child = cmd
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot start credential store tool: {e}"))?;
+    child.stdin.take().ok_or("no stdin")?.write_all(input.as_bytes()).map_err(|e| e.to_string())?;
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let err = String::from_utf8_lossy(&out.stderr);
+    if !out.status.success() || err.contains("error") {
+        return Err(format!("credential store refused the secret: {}", err.trim()));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn store_secret_validates_input_before_touching_the_store() {
+        assert!(store_secret("bad name", "x").is_err());
+        assert!(store_secret("lower", "x").is_err());
+        assert!(store_secret("QA_X", "").is_err());
+        assert!(store_secret("QA_X", "a b").is_err());
+        assert!(store_secret("QA_X", "a\"; rm").is_err());
+        assert!(store_secret("QA_X", "a\\b").is_err());
+    }
 
     #[test]
     fn runtime_file_is_private_and_round_trips() {
