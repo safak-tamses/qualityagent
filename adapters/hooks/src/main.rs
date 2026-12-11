@@ -68,10 +68,16 @@ fn pending_marker(home: &Path, req: &qa_ipc::AdapterEventRequest) {
     let _ = write_private(&dir.join(format!("{}.json", req.event.event_id)), m.to_string().as_bytes());
 }
 
-fn run_hook(adapter: &str) -> i32 {
+fn run_hook(adapter: &str, event_arg: Option<&str>) -> i32 {
     let mut buf = String::new();
     let _ = std::io::stdin().read_to_string(&mut buf);
-    let input: Value = serde_json::from_str(&buf).unwrap_or(Value::Null);
+    let mut input: Value = serde_json::from_str(&buf).unwrap_or(Value::Null);
+    // Bazı agent'lar (Copilot CLI) olay adını girdiye koymaz; hook komutundaki `--event` kullanılır.
+    if event_name(&input).is_empty()
+        && let (Some(e), Some(obj)) = (event_arg, input.as_object_mut())
+    {
+        obj.insert("hookEventName".into(), Value::String(e.to_owned()));
+    }
     let event = event_name(&input);
     let Some(req) = to_request(adapter, &input) else {
         println!("{{}}");
@@ -149,6 +155,22 @@ fn install_claude(root: &Path) -> std::io::Result<PathBuf> {
     Ok(p)
 }
 
+/// Copilot CLI hook biçimi: camelCase olay adları, `bash` komutu ve `timeoutSec`.
+/// Copilot CLI yalnızca güvenilen klasörlerde repo hook'larını çalıştırır (`trustedFolders`).
+fn install_copilot_cli(root: &Path) -> std::io::Result<PathBuf> {
+    let p = root.join(".github/hooks/qualityagent-copilot-cli.json");
+    let h = |event: &str, timeout: u32| {
+        json!([{"type": "command", "bash": format!("{} --event {event}", hook_cmd(COPILOT_VSCODE)), "timeoutSec": timeout}])
+    };
+    let cfg = json!({"version": 1, "hooks": {
+        "sessionStart": h("sessionStart", 30),
+        "agentStop": h("agentStop", 300)
+    }});
+    std::fs::create_dir_all(root.join(".github/hooks"))?;
+    std::fs::write(&p, serde_json::to_string_pretty(&cfg).unwrap_or_default() + "\n")?;
+    Ok(p)
+}
+
 fn install_copilot(root: &Path) -> std::io::Result<PathBuf> {
     let p = root.join(".github/hooks/qualityagent.json");
     let cmd = hook_cmd(COPILOT_VSCODE);
@@ -173,8 +195,9 @@ fn main() {
             let r = match *target {
                 "claude-code" | "claude" => install_claude(&root),
                 "copilot" | "copilot-vscode" | "vscode" => install_copilot(&root),
+                "copilot-cli" => install_copilot_cli(&root),
                 o => {
-                    eprintln!("unknown target {o} (claude-code | copilot)");
+                    eprintln!("unknown target {o} (claude-code | copilot | copilot-cli)");
                     std::process::exit(2);
                 }
             };
@@ -189,8 +212,9 @@ fn main() {
                 }
             }
         }
-        ["--adapter", a] => run_hook(a),
-        [] => run_hook(CLAUDE_CODE),
+        ["--adapter", a, "--event", e] => run_hook(a, Some(e)),
+        ["--adapter", a] => run_hook(a, None),
+        [] => run_hook(CLAUDE_CODE, None),
         _ => {
             eprintln!("usage: qa-hook [--adapter claude-code|copilot-vscode] | qa-hook install claude-code|copilot [PATH]");
             2
