@@ -11,6 +11,7 @@
 mod ci;
 mod client;
 mod doctor;
+mod mcp;
 mod metrics;
 mod policy_cmd;
 mod schema;
@@ -96,6 +97,15 @@ enum Cmd {
         /// Kurum policy dosyası: yol, file:// ya da https:// URL.
         #[arg(long, env = "QUALITYAGENT_ORG_POLICY")]
         org_policy: Option<String>,
+    },
+    /// Agent'lar için MCP sunucusu (stdio): check_changes, gate_status, effective_policy, quality_metrics.
+    Mcp {
+        /// Doğrulayıcılar: auto | secrets | sast | sca | pattern (virgülle birden fazla).
+        #[arg(long, default_value = "auto")]
+        provider: String,
+        /// Doğrulayıcı başına zaman aşımı (sn).
+        #[arg(long, default_value_t = 300)]
+        timeout: u64,
     },
     /// Etkin policy ve kurum policy'si.
     #[command(subcommand)]
@@ -366,6 +376,10 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Doctor { path } => doctor::run(&home, &path, json),
+        Cmd::Mcp { provider, timeout } => {
+            let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+            rt.block_on(mcp::serve(&home, &provider, std::time::Duration::from_secs(timeout)))
+        }
         Cmd::Policy(PolicyCmd::Show { path }) => policy_cmd::show(&home, &path, json),
         Cmd::Policy(PolicyCmd::Pull { url, sha256 }) => policy_cmd::pull(&home, &url, sha256.as_deref()),
         Cmd::Ci { base, path, provider, require, profile, sarif, timeout, org_policy } => {

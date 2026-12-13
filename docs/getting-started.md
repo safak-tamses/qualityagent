@@ -199,6 +199,8 @@ qualityagent ci [--base main] [--sarif out.sarif]  # PR/merge gate (docs/ci.md)
 qualityagent waiver add|list                     # bulgu istisnaları (docs/configuration.md)
 qualityagent metrics [--days 30] [--json]        # yakalama/otomatik düzeltme oranı, kurallar, süreler
 qualityagent sbom [-o sbom.cdx.json]             # CycloneDX SBOM (docs/validators.md)
+qualityagent policy show | policy pull <URL>     # etkin policy, kurum policy'si
+qualityagent mcp                                 # agent'lar için MCP sunucusu (stdio)
 qualityagent schema [--out schemas]
 
 qa-hook install claude-code|copilot|copilot-cli <repo>

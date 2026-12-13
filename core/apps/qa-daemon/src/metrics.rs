@@ -10,7 +10,7 @@ pub fn since_days(days: u32) -> String {
     qa_domain::Timestamp::from_datetime(t).0
 }
 
-fn load(home: &Path, days: u32) -> Result<Metrics> {
+pub fn load(home: &Path, days: u32) -> Result<Metrics> {
     let q = if days == 0 { String::new() } else { format!("?days={days}") };
     // Daemon çalışıyorsa onun üzerinden; değilse audit veritabanı doğrudan okunur.
     if let Ok(c) = crate::client::Client::connect(home)

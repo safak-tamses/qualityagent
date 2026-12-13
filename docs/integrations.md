@@ -178,6 +178,46 @@ qualityagent run "fatura modülüne KDV hesaplaması ekle" --path .
 - Konuşma dökümü `.qualityagent/sessions/<id>/transcript.json` dosyasına yazılır.
 - VS Code: "QualityAgent: Run Managed Agent". IntelliJ: Tools → QualityAgent → Run Managed Agent.
 
+## 5a. MCP sunucusu (bütün agent'lar, danışma)
+
+`qualityagent mcp` stdio üzerinden bir MCP sunucusu çalıştırır. MCP destekleyen her agent (Claude
+Code, Cursor, Windsurf, Codex, Zed, Copilot agent mode…) aynı doğrulayıcıları ve aynı policy'yi
+kendisi çağırabilir.
+
+| Araç | Ne yapar |
+|---|---|
+| `check_changes` | Değişiklikleri (varsayılan: commit edilmemiş değişiklikler; `base` ile bir dal) secret taraması, SAST, SCA ve deponun build/test doğrulayıcılarından geçirir. PASS / FAIL / UNKNOWN, engelleyen bulgular ve düzeltme ipuçları döner. Yalnızca değişikliğin getirdiği sorunlar raporlanır |
+| `gate_status` | IDE gate'i açıksa bu deponun son oturum kararı |
+| `effective_policy` | Etkin policy ve kurumun kilitlediği alanlar |
+| `quality_metrics` | Yakalama ve otomatik düzeltme oranı, en sık kurallar |
+
+Sunucu, agent'a "bitirmeden önce `check_changes` çağır; FAIL ise düzelt ve tekrar çağır; bulguyu
+bastırma, istisna ya da waiver ekleme" talimatını verir.
+
+> **Danışma düzeyindedir.** Agent aracı çağırmayabilir ya da sonucu yok sayabilir. Zorlama, hook'lu
+> entegrasyonlarla (Strict / Assisted) ve [CI gate'iyle](ci.md) yapılır. MCP aracı aynı hattı
+> kullandığından agent, CI'da engellenecek sorunu önceden görür ve düzeltir.
+
+```bash
+claude mcp add qualityagent -- qualityagent mcp           # Claude Code
+```
+
+```json
+// Cursor: .cursor/mcp.json · VS Code: .vscode/mcp.json ("servers" anahtarı) · Windsurf: ~/.codeium/windsurf/mcp_config.json
+{ "mcpServers": { "qualityagent": { "command": "qualityagent", "args": ["mcp"] } } }
+```
+
+```toml
+# Codex: ~/.codex/config.toml
+[mcp_servers.qualityagent]
+command = "qualityagent"
+args = ["mcp"]
+```
+
+`qualityagent mcp --provider auto|secrets|sast|sca` doğrulayıcıları seçer (varsayılan `auto`: secret
+taraması her zaman, SAST ve SCA motor kuruluysa). SonarQube for IDE bir IDE oturumu gerektirdiğinden
+MCP aracında çalışmaz; IDE gate'i açıkken `gate_status` onun kararını da gösterir.
+
 ## 6. IDE eklentileri
 
 ### VS Code

@@ -475,7 +475,8 @@ impl Orchestrator {
     }
 }
 
-pub(crate) fn reasons_text(d: &GateDecision) -> String {
+/// Gate nedenlerinin okunur özeti (agent mesajları, MCP, CLI).
+pub fn reasons_text(d: &GateDecision) -> String {
     d.reasons
         .iter()
         .map(|r| match r {

@@ -11,6 +11,7 @@ pub mod ci;
 mod events;
 mod promote;
 mod validate;
+pub use validate::reasons_text;
 
 use qa_audit::{Store, StoreError};
 use qa_domain::*;

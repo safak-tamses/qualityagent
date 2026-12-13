@@ -29,7 +29,7 @@ pub struct CiArgs<'a> {
 
 /// CI provider'ları. `auto`: secret taraması + SAST ve SCA (motorlar varsa). SonarQube for IDE bir IDE
 /// gerektirdiğinden CI'da çalışmaz; policy onu zorunlu tutuyorsa karar UNKNOWN olur.
-fn registry(spec: &str, home: &Path) -> ProviderRegistry {
+pub fn registry(spec: &str, home: &Path) -> ProviderRegistry {
     let mut reg = ProviderRegistry::new();
     let sast = || SastProvider::new(SastConfig { home: Some(home.to_owned()), ..Default::default() });
     let sca = || ScaProvider::new(ScaConfig { home: Some(home.to_owned()), ..Default::default() }.from_env());
