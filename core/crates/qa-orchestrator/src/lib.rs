@@ -426,6 +426,9 @@ pub fn with_validators(base: &ProviderRegistry, cfg: &ProjectConfig, timeout: st
         }
         reg.register(Arc::new(qa_provider_command::CommandProvider::new(v.clone()).with_timeout(timeout)));
     }
+    if let Some(c) = &cfg.coverage {
+        reg.register(Arc::new(qa_provider_coverage::CoverageProvider::new(c.clone()).with_timeout(timeout)));
+    }
     reg
 }
 

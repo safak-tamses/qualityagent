@@ -1384,6 +1384,7 @@ dependencies = [
  "qa-policy",
  "qa-provider",
  "qa-provider-command",
+ "qa-provider-coverage",
  "qa-provider-sast",
  "qa-provider-sca",
  "qa-provider-secrets",
@@ -1444,6 +1445,20 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "qa-provider-coverage"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "globset",
+ "qa-domain",
+ "qa-policy",
+ "qa-provider",
+ "regex",
  "tempfile",
  "tokio",
 ]

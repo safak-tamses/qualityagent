@@ -3,6 +3,13 @@
   "title": "AnalysisRequest",
   "type": "object",
   "properties": {
+    "baseRef": {
+      "description": "Değişikliğin karşılaştırıldığı git sürümü (değişen satırları bilmesi gereken provider'lar için,\nör. coverage). Baseline analizinde ve bilinmediğinde `None`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "files": {
       "description": "Köke göre göreli yollar.",
       "type": "array",

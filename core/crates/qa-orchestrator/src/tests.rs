@@ -920,3 +920,39 @@ async fn cursor_session_is_assisted_and_asks_for_a_fix_then_passes() {
     let r = stop(&e, adapters::CURSOR, "cur1", p).await;
     assert_eq!(r.decision.unwrap().outcome, GateOutcome::Pass);
 }
+
+// ---------------------------------------------------------------- coverage
+
+/// Rapor üreten "test komutu": feature.test.js varsa feature.js'in bütün satırları kapsanır.
+const COVERAGE_CONFIG: &str = r#"coverage:
+  report: coverage/lcov.info
+  minimum: 80
+  command:
+    - sh
+    - -c
+    - |
+      mkdir -p coverage; h=0; [ -f feature.test.js ] && h=1
+      { echo SF:feature.js; n=$(wc -l < feature.js); i=1
+        while [ $i -le $n ]; do echo "DA:$i,$h"; i=$((i+1)); done; echo end_of_record; } > coverage/lcov.info
+"#;
+
+#[tokio::test]
+async fn untested_new_code_is_sent_back_until_tests_cover_it() {
+    let e = env_with(Some(COVERAGE_CONFIG), true);
+    let p = e.repo.path();
+    fs::write(p.join(".gitignore"), "coverage/\n").unwrap();
+    sh(p, &["add", ".gitignore"]);
+    sh(p, &["commit", "-q", "-m", "ignore coverage"]);
+    let s = worktree_session(&e, "cov1");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("feature.js"), "export function f(x) {\n  return x + 1;\n}\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "cov1", &cand).await;
+    let Directive::Continue { reason } = &r.directive else { panic!("{:?}", r.directive) };
+    assert!(reason.contains("coverage:new-lines") && reason.contains("3 of 3 changed lines"), "{reason}");
+
+    fs::write(cand.join("feature.test.js"), "import { f } from './feature.js';\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "cov1", &cand).await;
+    let d = r.decision.unwrap();
+    assert_eq!(d.outcome, GateOutcome::Pass, "{:?}", d.reasons);
+    assert!(!p.join("coverage").exists(), "üretilen rapor ana çalışma alanına taşınmaz");
+}

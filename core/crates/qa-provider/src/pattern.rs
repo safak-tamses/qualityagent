@@ -178,6 +178,7 @@ mod tests {
                 snapshot_id: SnapshotId("sha256:x".into()),
                 root: d.path().to_string_lossy().into(),
                 files: vec!["a.js".into(), "missing.js".into()],
+                base_ref: None,
             })
             .await
             .unwrap();

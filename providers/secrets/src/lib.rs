@@ -345,7 +345,7 @@ mod tests {
     use super::*;
 
     fn req() -> AnalysisRequest {
-        AnalysisRequest { session_id: None, snapshot_id: SnapshotId("s".into()), root: "/".into(), files: vec![] }
+        AnalysisRequest { session_id: None, snapshot_id: SnapshotId("s".into()), root: "/".into(), files: vec![], base_ref: None }
     }
 
     fn rules(rel: &str, text: &str) -> Vec<String> {
@@ -423,6 +423,7 @@ mod tests {
             snapshot_id: SnapshotId("s".into()),
             root: dir.to_string_lossy().into(),
             files: vec!["img.bin".into(), "ok.js".into(), "gone.js".into()],
+            base_ref: None,
         };
         let r = SecretsProvider::new().analyze(&req).await.unwrap();
         assert!(r.completed);

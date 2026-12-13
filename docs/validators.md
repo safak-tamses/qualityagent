@@ -133,6 +133,30 @@ validators:
 - Var olan bir MCP aracının çıktısı bu biçimde değilse, araç çağrısını bu sözleşmeye çeviren küçük
   bir sarmalayıcı sunucu yazılır.
 
+## 2a. Değişen satırların coverage'ı (`coverage`)
+
+`coverage` bloğu yalnızca **değişikliğin eklediği ya da değiştirdiği satırların** test coverage'ını
+ölçer (Sonar'daki "coverage on new code" gibi). Eski kodun coverage'ı bu değişikliği engellemez.
+
+```yaml
+coverage:
+  command: ["npx", "vitest", "run", "--coverage", "--coverage.reporter=lcov"]
+  report: coverage/lcov.info        # lcov, Cobertura XML ya da JaCoCo XML
+  format: auto                      # auto | lcov | cobertura | jacoco
+  minimum: 80                       # değişen satırlar için en düşük yüzde
+  sources: ["src/**"]               # bu dosyalar raporda hiç yoksa "test edilmemiş dosya" bulgusu
+```
+
+- Komut candidate kökünde, kabuksuz çalışır. Başarısız olursa (testler kırıksa) proje kapsamlı bir
+  engelleyen bulgu üretilir.
+- Değişen satırlar `git diff -U0 <taban>` ile bulunur; izlenmeyen yeni dosyaların tamamı yenidir.
+- Raporda ölçülen değişen satırların coverage'ı `minimum`'un altındaysa, test edilmeyen satırları olan
+  her dosya için bir bulgu üretilir (satır aralıklarıyla). Agent'a "testi ekle, eşiği düşürme" talimatı
+  gider.
+- Rapor yoksa ya da satır verisi içermiyorsa sonuç **UNKNOWN**'dur, PASS değil.
+- Rapor dizinini (`coverage/`) `.gitignore`'a ekleyin; yoksa üretilen rapor değişiklik sayılır.
+- Provider kimliği `coverage`'dır; blok tanımlıysa zorunlu doğrulayıcılara eklenir.
+
 ## 3. Bağımlılıklar: SCA ve SBOM
 
 ### `sca` doğrulayıcısı

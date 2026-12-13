@@ -373,6 +373,7 @@ mod tests {
             snapshot_id: SnapshotId("s".into()),
             root: root.to_string_lossy().into(),
             files: files.iter().map(|s| s.to_string()).collect(),
+            base_ref: None,
         }
     }
 

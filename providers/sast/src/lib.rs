@@ -352,7 +352,7 @@ mod tests {
     use super::*;
 
     fn req() -> AnalysisRequest {
-        AnalysisRequest { session_id: None, snapshot_id: SnapshotId("s".into()), root: "/repo".into(), files: vec![] }
+        AnalysisRequest { session_id: None, snapshot_id: SnapshotId("s".into()), root: "/repo".into(), files: vec![], base_ref: None }
     }
 
     const SAMPLE: &str = r#"{
@@ -437,6 +437,7 @@ mod tests {
             snapshot_id: SnapshotId("s".into()),
             root: dir.to_string_lossy().into(),
             files: vec!["db.js".into(), "logo.png".into()],
+            base_ref: None,
         };
         let r = p.analyze(&req).await.unwrap();
         std::fs::remove_dir_all(&dir).unwrap();

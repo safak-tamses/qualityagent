@@ -161,6 +161,46 @@ pub struct ProjectConfig {
     /// Managed Runtime araç izinleri.
     #[serde(default)]
     pub runtime_permissions: Option<crate::policy::RuntimePermissions>,
+    /// Değişen satırların test coverage'ı (provider `coverage`).
+    #[serde(default)]
+    pub coverage: Option<CoverageConfig>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum CoverageFormat {
+    /// Uzantıdan ve içerikten anlaşılır.
+    #[default]
+    Auto,
+    Lcov,
+    Cobertura,
+    Jacoco,
+}
+
+/// Coverage doğrulayıcısı: yalnızca değişikliğin eklediği ya da değiştirdiği satırlar ölçülür.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CoverageConfig {
+    /// Raporu üreten komut (argv, kabuk yok), ör. `["npx", "vitest", "run", "--coverage"]`.
+    /// Boşsa rapor analizden önce üretilmiş sayılır.
+    #[serde(default)]
+    pub command: Vec<String>,
+    /// Rapor dosyası (köke göre), ör. `coverage/lcov.info`.
+    pub report: String,
+    #[serde(default)]
+    pub format: CoverageFormat,
+    /// Değişen satırlar için en düşük coverage yüzdesi.
+    #[serde(default = "default_min_coverage")]
+    pub minimum: f64,
+    /// Bu glob'lara uyan değişen dosyalar raporda hiç yoksa "test edilmemiş dosya" bulgusu üretilir.
+    #[serde(default)]
+    pub sources: Vec<String>,
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+}
+
+fn default_min_coverage() -> f64 {
+    80.0
 }
 
 #[derive(Debug, thiserror::Error)]

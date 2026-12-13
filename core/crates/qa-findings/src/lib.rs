@@ -86,6 +86,13 @@ pub struct FileBaseline {
     pub content: Option<String>,
 }
 
+/// Proje düzeyindeki kontroller (build, test, coverage) için baseline: her değişen dosyanın
+/// tabanında bulgu yoktur. Bu kontrollerin dosyaya bağlı bulguları (ör. coverage'ı eksik yeni
+/// satırlar) tanımı gereği değişikliğe aittir ve engeller.
+pub fn empty_baselines(files: &[String]) -> BTreeMap<String, FileBaseline> {
+    files.iter().map(|f| (f.clone(), FileBaseline { findings: Some(vec![]), content: None })).collect()
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Comparison {
     pub classified: Vec<Classified>,

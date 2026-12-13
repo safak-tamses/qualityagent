@@ -28,6 +28,7 @@ members = [
     "providers/sast",
     "providers/command",
     "providers/sca",
+    "providers/coverage",
     "tools/qa-spike",
 ]
 
@@ -57,6 +58,7 @@ qa-provider-secrets = { path = "providers/secrets" }
 qa-provider-sast = { path = "providers/sast" }
 qa-provider-command = { path = "providers/command" }
 qa-provider-sca = { path = "providers/sca" }
+qa-provider-coverage = { path = "providers/coverage" }
 qa-llm-gateway = { path = "adapters/llm-gateway" }
 
 # dış bağımlılıklar

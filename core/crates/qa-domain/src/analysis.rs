@@ -53,6 +53,10 @@ pub struct AnalysisRequest {
     pub root: String,
     /// Köke göre göreli yollar.
     pub files: Vec<String>,
+    /// Değişikliğin karşılaştırıldığı git sürümü (değişen satırları bilmesi gereken provider'lar için,
+    /// ör. coverage). Baseline analizinde ve bilinmediğinde `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_ref: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

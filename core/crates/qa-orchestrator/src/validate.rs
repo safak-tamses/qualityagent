@@ -101,7 +101,9 @@ impl Orchestrator {
             let (Some(r), Some(provider)) = (&o.result, registry.get(&o.provider_id)) else { continue };
             // Proje düzeyindeki kontroller (build, test) baseline'a göre değerlendirilmez.
             if provider.descriptor().category == crate::PROJECT_CHECK {
-                comparison.classified.extend(compare(&r.findings, &content, &BTreeMap::new(), &changes, &policy).classified);
+                comparison
+                    .classified
+                    .extend(compare(&r.findings, &content, &qa_findings::empty_baselines(&required), &changes, &policy).classified);
                 continue;
             }
             let baselines = self.baselines_for(&s, provider, &changes, &required, &base_ref).await;
@@ -253,6 +255,7 @@ impl Orchestrator {
             snapshot_id: snap.clone(),
             root: root.to_string_lossy().into(),
             files: files.to_vec(),
+            base_ref: Some(s.snapshot_ref.clone().unwrap_or_else(|| s.base_commit.clone())),
         };
         // Zorunlu provider'lar paralel çalışır: toplam süre en yavaş provider'ınkine eşittir.
         // Sonuçlar policy'deki sırayla toplanır, böylece karar ve audit deterministik kalır.
@@ -348,6 +351,7 @@ impl Orchestrator {
             snapshot_id: SnapshotId(format!("baseline:{base_ref}")),
             root: dir.to_string_lossy().into(),
             files: misses.iter().map(|m| m.1.clone()).collect(),
+            base_ref: None,
         };
         match tokio::time::timeout(self.analysis_timeout, provider.analyze(&req)).await {
             Ok(Ok(r)) if r.completed => {

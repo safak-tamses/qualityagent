@@ -564,6 +564,7 @@ mod tests {
             snapshot_id: SnapshotId("sha256:x".into()),
             root: "/repo/.qualityagent/sessions/qs_1/candidate".into(),
             files: vec!["src/a.js".into(), "b.js".into()],
+            base_ref: None,
         }
     }
 

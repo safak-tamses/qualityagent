@@ -3,6 +3,18 @@
   "title": "ProjectConfig",
   "type": "object",
   "properties": {
+    "coverage": {
+      "description": "Değişen satırların test coverage'ı (provider `coverage`).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CoverageConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "enforcement": {
       "$ref": "#/$defs/EnforcementConfig",
       "default": {
@@ -103,6 +115,70 @@
       "enum": [
         "BLOCK_UNTIL_BASELINE",
         "FALLBACK_TO_TOUCHED_FILES"
+      ]
+    },
+    "CoverageConfig": {
+      "description": "Coverage doğrulayıcısı: yalnızca değişikliğin eklediği ya da değiştirdiği satırlar ölçülür.",
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "Raporu üreten komut (argv, kabuk yok), ör. `[\"npx\", \"vitest\", \"run\", \"--coverage\"]`.\nBoşsa rapor analizden önce üretilmiş sayılır.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "format": {
+          "$ref": "#/$defs/CoverageFormat",
+          "default": "auto"
+        },
+        "minimum": {
+          "description": "Değişen satırlar için en düşük coverage yüzdesi.",
+          "type": "number",
+          "format": "double",
+          "default": 80.0
+        },
+        "report": {
+          "description": "Rapor dosyası (köke göre), ör. `coverage/lcov.info`.",
+          "type": "string"
+        },
+        "sources": {
+          "description": "Bu glob'lara uyan değişen dosyalar raporda hiç yoksa \"test edilmemiş dosya\" bulgusu üretilir.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "report"
+      ]
+    },
+    "CoverageFormat": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "lcov",
+            "cobertura",
+            "jacoco"
+          ]
+        },
+        {
+          "description": "Uzantıdan ve içerikten anlaşılır.",
+          "type": "string",
+          "const": "auto"
+        }
       ]
     },
     "EnforcementConfig": {

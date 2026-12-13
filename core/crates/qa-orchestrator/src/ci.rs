@@ -107,8 +107,13 @@ pub async fn run(
 
     let providers: Vec<(String, Arc<dyn AnalyzerProvider>)> =
         policy.required_providers.iter().filter_map(|id| registry.get(id).map(|p| (id.clone(), p))).collect();
-    let req =
-        AnalysisRequest { session_id: None, snapshot_id: before.id.clone(), root: root.to_string_lossy().into(), files: required.clone() };
+    let req = AnalysisRequest {
+        session_id: None,
+        snapshot_id: before.id.clone(),
+        root: root.to_string_lossy().into(),
+        files: required.clone(),
+        base_ref: Some(base_commit.clone()),
+    };
 
     let outcomes: Vec<ProviderOutcome> = if required.is_empty() {
         vec![]
@@ -129,7 +134,7 @@ pub async fn run(
     // Proje düzeyindeki kontroller (build, test) baseline'a göre değerlendirilmez.
     let project_check = |id: &str| registry.get(id).is_some_and(|p| p.descriptor().category == crate::PROJECT_CHECK);
     for r in outcomes.iter().filter(|o| project_check(&o.provider_id)).filter_map(|o| o.result.as_ref()) {
-        comparison.classified.extend(compare(&r.findings, &content, &BTreeMap::new(), &changes, policy).classified);
+        comparison.classified.extend(compare(&r.findings, &content, &qa_findings::empty_baselines(&required), &changes, policy).classified);
     }
     let analyzed: Vec<(&ProviderOutcome, Arc<dyn AnalyzerProvider>)> = outcomes
         .iter()
@@ -220,6 +225,7 @@ async fn baselines(
         snapshot_id: SnapshotId(format!("baseline:{base_commit}")),
         root: dir.to_string_lossy().into(),
         files: to_analyze.iter().map(|(_, b)| b.clone()).collect(),
+        base_ref: None,
     };
     let runs = join_all(providers.iter().map(|(o, p)| {
         let req = &req;

@@ -86,6 +86,7 @@ async fn analyze_abs(p: &SonarIdeProvider, root: &Path, rel: &[String], out: &Pa
         snapshot_id: SnapshotId("spike".into()),
         root: root.to_string_lossy().into(),
         files: rel.to_vec(),
+        base_ref: None,
     };
     let r = to_analysis_result(
         &req,

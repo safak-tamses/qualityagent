@@ -146,6 +146,19 @@ qualityagent:
 | `finalSignalProfile` | `auto` | `auto` · `no-tool-calls` · `attempt-completion` |
 | `gateTimeoutSeconds` | `300` | Final cevabın gate için en fazla bekletileceği süre |
 
+### `coverage`
+
+Değişen satırların test coverage'ı. Ayrıntılar ve örnek: [validators.md §2a](validators.md#2a-değişen-satırların-coverageı-coverage).
+
+| Anahtar | Varsayılan | Açıklama |
+|---|---|---|
+| `command` | — | Raporu üreten komut (argv) |
+| `report` | (zorunlu) | Rapor dosyası, köke göre |
+| `format` | `auto` | `lcov`, `cobertura`, `jacoco` |
+| `minimum` | `80` | Değişen satırlar için en düşük yüzde |
+| `sources` | `[]` | Raporda hiç yoksa bulgu üretilecek dosyalar (glob) |
+| `env` | `{}` | Komutun ek ortam değişkenleri |
+
 ### `exclusions`
 
 Analiz ve gate dışında tutulacak glob'lar. Varsayılan: `**/generated/**`, `**/build/**`,
