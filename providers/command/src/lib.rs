@@ -8,6 +8,9 @@
 //!   taban zaten kırıksa waiver ile kabul edilebilir.
 //! - **`qualityagent-v1`**: harici doğrulayıcı sözleşmesi. Komut stdin'den bir JSON istek alır,
 //!   stdout'a JSON sonuç yazar ([`Request`], [`Response`]). Herhangi bir dilde yazılabilir.
+//! - **`mcp`**: harici MCP sunucusu. `command` sunucuyu stdio ile başlatır; `tool` aracı
+//!   [`Request`] alanlarıyla (ve `arguments` ile) çağrılır. Araç [`Response`]'u
+//!   `structuredContent` olarak ya da JSON metin içerik olarak döndürür.
 //!
 //! Komutlar analiz edilen kökte (candidate) çalışır, kabuk kullanılmaz (`command` bir argüman
 //! listesidir); zaman sınırını orchestrator uygular ve zaman aşımında süreç öldürülür.
@@ -175,6 +178,60 @@ impl CommandProvider {
     }
 }
 
+impl CommandProvider {
+    /// MCP sunucusunu başlatır, aracı bir kez çağırır ve kapatır.
+    async fn call_mcp(&self, root: &Path, req: &AnalysisRequest) -> Result<Response, ProviderError> {
+        use rmcp::ServiceExt;
+        use rmcp::model::CallToolRequestParams;
+        use rmcp::transport::{ConfigureCommandExt, TokioChildProcess};
+        let id = &self.cfg.id;
+        let tool =
+            self.cfg.tool.clone().ok_or_else(|| ProviderError::Config(format!("validator {id}: `tool` is required for protocol mcp")))?;
+        let Some((prog, args)) = self.cfg.command.split_first() else {
+            return Err(ProviderError::Config(format!("validator {id}: empty command")));
+        };
+        let prog =
+            if Path::new(prog).components().count() > 1 && Path::new(prog).is_relative() { root.join(prog) } else { PathBuf::from(prog) };
+        let cmd = tokio::process::Command::new(&prog).configure(|c| {
+            c.args(args).current_dir(root).envs(&self.cfg.env).env("QUALITYAGENT_VALIDATOR", id).stderr(std::process::Stdio::null());
+        });
+        let mut arguments = self.cfg.arguments.as_ref().and_then(|a| a.as_object().cloned()).unwrap_or_default();
+        let request = serde_json::to_value(Request {
+            protocol: PROTOCOL.into(),
+            root: req.root.clone(),
+            files: req.files.clone(),
+            snapshot_id: req.snapshot_id.0.clone(),
+        })
+        .map_err(|e| ProviderError::Protocol(e.to_string()))?;
+        if let serde_json::Value::Object(o) = request {
+            arguments.extend(o);
+        }
+        let work = async {
+            let transport = TokioChildProcess::new(cmd).map_err(|e| ProviderError::Unavailable(format!("{}: {e}", prog.display())))?;
+            let client = ().serve(transport).await.map_err(|e| ProviderError::Unavailable(format!("{id}: MCP handshake failed: {e}")))?;
+            let r = client.call_tool(CallToolRequestParams::new(tool.clone()).with_arguments(arguments)).await;
+            let _ = client.cancel().await;
+            r.map_err(|e| ProviderError::Protocol(format!("{id}: {e}")))
+        };
+        let out = match self.timeout {
+            Some(t) => tokio::time::timeout(t, work).await.map_err(|_| ProviderError::Timeout(t.as_secs()))??,
+            None => work.await?,
+        };
+        let texts: Vec<String> = out.content.iter().filter_map(|c| c.as_text().map(|t| t.text.clone())).collect();
+        if out.is_error == Some(true) {
+            return Err(ProviderError::Protocol(format!("{id}: tool {tool} failed: {}", texts.join(" "))));
+        }
+        let value = match out.structured_content {
+            Some(v) => v,
+            None => texts
+                .iter()
+                .find_map(|t| serde_json::from_str::<serde_json::Value>(t).ok())
+                .ok_or_else(|| ProviderError::Protocol(format!("{id}: tool {tool} returned no JSON result")))?,
+        };
+        serde_json::from_value(value).map_err(|e| ProviderError::Protocol(format!("{id}: invalid {PROTOCOL} response: {e}")))
+    }
+}
+
 /// Komut çıktısının son satırları (agent'a gösterilir).
 pub fn tail(out: &[u8], err: &[u8], lines: usize, max_chars: usize) -> String {
     let text = format!("{}{}", String::from_utf8_lossy(out), String::from_utf8_lossy(err));
@@ -195,7 +252,7 @@ impl AnalyzerProvider for CommandProvider {
             tool: self.tool(),
             category: match self.cfg.protocol {
                 Protocol::ExitCode => "project-check".into(),
-                Protocol::QualityAgentV1 => "external".into(),
+                Protocol::QualityAgentV1 | Protocol::Mcp => "external".into(),
             },
         }
     }
@@ -211,7 +268,7 @@ impl AnalyzerProvider for CommandProvider {
 
     async fn capabilities(&self) -> Result<ProviderCapabilities, ProviderError> {
         Ok(ProviderCapabilities {
-            file_analysis: self.cfg.protocol == Protocol::QualityAgentV1,
+            file_analysis: self.cfg.protocol != Protocol::ExitCode,
             project_analysis: true,
             issue_details: false,
             quality_gate: false,
@@ -286,6 +343,10 @@ impl AnalyzerProvider for CommandProvider {
                     .map_err(|e| ProviderError::Protocol(format!("{}: invalid {PROTOCOL} response: {e}", self.cfg.id)))?;
                 result = normalize(self, req, resp, result);
             }
+            Protocol::Mcp => {
+                let resp = self.call_mcp(root, req).await?;
+                result = normalize(self, req, resp, result);
+            }
         }
         result.finished_at = Timestamp::now();
         Ok(result)
@@ -330,6 +391,8 @@ mod tests {
             category: FindingCategory::Bug,
             when_changed: vec![],
             env: Default::default(),
+            tool: None,
+            arguments: None,
         }
     }
 
@@ -372,6 +435,56 @@ mod tests {
         let r = CommandProvider::new(c).analyze(&req(dir.path(), &["README.md"])).await.unwrap();
         assert!(r.findings.is_empty() && r.analyzed_files.is_empty());
         assert!(r.skipped_files.iter().all(|s| s.not_applicable));
+    }
+
+    /// En küçük MCP sunucusu (satır başına JSON-RPC): `lint` aracı `.py` dosyalarında `print` arar.
+    const MCP_SERVER: &str = r#"
+import json, sys, os
+def send(m): sys.stdout.write(json.dumps(m) + "\n"); sys.stdout.flush()
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m: continue
+    meth = m["method"]
+    if meth == "initialize":
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {"protocolVersion": m["params"]["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "acme-lint", "version": "0.1"}}})
+    elif meth == "tools/call":
+        a = m["params"]["arguments"]
+        assert a["protocol"] == "qualityagent-provider/v1" and a["level"] == "strict"
+        found = []
+        for f in a["files"]:
+            for i, l in enumerate(open(os.path.join(a["root"], f)).read().splitlines()):
+                if "print(" in l: found.append({"ruleId": "acme:no-print", "message": "print found", "path": f, "line": i + 1, "severity": "major"})
+        res = {"toolVersion": "0.1", "findings": found}
+        if os.environ.get("MODE") == "text":
+            send({"jsonrpc": "2.0", "id": m["id"], "result": {"content": [{"type": "text", "text": json.dumps(res)}]}})
+        elif os.environ.get("MODE") == "error":
+            send({"jsonrpc": "2.0", "id": m["id"], "result": {"content": [{"type": "text", "text": "boom"}], "isError": True}})
+        else:
+            send({"jsonrpc": "2.0", "id": m["id"], "result": {"content": [], "structuredContent": res}})
+    else:
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {}})
+"#;
+
+    #[tokio::test]
+    async fn mcp_validator_calls_an_external_mcp_tool() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("srv.py"), MCP_SERVER).unwrap();
+        std::fs::write(dir.path().join("a.py"), "x = 1\nprint(x)\n").unwrap();
+        let mut c = cfg("acme-mcp", &["python3", "srv.py"], Protocol::Mcp);
+        c.tool = Some("lint".into());
+        c.arguments = Some(serde_json::json!({"level": "strict"}));
+        for mode in ["structured", "text"] {
+            c.env.insert("MODE".into(), mode.into());
+            let p = CommandProvider::new(c.clone()).with_timeout(Duration::from_secs(30));
+            let r = p.analyze(&req(dir.path(), &["a.py"])).await.unwrap();
+            assert_eq!(r.findings.len(), 1, "{mode}");
+            assert_eq!((r.findings[0].source.rule_id.as_str(), r.findings[0].location.start_line), ("acme:no-print", Some(2)));
+            assert_eq!(r.findings[0].source.engine_version.as_deref(), Some("0.1"));
+        }
+        c.env.insert("MODE".into(), "error".into());
+        assert!(CommandProvider::new(c.clone()).analyze(&req(dir.path(), &["a.py"])).await.is_err(), "araç hatası PASS sayılmaz");
+        c.tool = None;
+        assert!(matches!(CommandProvider::new(c).analyze(&req(dir.path(), &["a.py"])).await, Err(ProviderError::Config(_))));
     }
 
     #[tokio::test]

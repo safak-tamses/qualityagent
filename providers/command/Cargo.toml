@@ -12,6 +12,7 @@ async-trait.workspace = true
 qa-domain.workspace = true
 qa-policy.workspace = true
 qa-provider.workspace = true
+rmcp.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

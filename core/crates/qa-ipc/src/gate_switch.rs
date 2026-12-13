@@ -19,6 +19,7 @@ pub const AGENT_COPILOT: &str = "copilot";
 pub const AGENT_CLAUDE: &str = "claude";
 pub const AGENT_LOCAL_LLM: &str = "local-llm";
 pub const AGENT_CURSOR: &str = "cursor";
+pub const AGENT_ACP: &str = "acp";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,6 +41,7 @@ impl GateSwitch {
             Some(AGENT_CLAUDE) => adapter == "claude-code",
             Some(AGENT_LOCAL_LLM) => adapter == "llm-gateway",
             Some(AGENT_CURSOR) => adapter == "cursor",
+            Some(AGENT_ACP) => adapter == "acp",
             // Bilinmeyen seçenek: güvenli taraf, gate açık.
             Some(_) => true,
         }

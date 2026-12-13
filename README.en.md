@@ -218,7 +218,7 @@ provider interface without changes to the Core.
 | | Platform target | In the MVP today |
 |---|---|---|
 | Validators | 73 agents, deterministic and AI | SonarQube for IDE (through the official MCP Server) ✅ |
-| Coding agents | All major agent families, ACP, MCP | Claude Code (chat + CLI), Copilot (VS Code + CLI), OpenAI-compatible clients, Managed Runtime ✅ |
+| Coding agents | All major agent families, ACP, MCP | Claude Code (chat + CLI), Copilot (VS Code + CLI), Cursor ⚠, ACP agents (`qualityagent acp`), MCP (`qualityagent mcp`, `protocol: mcp` validators), OpenAI-compatible clients, Managed Runtime ✅ |
 | Enforcement | Strict / Assisted / Advisory | All three ✅ |
 | Policy | Platform → enterprise → team → repo → session | Layers and locks ✅; central distribution planned |
 | User interface | IDE + web console | VS Code panel ✅, IntelliJ ✅, CLI ✅ |
@@ -275,7 +275,7 @@ flowchart LR
 | Phase | Goal | Status |
 |---|---|---|
 | 0–2 | Contracts, Core, Sonar-first MVP | ✅ Done |
-| 3 | Coding agent and IDE adapters (Claude, Copilot, VS Code, IntelliJ, Managed Runtime ✅; ACP and external MCP tools remaining) | 🟡 In progress |
+| 3 | Coding agent and IDE adapters (Claude, Copilot, Cursor ⚠, ACP, MCP, VS Code, IntelliJ, Managed Runtime) | ✅ Done (Cursor and ACP pending real-environment verification) |
 | 4 | Multiple validators: secret detection ✅, SAST ✅, parallel validators ✅, finding correlation ✅, policy profiles ✅; build, lint, tests, coverage, SCA, architecture, API compatibility | 🟡 In progress |
 | 5 | Security and enterprise: SAST, DAST, container/IaC/SBOM, RBAC, approval and waiver workflow, vault | ⚪ |
 | 6 | Test, architecture and operations intelligence | ⚪ |

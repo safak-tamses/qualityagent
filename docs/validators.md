@@ -111,6 +111,28 @@ for f in req["files"]:
 print(json.dumps({"findings": findings}))
 ```
 
+### `mcp`: harici MCP aracı
+
+Bir MCP sunucusunun aracı da doğrulayıcı olarak kullanılabilir. `command` sunucuyu stdio ile
+başlatır; `tool` aracı yukarıdaki istek alanlarıyla (`protocol`, `root`, `files`, `snapshotId`)
+ve `arguments` içindeki sabit argümanlarla çağrılır. Araç yanıtı aynı biçimde döndürür:
+`structuredContent` olarak ya da JSON metin içerik olarak.
+
+```yaml
+validators:
+  - id: acme-lint
+    protocol: mcp
+    command: ["npx", "-y", "@acme/lint-mcp"]
+    tool: lint_files
+    arguments: { level: strict }
+```
+
+- Sunucu her analizde başlatılır ve kapatılır; zaman sınırı diğer doğrulayıcılarla aynıdır.
+- Aracın `isError` döndürmesi, JSON olmayan yanıt ya da el sıkışma hatası **PASS sayılmaz**;
+  provider hatası olarak gate'i UNKNOWN yapar.
+- Var olan bir MCP aracının çıktısı bu biçimde değilse, araç çağrısını bu sözleşmeye çeviren küçük
+  bir sarmalayıcı sunucu yazılır.
+
 ## 3. Bağımlılıklar: SCA ve SBOM
 
 ### `sca` doğrulayıcısı

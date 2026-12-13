@@ -216,7 +216,7 @@ doğrulayıcılar Core değiştirilmeden, aynı provider arayüzüyle eklenir.
 | | Platform hedefi | MVP'de bugün |
 |---|---|---|
 | Doğrulayıcılar | 73 agent, deterministik + AI | SonarQube for IDE (resmi MCP Server üzerinden) ✅ |
-| Coding agent'lar | Tüm büyük agent aileleri, ACP, MCP | Claude Code (chat + CLI), Copilot (VS Code + CLI), OpenAI-compatible istemciler, Managed Runtime ✅ |
+| Coding agent'lar | Tüm büyük agent aileleri, ACP, MCP | Claude Code (chat + CLI), Copilot (VS Code + CLI), Cursor ⚠, ACP agent'ları (`qualityagent acp`), MCP (`qualityagent mcp`, `protocol: mcp` doğrulayıcıları), OpenAI-compatible istemciler, Managed Runtime ✅ |
 | Enforcement | Strict / Assisted / Advisory | Üçü de ✅ |
 | Policy | Platform → enterprise → team → repo → session | Katman ve kilit mekanizması ✅; merkezi dağıtım planlı |
 | Arayüz | IDE + web console | VS Code paneli ✅, IntelliJ ✅, CLI ✅ |
@@ -272,7 +272,7 @@ flowchart LR
 | Faz | Hedef | Durum |
 |---|---|---|
 | 0–2 | Sözleşmeler, Core, Sonar-first MVP | ✅ Tamamlandı |
-| 3 | Coding agent ve IDE adapter'ları (Claude, Copilot, VS Code, IntelliJ, Managed Runtime ✅; ACP ve harici MCP araçları kaldı) | 🟡 Devam ediyor |
+| 3 | Coding agent ve IDE adapter'ları (Claude, Copilot, Cursor ⚠, ACP, MCP, VS Code, IntelliJ, Managed Runtime) | ✅ Tamamlandı (Cursor ve ACP gerçek ortamda doğrulanacak) |
 | 4 | Çoklu doğrulama: secret taraması ✅, SAST ✅, paralel doğrulayıcılar ✅, bulgu korelasyonu ✅, profiller ✅; build, lint, test, coverage, SCA, mimari, API uyumluluğu | 🟡 Sürüyor |
 | 5 | Güvenlik ve kurum: SAST, DAST, container/IaC/SBOM, RBAC, onay ve waiver, vault | ⚪ |
 | 6 | Test, mimari ve operasyon zekâsı | ⚪ |

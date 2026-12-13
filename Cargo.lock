@@ -1439,6 +1439,7 @@ dependencies = [
  "qa-domain",
  "qa-policy",
  "qa-provider",
+ "rmcp",
  "schemars",
  "serde",
  "serde_json",

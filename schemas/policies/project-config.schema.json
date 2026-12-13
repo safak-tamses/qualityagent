@@ -461,6 +461,9 @@
       "description": "`validators` girdisi: build, test ya da harici doğrulayıcı.",
       "type": "object",
       "properties": {
+        "arguments": {
+          "description": "`mcp`: araca istekle birleştirilerek gönderilen sabit argümanlar."
+        },
         "category": {
           "description": "`exit-code` bulgusunun kategorisi (`bug`, `test`, `code-quality`…).",
           "$ref": "#/$defs/FindingCategory",
@@ -502,6 +505,13 @@
           "$ref": "#/$defs/Severity",
           "default": "blocker"
         },
+        "tool": {
+          "description": "`mcp`: çağrılacak araç.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "whenChanged": {
           "description": "Yalnızca bu uzantılardan biri değiştiyse çalışır (boş = her değişiklikte), ör. `[\"ts\", \"tsx\"]`.",
           "type": "array",
@@ -529,6 +539,11 @@
           "description": "Harici doğrulayıcı sözleşmesi: stdin JSON istek, stdout JSON sonuç.",
           "type": "string",
           "const": "qualityagent-v1"
+        },
+        {
+          "description": "Harici MCP sunucusu: `command` sunucuyu başlatır, `tool` aracı `qualityagent-v1` isteğiyle\nçağrılır ve sonucu aynı yanıt biçiminde döner.",
+          "type": "string",
+          "const": "mcp"
         }
       ]
     }

@@ -8,6 +8,7 @@
 //! - `qualityagent secret set|status <NAME>` — token'ı OS kimlik deposuna yazar (stdin'den)
 //! - `qualityagent schema --out schemas/` — sözleşmelerin JSON Schema'ları
 
+mod acp;
 mod ci;
 mod client;
 mod doctor;
@@ -106,6 +107,13 @@ enum Cmd {
         /// Doğrulayıcı başına zaman aşımı (sn).
         #[arg(long, default_value_t = 300)]
         timeout: u64,
+    },
+    /// ACP proxy'si: editör ile ACP agent'ı arasında; her turu gate'ten geçirir.
+    /// Örn. `qualityagent acp -- gemini --experimental-acp`. Daemon çalışıyor olmalı.
+    Acp {
+        /// Agent komutu ve argümanları.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+        agent: Vec<String>,
     },
     /// Etkin policy ve kurum policy'si.
     #[command(subcommand)]
@@ -379,6 +387,10 @@ fn main() -> Result<()> {
         Cmd::Mcp { provider, timeout } => {
             let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
             rt.block_on(mcp::serve(&home, &provider, std::time::Duration::from_secs(timeout)))
+        }
+        Cmd::Acp { agent } => {
+            let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+            rt.block_on(acp::run(&home, &agent))
         }
         Cmd::Policy(PolicyCmd::Show { path }) => policy_cmd::show(&home, &path, json),
         Cmd::Policy(PolicyCmd::Pull { url, sha256 }) => policy_cmd::pull(&home, &url, sha256.as_deref()),

@@ -13,9 +13,14 @@ pub const IDE_MANUAL: &str = "ide-manual";
 /// Cursor agent hook'ları (`.cursor/hooks.json`). Sözleşme Cursor'ın resmî belgesine karşı
 /// doğrulanmadı; bkz. docs/integrations.md.
 pub const CURSOR: &str = "cursor";
+/// Agent Client Protocol proxy'si (`qualityagent acp`).
+pub const ACP: &str = "acp";
 
 pub fn known_adapters() -> Vec<AdapterDescriptor> {
-    [CLAUDE_CODE, COPILOT_VSCODE, COPILOT_CLI, CURSOR, LLM_GATEWAY, MANAGED_RUNTIME, IDE_MANUAL].iter().map(|a| descriptor(a)).collect()
+    [CLAUDE_CODE, COPILOT_VSCODE, COPILOT_CLI, CURSOR, ACP, LLM_GATEWAY, MANAGED_RUNTIME, IDE_MANUAL]
+        .iter()
+        .map(|a| descriptor(a))
+        .collect()
 }
 
 /// Adapter'ın yetenekleri. `candidate_workspace_routing`, agent'ın ayrı bir
@@ -44,6 +49,9 @@ pub fn descriptor(adapter: &str) -> AdapterDescriptor {
         // Cursor hook'ları: beforeSubmitPrompt, afterFileEdit, stop (followup_message ile aynı sohbete
         // geri bildirim). Açık workspace'e yazar ve araç izni verilemez: en fazla Assisted.
         CURSOR => ("vscode", caps(True, True, False, True, True, False, True, False)),
+        // ACP proxy'si: prompt ve dosya yazma (fs/write_text_file) görülür; tur sonu yanıtı bekletilir ve
+        // bulgular aynı oturuma yeni bir prompt olarak gönderilir. Agent açık workspace'e yazar.
+        ACP => ("any", caps(True, True, False, True, True, False, True, False)),
         // OpenAI-compatible gateway: oturum heuristik, final cevap bekletilir, mesaj enjekte edilir.
         LLM_GATEWAY => ("any", caps(True, False, False, False, True, False, True, False)),
         MANAGED_RUNTIME => ("vscode", caps(True, True, True, True, True, True, True, True)),

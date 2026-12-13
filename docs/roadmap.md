@@ -52,7 +52,7 @@ flowchart LR
 
 > **Sürüm 0.1 — Sonar-first MVP.** MVP planının Phase 0–4 kapsamı tamamlandı ve gerçek araçlarla
 > doğrulandı. **Phase 5 (IDE ürünleştirme) devam ediyor.** Platform yol haritasında Faz 0–2
-> tamamlandı, Faz 3'ün büyük bölümü hazır.
+> tamamlandı; Faz 3 tamamlandı (Cursor adapter'ı ve ACP proxy'si gerçek ortamda doğrulanmayı bekliyor).
 
 ```mermaid
 timeline
@@ -115,10 +115,11 @@ Phase 5'in kalan işleri ve ilk ticari sürüm için gerekenler, öncelik sıras
 | 5 | **Copilot CLI uçtan uca doğrulaması** | Matristeki son açık hücre | P5 |
 | 6 | **Güvence seviyesi zorlaması**: connected mode'u zorunlu kılan kurumsal policy; SQL injection gibi yerel analizde görünmeyen kural sınıfları için uyarı | [Bilinen sınır](security.md#7-bilinen-sınırlar) | P5 → Faz 4 |
 | 7 | **Onay ve waiver akışı**: ✅ bulgu bazında waiver (taban commit'ten okunur, süreli, onaylayanlı, `WAIVED` kararı) | Kurumsal süreç | Faz 5 |
+| 8a | **Kurum policy dağıtımı**: ✅ kilitli alanlı kurum policy dosyası (MDM sistem yolu, `policy pull`, CI `--org-policy`), `policy show`; depo konfigürasyonu agent'tan korunur | Kurumsal yönetişim | Faz 7'den öne alındı |
 | 8b | **MCP araçları**: ✅ `qualityagent mcp` (stdio): `check_changes`, `gate_status`, `effective_policy`, `quality_metrics`; MCP destekleyen her agent için danışma düzeyi | Hook'u olmayan agent'lar | Faz 3 |
 | 8c | **Cursor hook adapter'ı**: ⚠ `qa-hook install cursor` (beforeSubmitPrompt, afterFileEdit, stop → `followup_message`); Assisted; gerçek Cursor'da doğrulanmadı | Agent kapsamı | Faz 3 |
 | 8d | **Managed Runtime araç izinleri**: ✅ `runtimePermissions` (araçlar, yazılabilir yollar, secret yolları, `run_command` argv izin listesi); reddedilenler audit'te; kurum kilidi | Güvenlik | Faz 3 |
-| 8a | **Kurum policy dağıtımı**: ✅ kilitli alanlı kurum policy dosyası (MDM sistem yolu, `policy pull`, CI `--org-policy`), `policy show`; depo konfigürasyonu agent'tan korunur | Kurumsal yönetişim | Faz 7'den öne alındı |
+| 8e | **ACP proxy'si** ✅ `qualityagent acp -- <agent>`: tur sonunda gate, FAIL bulguları aynı ACP oturumuna prompt olarak; **harici MCP araçları** ✅ `protocol: mcp` doğrulayıcısı | Agent ve araç kapsamı | Faz 3 |
 | 8 | **Ölçüm paneli**: ✅ `qualityagent metrics`, `/v1/metrics`, iki IDE panelinde 30 günlük özet (yakalama ve otomatik düzeltme oranı, düzeltme turu, en sık kurallar, doğrulayıcı süreleri) | Ürünün değerini göstermek | Faz 7'ye hazırlık |
 
 ## 5. Platform fazları
@@ -130,7 +131,7 @@ flowchart TB
     F0["<b>Faz 0</b><br/>Sözleşmeler ve<br/>teknik doğrulama"]:::done
     F1["<b>Faz 1</b><br/>Core Foundation"]:::done
     F2["<b>Faz 2</b><br/>Sonar-first MVP"]:::done
-    F3["<b>Faz 3</b><br/>Coding agent ve<br/>IDE adapter'ları"]:::active
+    F3["<b>Faz 3</b><br/>Coding agent ve<br/>IDE adapter'ları"]:::done
     F4["<b>Faz 4</b><br/>Quality Assurance<br/>Agents"]:::active
     F5["<b>Faz 5</b><br/>Security & Enterprise<br/>Assurance"]:::todo
     F6["<b>Faz 6</b><br/>Test, mimari ve<br/>operasyon zekâsı"]:::todo
@@ -149,7 +150,7 @@ flowchart TB
 | **0** | Yanlış soyutlama üzerine Core kurmamak | ADR'ler, event/finding/manifest/provider sözleşmeleri, worktree spike'ı, Sonar ve agent yetenek spike'ları | ✅ |
 | **1** | Bağımsız kontrol çekirdeği | Rust daemon, session manager, event gateway, change tracker, workspace manager, policy engine v1, audit store, CLI | ✅ |
 | **2** | İlk gerçek kalite döngüsü | Sonar provider, normalizer, baseline, remediation coordinator, loop guard'ları, gate, promotion/rollback, IDE durum paneli | ✅ |
-| **3** | Aynı Core'u birçok ortamda kullanmak | Claude Code ✅, Copilot ✅, VS Code v1 ✅, IntelliJ v1 ✅, Managed Runtime ✅, yetenek pazarlığı ✅; **ACP agent entegrasyonu** ve **harici MCP araç entegrasyonu** kaldı | 🟡 |
+| **3** | Aynı Core'u birçok ortamda kullanmak | Claude Code ✅, Copilot ✅, VS Code v1 ✅, IntelliJ v1 ✅, Managed Runtime ✅, yetenek pazarlığı ✅, Copilot CLI ✅, Cursor ⚠ (doğrulanmadı), MCP sunucusu ✅, ACP proxy'si ✅, harici MCP araçları doğrulayıcı olarak ✅ | ✅ |
 | **4** | Sonar-first üründen çoklu doğrulamaya | Secret detection ✅, SAST ✅ (Faz 5'ten öne alındı), paralel doğrulayıcılar ✅, bulgu korelasyonu v1 ✅, policy profilleri ✅, build & compile / unit test / lint (depo doğrulayıcıları) ✅; SCA (OSV-Scanner) ✅, SBOM (CycloneDX) ✅; coverage, mimari uyum, API uyumluluğu kaldı | 🟡 |
 | **5** | Güvenlik ve kurum politikalarını zorunlu kılmak | Fortify/SAST, DAST, container/IaC/SBOM, threat modeling agent'ı, RBAC, onay ve waiver akışı, vault entegrasyonu, compliance kanıtı | ⚪ |
 | **6** | Statik kontrolün ötesi | Entegrasyon/sözleşme/E2E test agent'ları, regresyon seçimi, performans, DB/migration, SLO ve runbook agent'ları, değişiklik etki grafiği | ⚪ |

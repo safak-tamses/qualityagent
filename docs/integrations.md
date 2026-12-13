@@ -11,6 +11,8 @@
 3. [Claude Code ve GitHub Copilot (hook'lar)](#3-claude-code-ve-github-copilot-hooklar)
 4. [Local / şirket LLM'i (LLM Gateway)](#4-local--şirket-llmi-llm-gateway)
 5. [Managed Runtime](#5-managed-runtime)
+   - [5a. MCP sunucusu](#5a-mcp-sunucusu-bütün-agentlar-danışma)
+   - [5b. ACP agent'ları](#5b-acp-agentları-zed-jetbrains-neovim)
 6. [IDE eklentileri](#6-ide-eklentileri)
 7. [Gate anahtarı: agent seçimi ve ON/OFF](#7-gate-anahtarı-agent-seçimi-ve-onoff)
 8. [Doğrulanmış ortamlar](#8-doğrulanmış-ortamlar)
@@ -239,6 +241,35 @@ args = ["mcp"]
 `qualityagent mcp --provider auto|secrets|sast|sca` doğrulayıcıları seçer (varsayılan `auto`: secret
 taraması her zaman, SAST ve SCA motor kuruluysa). SonarQube for IDE bir IDE oturumu gerektirdiğinden
 MCP aracında çalışmaz; IDE gate'i açıkken `gate_status` onun kararını da gösterir.
+
+## 5b. ACP agent'ları (Zed, JetBrains, Neovim…)
+
+[Agent Client Protocol](https://agentclientprotocol.com) destekleyen editörler agent'ı bir alt
+süreç olarak başlatır. `qualityagent acp` bu agent'ın önüne konan bir proxy'dir: editör proxy'yi
+agent olarak başlatır, proxy de gerçek agent'ı.
+
+```jsonc
+// Zed settings.json
+"agent_servers": {
+  "Gemini (QualityAgent)": {
+    "command": "qualityagent",
+    "args": ["acp", "--", "gemini", "--experimental-acp"]
+  }
+}
+```
+
+- Daemon çalışıyor olmalıdır (`qualityagent serve`). Ulaşılamazsa tur editöre "doğrulanmadı"
+  uyarısıyla döner.
+- Her `session/prompt` bir QualityAgent oturumu açar; agent'ın `fs/write_text_file` istekleri
+  değişen dosya olarak bildirilir.
+- Tur `end_turn` ile bitince gate çalışır. FAIL olursa yanıt editöre iletilmez: bulgular editörde
+  agent mesajı olarak görünür ve agent'a **aynı ACP oturumunda** yeni bir prompt olarak gönderilir.
+  Gate geçince ya da döngü sınırı aşılınca editör özgün yanıtı alır.
+- Agent açık çalışma alanına yazar; mod en fazla **Assisted** olur (snapshot-revert).
+- Gate anahtarında `agent: acp` yalnızca ACP proxy'sini gate'ten geçirir.
+
+> ACP proxy'si sahte bir ACP agent'ıyla uçtan uca test edildi; gerçek bir editör ve agent ile
+> henüz denenmedi (bkz. owner-actions).
 
 ## 6. IDE eklentileri
 

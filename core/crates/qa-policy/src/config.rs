@@ -90,6 +90,10 @@ pub enum ValidatorProtocol {
     /// Harici doğrulayıcı sözleşmesi: stdin JSON istek, stdout JSON sonuç.
     #[serde(rename = "qualityagent-v1")]
     QualityAgentV1,
+    /// Harici MCP sunucusu: `command` sunucuyu başlatır, `tool` aracı `qualityagent-v1` isteğiyle
+    /// çağrılır ve sonucu aynı yanıt biçiminde döner.
+    #[serde(rename = "mcp")]
+    Mcp,
 }
 
 /// `validators` girdisi: build, test ya da harici doğrulayıcı.
@@ -117,6 +121,12 @@ pub struct ValidatorConfig {
     /// Ek ortam değişkenleri.
     #[serde(default)]
     pub env: std::collections::BTreeMap<String, String>,
+    /// `mcp`: çağrılacak araç.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    /// `mcp`: araca istekle birleştirilerek gönderilen sabit argümanlar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arguments: Option<serde_json::Value>,
 }
 
 fn default_protocol() -> ValidatorProtocol {
