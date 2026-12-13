@@ -16,11 +16,11 @@ class CoreClient(private val home: File = defaultHome()) {
     private val http: HttpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
     private val gson = Gson()
 
-    data class Runtime(val port: Int, val token: String)
+    data class Runtime(val port: Int, val token: String, val gatewayUrl: String? = null)
 
     fun runtime(): Runtime? = try {
         val o = JsonParser.parseString(File(home, "runtime.json").readText()).asJsonObject
-        Runtime(o["port"].asInt, o["token"].asString)
+        Runtime(o["port"].asInt, o["token"].asString, o["gatewayUrl"]?.takeIf { !it.isJsonNull }?.asString)
     } catch (_: Exception) {
         null
     }
@@ -86,12 +86,34 @@ class CoreClient(private val home: File = defaultHome()) {
         ),
     ).asJsonObject
 
-    /** Daemon çalışmıyorsa başlatır. */
-    fun ensureDaemon(binary: String = "qualityagent"): Boolean {
-        if (healthy()) return true
+    /** Kayıtlı doğrulayıcılar ve sağlık durumları (`GET /capabilities`). */
+    fun capabilities(): JsonObject = call("GET", "/capabilities", null, 15).asJsonObject
+
+    @Volatile private var lastArgs: List<String>? = null
+
+    /**
+     * Daemon'ı [args] ile çalışır hâle getirir. Gateway gerekiyorsa ve çalışan daemon farklı
+     * argümanlarla açılmışsa yeniden başlatılır; [env] süreç ortamına eklenir (ör. LLM anahtarı).
+     */
+    fun ensureDaemon(binary: String = "qualityagent", args: List<String> = listOf("serve"), env: Map<String, String> = emptyMap()): Boolean {
+        if (healthy()) {
+            val rt = runtime()
+            val gatewayMismatch = wantsGateway(args) && (rt?.gatewayUrl == null || lastArgs != args)
+            if (!gatewayMismatch) return true
+            try {
+                ProcessBuilder(binary, "stop").redirectErrorStream(true).start().waitFor(10, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (_: Exception) {
+            }
+            for (i in 0 until 40) {
+                if (!healthy()) break
+                Thread.sleep(250)
+            }
+        }
         try {
-            ProcessBuilder(binary, "serve").redirectErrorStream(true)
+            ProcessBuilder(listOf(binary) + args).redirectErrorStream(true)
+                .apply { environment().putAll(env) }
                 .redirectOutput(File(home.apply { mkdirs() }, "daemon.log")).start()
+            lastArgs = args
         } catch (_: Exception) {
             return false
         }

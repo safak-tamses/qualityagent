@@ -209,9 +209,17 @@ flowchart TB
 
 ### IntelliJ
 
-Kotlin eklentisi aynı `/v1` API'sini kullanır: tool window, durum çubuğu, Tools menüsü, buffer
-senkronu ve Managed Runtime. Basit gate paneli IntelliJ'e Phase 5 kapsamında taşınacak
-([roadmap.md](roadmap.md)).
+Kotlin eklentisi aynı `/v1` API'sini kullanır. **QualityAgent** tool window'unda iki sekme vardır:
+
+| Sekme | İçerik |
+|---|---|
+| **Gate** | VS Code paneliyle aynı basit arayüz: agent seçimi (Copilot / Claude / Local LLM), Quality Gate anahtarı, Local LLM adresi ve anahtarı (IDE parola deposunda), doğrulayıcı durumları, son kontrolün doğrulayıcıya göre gruplu bulguları |
+| **Sessions** | Oturum listesi, karar ayrıntıları ve Start Session, Run Managed Agent, Validate, Promote, Cancel eylemleri |
+
+Anahtar aynı `gate.json` dosyasına yazılır ve aynı `qa-hook install` hedeflerini kurar; bu yüzden
+aynı depo iki IDE'de de aynı biçimde korunur. Saf mantık (`GateLogic.kt`) VS Code'daki
+`logic.ts` ile aynı davranışı uygular ve `./gradlew unitTest` ile test edilir. Ayrıca durum
+çubuğu, Tools menüsü, buffer senkronu ve dosya tanıtımı bulunur.
 
 ## 7. Gate anahtarı: agent seçimi ve ON/OFF
 

@@ -51,7 +51,7 @@ class QualityAgentStatusWidget(private val project: Project) : StatusBarWidget, 
 /** Proje açılınca daemon'u başlatır (ayar: QUALITYAGENT_NO_AUTOSTART). */
 class QualityAgentStartup : ProjectActivity {
     override suspend fun execute(project: Project) {
-        if (System.getenv("QUALITYAGENT_NO_AUTOSTART") == null) QualityAgent.client.ensureDaemon()
+        if (System.getenv("QUALITYAGENT_NO_AUTOSTART") == null) GateSettings.ensureDaemon(project)
         // Core'un analiz için ihtiyaç duyduğu ama IDE'nin henüz tanımadığı dosyaları (yeni dosyalar,
         // candidate worktree) VFS'e yükler ve belgesini açar, böylece SonarQube for IDE onları indeksler.
         val base = project.basePath ?: return

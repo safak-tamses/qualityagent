@@ -18,6 +18,8 @@ dependencies {
     intellijPlatform {
         intellijIdeaCommunity("2024.3.5")
     }
+    // Saf mantık testleri (GateLogic); platform test framework'ü gerektirmez.
+    testImplementation("junit:junit:4.13.2")
 }
 
 kotlin { jvmToolchain(21) }
@@ -27,4 +29,15 @@ intellijPlatform {
         ideaVersion { sinceBuild = "243" }
     }
     buildSearchableOptions = false
+}
+
+// GateLogic'in saf birim testleri: IntelliJ test çalışma zamanı olmadan, düz JUnit ile çalışır
+// (`./gradlew unitTest`). Platform bileşenleri gerektiren testler `test` görevini kullanır.
+val unitTest by tasks.registering(Test::class) {
+    description = "Runs pure unit tests without the IntelliJ test runtime."
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].output + sourceSets["main"].output +
+        configurations["testCompileClasspath"]
+    useJUnit()
 }

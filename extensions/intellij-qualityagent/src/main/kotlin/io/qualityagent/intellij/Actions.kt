@@ -14,7 +14,7 @@ fun background(project: Project, title: String, work: (ProgressIndicator) -> Str
     ProgressManager.getInstance().run(object : Task.Backgroundable(project, title, true) {
         override fun run(indicator: ProgressIndicator) {
             try {
-                if (!QualityAgent.client.ensureDaemon()) error("QualityAgent daemon is not running (run `qualityagent doctor`)")
+                if (!GateSettings.ensureDaemon(project)) error("QualityAgent daemon is not running (run `qualityagent doctor`)")
                 work(indicator)?.let { QualityAgent.notify(project, it) }
             } catch (e: Exception) {
                 QualityAgent.notify(project, "QualityAgent: ${e.message}", NotificationType.ERROR)

@@ -24,21 +24,33 @@ import javax.swing.JSplitPane
 /** Oturum listesi + seçili oturumun kararı. 3 sn'de bir yenilenir. */
 class QualityAgentToolWindowFactory : ToolWindowFactory, DumbAware {
     override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
+        // "Gate": basit arayüz (agent seçimi + anahtar). "Sessions": oturum listesi ve ayrıntılar.
+        val gate = GatePanel(project)
         val panel = SessionsPanel(project)
-        toolWindow.contentManager.addContent(ContentFactory.getInstance().createContent(panel, "", false))
+        val cf = ContentFactory.getInstance()
+        toolWindow.contentManager.addContent(cf.createContent(gate, "Gate", false))
+        toolWindow.contentManager.addContent(cf.createContent(panel, "Sessions", false))
         panels[project] = panel
+        gates[project] = gate
         val f = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay({
             if (!project.isDisposed) {
                 panel.reload()
+                gate.reload()
                 QualityAgent.reportDirty(project)
             }
         }, 0, 3, TimeUnit.SECONDS)
-        toolWindow.disposable.let { com.intellij.openapi.util.Disposer.register(it) { f.cancel(false); panels.remove(project) } }
+        toolWindow.disposable.let {
+            com.intellij.openapi.util.Disposer.register(it) { f.cancel(false); panels.remove(project); gates.remove(project) }
+        }
     }
 
     companion object {
         private val panels = java.util.concurrent.ConcurrentHashMap<Project, SessionsPanel>()
-        fun refreshAll(project: Project) = panels[project]?.reload()
+        private val gates = java.util.concurrent.ConcurrentHashMap<Project, GatePanel>()
+        fun refreshAll(project: Project) {
+            panels[project]?.reload()
+            gates[project]?.reload()
+        }
     }
 }
 

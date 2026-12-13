@@ -64,6 +64,39 @@ pub fn run(home: &Path, path: &Path, json: bool) -> Result<()> {
         }
         Err(e) => c.push(fail("project config", e.to_string())),
     }
+    // Etkin policy: profil ve zorunlu doğrulayıcılar. Bilinmeyen profil ya da kilit ihlali burada görünür.
+    let user_layer = crate::serve::user_config(home).ok().map(|u| {
+        let mut l = u.to_layer();
+        l.name = "user".into();
+        l
+    });
+    let layers: Vec<_> = user_layer.into_iter().chain(ProjectConfig::load(root).ok().map(|p| p.to_layer())).collect();
+    let required = match qa_policy::resolve(&layers) {
+        Ok(p) => {
+            let req = if p.required_providers.is_empty() { "all registered".to_owned() } else { p.required_providers.join(", ") };
+            c.push(ok("policy", format!("profile {} · required validators: {req}", p.profile)));
+            p.required_providers
+        }
+        Err(e) => {
+            c.push(fail("policy", e.to_string()));
+            vec![]
+        }
+    };
+    c.push(ok("secret detection", "built in"));
+    let sast = qa_provider_sast::SastConfig { home: Some(home.to_owned()), ..Default::default() };
+    match qa_provider_sast::find_engine(&sast) {
+        Some((bin, tool)) => c.push(ok("sast engine", format!("{tool}: {}", bin.display()))),
+        None if required.iter().any(|r| r == "sast") => c.push(fail(
+            "sast engine",
+            "policy requires `sast` but neither OpenGrep nor Semgrep is installed: every decision will be UNKNOWN \
+             (install one, e.g. `pipx install semgrep`, or put the binary in ~/.qualityagent/bin)",
+        )),
+        None => c.push(warn(
+            "sast engine",
+            "OpenGrep/Semgrep not found: injection rules (SQL, command) are not checked \
+             (install one, e.g. `pipx install semgrep`, or put the binary in ~/.qualityagent/bin)",
+        )),
+    }
     match crate::serve::user_config(home) {
         Ok(_) => c.push(ok("user config", home.join("config.yaml").display().to_string())),
         Err(e) => c.push(fail("user config", e.to_string())),

@@ -22,6 +22,8 @@ jobs:
       - run: git config --global user.name ci && git config --global user.email ci@localhost
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # SAST kabul testleri gerçek motorla çalışır; motor yoksa bu testler atlanır.
+      - run: pipx install semgrep && echo "QA_SAST_BIN=$HOME/.local/bin/semgrep" >> "$GITHUB_ENV"
       - run: cargo test --workspace
 
   vscode-extension:
@@ -49,4 +51,4 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - run: ./gradlew buildPlugin --console=plain
+      - run: ./gradlew unitTest buildPlugin --console=plain

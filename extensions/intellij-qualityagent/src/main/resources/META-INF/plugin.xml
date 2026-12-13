@@ -3,9 +3,12 @@
     <name>QualityAgent</name>
     <vendor>QualityAgent</vendor>
     <description><![CDATA[
-      Deterministic quality gate for AI coding agents backed by SonarQube for IDE.
-      Shows QualityAgent sessions and gate decisions, and runs validation, promotion
-      and the managed agent through the local QualityAgent Core.
+      Deterministic quality gate for AI coding agents. Pick your assistant (GitHub Copilot,
+      Claude Code or a local OpenAI-compatible LLM) and switch the Quality Gate on: every change
+      the assistant makes is checked by the validators (SonarQube for IDE, secret detection,
+      SAST) and sent back to the same assistant until it passes. The Sessions tab shows
+      QualityAgent sessions and gate decisions and runs validation, promotion and the managed
+      agent through the local QualityAgent Core.
     ]]></description>
     <depends>com.intellij.modules.platform</depends>
 

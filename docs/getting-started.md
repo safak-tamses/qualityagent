@@ -24,6 +24,7 @@
 | VS Code | 1.100+ | ya da IntelliJ IDEA |
 | SonarQube for IDE | VS Code 6.x | Gerçek analizi yapan eklenti |
 | Coding agent | Claude Code, GitHub Copilot ya da OpenAI-compatible istemci | En az biri |
+| OpenGrep ya da Semgrep | güncel | İsteğe bağlı; SAST doğrulayıcısı (SQL/komut enjeksiyonu) için. `strict-enterprise` profilinde zorunlu |
 
 ## 2. Kurulum
 
@@ -53,7 +54,19 @@ ayarlayın ([configuration.md](configuration.md)).
 > Cloud'dan almak (connected mode) istiyorsanız `qualityagent secret set SONARQUBE_TOKEN`
 > komutunu çalıştırın. Değer stdin'den okunur ve OS anahtar zincirine yazılır.
 
-### 2.3 VS Code eklentisi
+### 2.3 SAST motoru (isteğe bağlı)
+
+Secret taraması yerleşiktir. SQL ve komut enjeksiyonu gibi kural sınıfları için SAST doğrulayıcısı
+OpenGrep ya da Semgrep'i kullanır; `PATH` üzerinde ya da `~/.qualityagent/bin/` altında olması
+yeterlidir. Daemon motoru bulursa `sast` doğrulayıcısını kendiliğinden kaydeder.
+
+```bash
+pipx install semgrep        # ya da OpenGrep ikilisini ~/.qualityagent/bin/opengrep olarak koyun
+```
+
+Kural paketi QualityAgent'a aittir ve ikiliye gömülüdür; Semgrep Registry kuralları kullanılmaz.
+
+### 2.4 VS Code eklentisi
 
 ```bash
 code --install-extension extensions/vscode-qualityagent/dist/qualityagent-0.1.0.vsix
@@ -68,15 +81,28 @@ code --install-extension extensions/vscode-qualityagent/dist/qualityagent-0.1.0.
 }
 ```
 
-### 2.4 Kontrol
+### 2.5 IntelliJ eklentisi
+
+```bash
+cd extensions/intellij-qualityagent && ./gradlew buildPlugin
+```
+
+`build/distributions/intellij-qualityagent-0.1.0.zip` dosyasını **Settings → Plugins → ⚙ →
+Install Plugin from Disk…** ile kurun. Sağdaki **QualityAgent** penceresinin **Gate** sekmesi
+VS Code paneliyle aynı seçenekleri sunar. İkililer `PATH` üzerinde değilse IDE'yi
+`QUALITYAGENT_BIN` ve `QUALITYAGENT_HOOK_BIN` ortam değişkenleriyle başlatın.
+
+### 2.6 Kontrol
 
 ```bash
 qualityagent doctor
 ```
 
-`doctor` şunları kontrol eder: git ve depo, kullanıcı/proje konfigürasyonu, Sonar MCP çalışma
-ortamı (Java/Docker), SonarQube for IDE köprüsü, Sonar token'ı, provider'lar, daemon, `qa-hook`
-ve Claude Code / Copilot hook kurulumları.
+`doctor` şunları kontrol eder: git ve depo, kullanıcı/proje konfigürasyonu, etkin policy (profil
+ve zorunlu doğrulayıcılar), Sonar MCP çalışma ortamı (Java/Docker), SonarQube for IDE köprüsü,
+Sonar token'ı, SAST motoru, provider'lar, daemon, `qa-hook` ve Claude Code / Copilot hook
+kurulumları. Policy bir doğrulayıcıyı zorunlu tutuyor ama o doğrulayıcı kurulamıyorsa (ör.
+`strict-enterprise` ve SAST motoru yok) `doctor` hata verir, çünkü her karar `UNKNOWN` olur.
 
 ## 3. İlk kullanım: VS Code paneli
 

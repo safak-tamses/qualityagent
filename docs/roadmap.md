@@ -80,7 +80,7 @@ timeline
 | **Repair loop** | Tur sınırı, ilerleme yok tespiti, zaman aşımında bekleme, makine okunur görev |
 | **Sonar** | Resmi MCP Server istemcisi, çok pencereli köprü keşfi, ölü port kurtarma, buffer/disk senkronu, connected mode, token'sız yerel mod |
 | **Agent'lar** | Claude Code (chat + CLI), Copilot (VS Code), Copilot CLI, LLM Gateway (Continue, Cline…), Managed Runtime |
-| **IDE** | VS Code: tek ekranlı panel (agent seçimi + gate anahtarı), daemon yönetimi, diagnostics. IntelliJ: tool window, durum, Managed Runtime |
+| **IDE** | VS Code ve IntelliJ: aynı basit panel (agent seçimi + gate anahtarı + doğrulayıcı durumu), daemon yönetimi; VS Code'da diagnostics; IntelliJ'de oturum sekmesi ve Managed Runtime |
 | **Doğrulayıcılar** | SonarQube for IDE; yerleşik secret taraması (`secrets`); SAST (`sast`, OpenGrep/Semgrep + QualityAgent'ın kendi kural paketi); paralel çalıştırma; provider başına kapsam; aynı satırdaki bulguların tek görevde birleştirilmesi |
 | **Policy** | Katmanlı policy ve kilitler; `fast-feedback` · `standard` · `strict-enterprise` profilleri; `requiredProviders` |
 | **Kalite** | 139 Rust testi (kabul testleri gerçek git depolarıyla, SAST testi gerçek Semgrep ile), extension birim testleri, CI'da fmt + clippy `-D warnings` |
@@ -108,7 +108,7 @@ Phase 5'in kalan işleri ve ilk ticari sürüm için gerekenler, öncelik sıras
 
 | # | İş | Neden | Faz |
 |---|---|---|---|
-| 1 | **IntelliJ basit paneli**: VS Code'daki agent seçimi ve gate anahtarı | İki IDE'de aynı deneyim | P5 |
+| 1 | ~~**IntelliJ basit paneli**~~ ✅ Gate sekmesi: agent seçimi, gate anahtarı, doğrulayıcı durumu, gruplu bulgular | İki IDE'de aynı deneyim | P5 |
 | 2 | **Tek tık kurulum**: imzalı ikililer (macOS notarization, Linux paketleri), MCP Server jar'ının otomatik indirilmesi ve hash doğrulaması | Kurulum sürtünmesi en büyük benimseme engeli | P5 |
 | 3 | **Marketplace yayını**: VS Code Marketplace ve JetBrains Marketplace | Dağıtım | P5 |
 | 4 | **Windows desteği**: Credential Manager, yol ve süreç yönetimi | Kurumsal geliştirici tabanı | P5 |
