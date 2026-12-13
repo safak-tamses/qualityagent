@@ -13,8 +13,20 @@ jobs:
       matrix:
         os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest","macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
+    # Control plane'in PostgreSQL senaryo testi (yalnızca Linux; servis konteynerleri orada çalışır).
+    services:
+      postgres:
+        image: ${{ matrix.os == 'ubuntu-latest' && 'postgres:17' || '' }}
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: qacp
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U qa" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: echo "QUALITYAGENT_CP_TEST_POSTGRES=postgres://qa@127.0.0.1:5432/qacp" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
