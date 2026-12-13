@@ -16,6 +16,7 @@ mod doctor;
 mod evidence;
 mod mcp;
 mod metrics;
+mod plugin_cmd;
 mod policy_cmd;
 mod schema;
 mod serve;
@@ -164,6 +165,9 @@ enum Cmd {
         #[arg(long)]
         tests_only: bool,
     },
+    /// İmzalı doğrulayıcı plugin'leri: anahtar, imza, paket, kurulum, registry, uyumluluk testi.
+    #[command(subcommand)]
+    Plugin(PluginCmd),
     /// Control plane: kanıt gönderme ve rollout'taki kurum policy'sini indirme.
     #[command(subcommand)]
     Cp(CpCmd),
@@ -195,6 +199,51 @@ enum PolicyCmd {
         #[arg(long)]
         sha256: Option<String>,
     },
+}
+
+#[derive(Subcommand)]
+enum PluginCmd {
+    /// Ed25519 imza anahtarı üretir.
+    Keygen {
+        #[arg(long, default_value = "qualityagent-plugin.key")]
+        out: PathBuf,
+    },
+    /// Plugin dizinindeki dosyaların özetlerini manifest'e yazar ve imzalar.
+    Sign {
+        dir: PathBuf,
+        #[arg(long)]
+        key: PathBuf,
+    },
+    /// İmzayı ve dosyaları doğrular (policy'deki `trustedPluginKeys` ile).
+    Verify {
+        dir: PathBuf,
+        /// Ek güvenilen anahtar.
+        #[arg(long)]
+        trust: Vec<String>,
+    },
+    /// Tek dosyalık paket üretir ve registry girdisini yazar.
+    Pack {
+        dir: PathBuf,
+        #[arg(short, long)]
+        out: PathBuf,
+        #[arg(long)]
+        trust: Vec<String>,
+    },
+    /// Dizinden, paketten (yol ya da https) ya da registry'den kurar.
+    Install {
+        /// Dizin, paket ya da (`--registry` ile) plugin adı.
+        source: String,
+        #[arg(long)]
+        registry: Option<String>,
+        #[arg(long)]
+        version: Option<String>,
+        #[arg(long)]
+        trust: Vec<String>,
+    },
+    /// Kurulu plugin'ler ve izinleri.
+    List,
+    /// Uyumluluk test seti: plugin'i sandbox içinde `qualityagent-provider/v1` sözleşmesine karşı dener.
+    Test { dir: PathBuf },
 }
 
 #[derive(Subcommand)]
@@ -513,6 +562,15 @@ fn main() -> Result<()> {
         }),
         Cmd::Waiver(WaiverCmd::List { path }) => waiver::list(&home, &path, json),
         Cmd::Metrics { days } => metrics::run(&home, days, json),
+        Cmd::Plugin(PluginCmd::Keygen { out }) => plugin_cmd::keygen(&out),
+        Cmd::Plugin(PluginCmd::Sign { dir, key }) => plugin_cmd::sign(&dir, &key),
+        Cmd::Plugin(PluginCmd::Verify { dir, trust }) => plugin_cmd::verify(&home, &dir, &trust),
+        Cmd::Plugin(PluginCmd::Pack { dir, out, trust }) => plugin_cmd::pack(&home, &dir, &out, &trust),
+        Cmd::Plugin(PluginCmd::Install { source, registry, version, trust }) => {
+            plugin_cmd::install(&home, &source, registry.as_deref(), version.as_deref(), &trust)
+        }
+        Cmd::Plugin(PluginCmd::List) => plugin_cmd::list(&home, json),
+        Cmd::Plugin(PluginCmd::Test { dir }) => plugin_cmd::test(&dir, json),
         Cmd::Cp(CpCmd::Push { url, repo, days }) => cp::push(&home, &url, repo.as_deref(), days),
         Cmd::Cp(CpCmd::PullPolicy { url, path }) => cp::pull_policy(&home, &url, &path),
         Cmd::Impact { path, base, tests_only } => impact(&path, &base, tests_only, json),

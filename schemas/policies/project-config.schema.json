@@ -924,8 +924,9 @@
           "default": "bug"
         },
         "command": {
-          "description": "Program ve argümanları (kabuk yok), ör. `[\"npm\", \"run\", \"build\"]`.",
+          "description": "Program ve argümanları (kabuk yok), ör. `[\"npm\", \"run\", \"build\"]`. `plugin` verilirse boş kalır.",
           "type": "array",
+          "default": [],
           "items": {
             "type": "string"
           }
@@ -949,6 +950,13 @@
             "null"
           ],
           "default": null
+        },
+        "plugin": {
+          "description": "Kurulu, imzalı bir plugin (bkz. `qualityagent plugin`); komut ve izinler manifest'inden gelir,\nprotokol `qualityagent-v1`'dir.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "protocol": {
           "$ref": "#/$defs/ValidatorProtocol",
@@ -984,8 +992,7 @@
       },
       "additionalProperties": false,
       "required": [
-        "id",
-        "command"
+        "id"
       ]
     },
     "ValidatorProtocol": {

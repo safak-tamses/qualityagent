@@ -64,8 +64,8 @@ impl Orchestrator {
         let cfg = self.session_config(&s)?;
         let policy = self.policy_with(&cfg)?;
         // Global doğrulayıcılar + deponun kendi doğrulayıcıları (build, test, harici araçlar).
-        let registry = self.providers_with(&cfg);
         let root = PathBuf::from(&s.candidate_root);
+        let registry = self.providers_with(&cfg, Some(&root));
         let base_ref = s.snapshot_ref.clone().unwrap_or_else(|| s.base_commit.clone());
 
         // 1. Değişenler: gerçek kaynak Git.

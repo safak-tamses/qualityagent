@@ -63,6 +63,9 @@ pub struct QualityPolicy {
     /// Oturum açabilecek agent adapter'ları (özel agent kaydı); `*` sonek joker. Boşsa hepsi.
     #[serde(default)]
     pub allowed_agents: Vec<String>,
+    /// Doğrulayıcı plugin'lerini imzalayabilecek Ed25519 açık anahtarları (`ed25519:<hex>`).
+    #[serde(default)]
+    pub trusted_plugin_keys: Vec<String>,
 }
 
 impl QualityPolicy {
@@ -205,6 +208,7 @@ impl Default for QualityPolicy {
             waiver_approvers: vec![],
             runtime_permissions: RuntimePermissions::default(),
             allowed_agents: vec![],
+            trusted_plugin_keys: vec![],
         }
     }
 }
@@ -268,6 +272,7 @@ pub struct PolicyOverrides {
     pub waiver_approvers: Option<Vec<String>>,
     pub runtime_permissions: Option<RuntimePermissions>,
     pub allowed_agents: Option<Vec<String>>,
+    pub trusted_plugin_keys: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -302,6 +307,7 @@ pub const POLICY_FIELDS: &[&str] = &[
     "waiverApprovers",
     "runtimePermissions",
     "allowedAgents",
+    "trustedPluginKeys",
 ];
 
 /// Bir override kümesini policy'ye uygular. `strict` ise kilitli alanı değiştirmek hata
@@ -356,6 +362,7 @@ fn apply(p: &mut QualityPolicy, o: &PolicyOverrides, locks: &[(String, String)],
     set!(waiver_approvers, "waiverApprovers");
     set!(runtime_permissions, "runtimePermissions");
     set!(allowed_agents, "allowedAgents");
+    set!(trusted_plugin_keys, "trustedPluginKeys");
     Ok(())
 }
 

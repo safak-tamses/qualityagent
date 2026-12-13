@@ -1119,3 +1119,78 @@ fn only_approved_agents_can_open_sessions() {
     fs::write(e.repo.path().join(".qualityagent/config.yaml"), "profile: balanced\n").unwrap();
     assert!(orch.create_session(&req("cursor")).is_err());
 }
+
+// ---------------------------------------------------------------- signed plugins
+
+const PLUGIN_SCRIPT: &str = r#"#!/bin/sh
+req=$(cat)
+root=$(printf '%s' "$req" | sed -n 's/.*"root":"\([^"]*\)".*/\1/p')
+files=$(printf '%s' "$req" | sed -n 's/.*"files":\[\([^]]*\)\].*/\1/p' | tr -d '"' | tr ',' ' ')
+out=""
+for f in $files; do
+  n=$(grep -n 'setTimeout("' "$root/$f" 2>/dev/null | head -1 | cut -d: -f1)
+  if [ -n "$n" ]; then
+    [ -n "$out" ] && out="$out,"
+    out="$out{\"ruleId\":\"acme:string-timer\",\"message\":\"Pass a function to setTimeout\",\"path\":\"$f\",\"line\":$n,\"severity\":\"major\"}"
+  fi
+done
+printf '{"completed":true,"findings":[%s]}\n' "$out"
+"#;
+
+/// İmzalı demo plugin'i `home/plugins` altına kurar; (güvenilen anahtar).
+fn install_demo_plugin(home: &Path) -> String {
+    let src = tempfile::tempdir().unwrap();
+    fs::create_dir_all(src.path().join("bin")).unwrap();
+    fs::write(src.path().join("bin/scan"), PLUGIN_SCRIPT).unwrap();
+    fs::write(
+        src.path().join(qa_plugin::MANIFEST),
+        r#"{"name":"acme-timers","version":"1.0.0","protocol":"qualityagent-provider/v1","command":["./bin/scan"]}"#,
+    )
+    .unwrap();
+    let (private, public) = qa_plugin::keygen().unwrap();
+    qa_plugin::sign(src.path(), &private).unwrap();
+    qa_plugin::install_dir(src.path(), &home.join("plugins"), std::slice::from_ref(&public)).unwrap();
+    public
+}
+
+fn trusting(e: Env, key: &str) -> Env {
+    let org = qa_policy::PolicyLayer {
+        name: "enterprise".into(),
+        overrides: qa_policy::PolicyOverrides { trusted_plugin_keys: Some(vec![key.to_owned()]), ..Default::default() },
+        locked: ["trustedPluginKeys".to_string()].into(),
+    };
+    Env { orch: e.orch.with_org_layers(vec![org]), ..e }
+}
+
+const PLUGIN_CONFIG: &str = "validators:\n  - id: acme-timers\n    plugin: acme-timers\n";
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn signed_plugin_validator_runs_sandboxed_in_the_repair_loop() {
+    let e = env_with(Some(PLUGIN_CONFIG), false);
+    let key = install_demo_plugin(e._home.path());
+    let e = trusting(e, &key);
+    let s = worktree_session(&e, "pl1");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("timer.js"), "setTimeout(\"tick()\", 10);\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "pl1", &cand).await;
+    let Directive::Continue { reason } = &r.directive else { panic!("{:?}", r.directive) };
+    assert!(reason.contains("acme:string-timer"), "{reason}");
+    fs::write(cand.join("timer.js"), "setTimeout(() => tick(), 10);\n").unwrap();
+    let d = stop(&e, adapters::CLAUDE_CODE, "pl1", &cand).await.decision.unwrap();
+    assert_eq!(d.outcome, GateOutcome::Pass, "{:?}", d.reasons);
+}
+
+#[tokio::test]
+async fn plugin_signed_by_an_untrusted_key_fails_closed() {
+    let e = env_with(Some(PLUGIN_CONFIG), false);
+    install_demo_plugin(e._home.path());
+    let (_, other) = qa_plugin::keygen().unwrap();
+    let e = trusting(e, &other);
+    let s = worktree_session(&e, "pl2");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("timer.js"), "setTimeout(() => tick(), 10);\n").unwrap();
+    let d = stop(&e, adapters::CLAUDE_CODE, "pl2", &cand).await.decision.unwrap();
+    assert_eq!(d.outcome, GateOutcome::Unknown, "{:?}", d.reasons);
+    assert!(crate::reasons_text(&d).contains("not a trusted key"), "{}", crate::reasons_text(&d));
+}

@@ -214,6 +214,11 @@ locked: [allowedAgents]
 
 Control plane kullanılıyorsa liste oradaki agent kaydından gelir ([control-plane.md](control-plane.md#özel-agent-kaydı)).
 
+### `trustedPluginKeys`
+
+Doğrulayıcı plugin'lerini imzalayabilecek Ed25519 açık anahtarları (`ed25519:<hex>`). Boşsa hiçbir
+plugin çalışmaz. Kurum policy'sinde kilitleyin. Ayrıntılar: [plugins.md](plugins.md).
+
 ### `runtimePermissions`
 
 Managed Runtime'ın agent'a verdiği araç izinleri. Kurum policy'sinde `locked: [runtimePermissions]`

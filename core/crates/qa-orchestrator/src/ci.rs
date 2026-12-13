@@ -89,7 +89,8 @@ pub async fn run(
 ) -> Result<CiReport, CiError> {
     // Deponun kendi doğrulayıcıları (build, test, harici araçlar) da çalışır; liste birleşme
     // tabanındaki konfigürasyondan gelir.
-    let reg = crate::with_validators(registry, &repo_config(root, base)?, timeout);
+    let trust = crate::PluginTrust { dir: qa_plugin::default_dir(), keys: policy.trusted_plugin_keys.clone() };
+    let reg = crate::with_validators(registry, &repo_config(root, base)?, timeout, &trust, Some(root));
     let registry = &reg;
     let mut effective = policy.clone();
     if effective.required_providers.is_empty() {

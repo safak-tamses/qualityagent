@@ -160,6 +160,15 @@ impl CommandProvider {
         let prog =
             if Path::new(prog).components().count() > 1 && Path::new(prog).is_relative() { root.join(prog) } else { PathBuf::from(prog) };
         let mut cmd = tokio::process::Command::new(&prog);
+        if let Some(allow) = &self.cfg.env_allow {
+            // Plugin: ortam temizlenir, yalnızca izin verilen değişkenler geçer.
+            cmd.env_clear();
+            for k in ["PATH", "HOME", "LANG", "TMPDIR", "SYSTEMROOT"].iter().map(|s| (*s).to_owned()).chain(allow.iter().cloned()) {
+                if let Some(v) = std::env::var_os(&k) {
+                    cmd.env(k, v);
+                }
+            }
+        }
         cmd.args(args)
             .current_dir(root)
             .envs(&self.cfg.env)
@@ -506,6 +515,8 @@ mod tests {
         ValidatorConfig {
             id: id.into(),
             command: command.iter().map(|s| s.to_string()).collect(),
+            plugin: None,
+            env_allow: None,
             protocol,
             name: None,
             severity: Severity::Blocker,

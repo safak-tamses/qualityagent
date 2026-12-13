@@ -108,8 +108,18 @@ pub enum ValidatorProtocol {
 pub struct ValidatorConfig {
     /// Provider kimliği (ör. `build`, `unit-tests`); `requiredProviders` içinde kullanılır.
     pub id: String,
-    /// Program ve argümanları (kabuk yok), ör. `["npm", "run", "build"]`.
+    /// Program ve argümanları (kabuk yok), ör. `["npm", "run", "build"]`. `plugin` verilirse boş kalır.
+    #[serde(default)]
     pub command: Vec<String>,
+    /// Kurulu, imzalı bir plugin (bkz. `qualityagent plugin`); komut ve izinler manifest'inden gelir,
+    /// protokol `qualityagent-v1`'dir.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
+    /// Çalışma zamanı: verilirse ortam temizlenir ve yalnızca bu değişkenler (ve PATH, HOME, LANG,
+    /// TMPDIR) geçirilir. Plugin izinlerinden doldurulur; dosyada yazılmaz.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub env_allow: Option<Vec<String>>,
     #[serde(default = "default_protocol")]
     pub protocol: ValidatorProtocol,
     /// Görünen ad.

@@ -100,8 +100,17 @@ impl Orchestrator {
 
     /// Global doğrulayıcılar ile deponun `validators` listesi. Depo doğrulayıcıları yerleşik
     /// bir kimliği (ör. `secrets`) ezemez.
-    pub fn providers_with(&self, cfg: &ProjectConfig) -> ProviderRegistry {
-        with_validators(&self.providers, cfg, self.analysis_timeout)
+    /// `root` verilmezse plugin doğrulayıcıları çözülmez (yalnızca kimlikler gerektiğinde).
+    pub fn providers_with(&self, cfg: &ProjectConfig, root: Option<&Path>) -> ProviderRegistry {
+        let trust = self.plugin_trust(cfg);
+        with_validators(&self.providers, cfg, self.analysis_timeout, &trust, root)
+    }
+
+    /// Kurulu plugin'ler (`<home>/plugins`) ve policy'deki güvenilen anahtarlar.
+    pub fn plugin_trust(&self, cfg: &ProjectConfig) -> PluginTrust {
+        let mut layers = self.org_layers.clone();
+        layers.push(cfg.to_layer());
+        PluginTrust { dir: self.home.join("plugins"), keys: resolve(&layers).map(|p| p.trusted_plugin_keys).unwrap_or_default() }
     }
 
     /// Oturumun depo konfigürasyonu: oturum açılırken, agent çalışmadan önce sabitlenen kopya.
@@ -135,7 +144,7 @@ impl Orchestrator {
         layers.push(cfg.to_layer());
         let mut p = resolve(&layers)?;
         if p.required_providers.is_empty() {
-            p.required_providers = self.providers_with(cfg).ids();
+            p.required_providers = self.providers_with(cfg, None).ids();
         }
         Ok(p)
     }
@@ -427,14 +436,53 @@ pub const PROJECT_CHECK: &str = "project-check";
 const SESSION_CONFIG_KEY: &str = "project-config";
 
 /// `base` provider'larına konfigürasyondaki depo doğrulayıcılarını ekler.
-pub fn with_validators(base: &ProviderRegistry, cfg: &ProjectConfig, timeout: std::time::Duration) -> ProviderRegistry {
+/// Doğrulayıcı plugin'lerinin yeri ve güvenilen imza anahtarları.
+#[derive(Clone, Debug, Default)]
+pub struct PluginTrust {
+    pub dir: PathBuf,
+    pub keys: Vec<String>,
+}
+
+impl PluginTrust {
+    /// `plugin:` doğrulayıcısını kurulu, imzalı plugin'in sandbox'lı komutuna çevirir.
+    fn resolve(&self, v: &qa_policy::ValidatorConfig, root: &Path) -> anyhow::Result<qa_policy::ValidatorConfig> {
+        let Some(name) = &v.plugin else { return Ok(v.clone()) };
+        if !v.command.is_empty() {
+            anyhow::bail!("validator {}: give either `plugin` or `command`", v.id);
+        }
+        let l = qa_plugin::launch(&self.dir, name, &self.keys, root)?;
+        Ok(qa_policy::ValidatorConfig {
+            command: l.argv,
+            protocol: qa_policy::ValidatorProtocol::QualityAgentV1,
+            env_allow: Some(l.env_allow),
+            ..v.clone()
+        })
+    }
+}
+
+/// `base` provider'larına konfigürasyondaki depo doğrulayıcılarını ekler. `plugin:` doğrulayıcıları
+/// `root` deposu için çözülür; çözülemeyen plugin her analizde hata verir (fail-closed).
+pub fn with_validators(
+    base: &ProviderRegistry,
+    cfg: &ProjectConfig,
+    timeout: std::time::Duration,
+    plugins: &PluginTrust,
+    root: Option<&Path>,
+) -> ProviderRegistry {
     let mut reg = base.clone();
     for v in &cfg.validators {
         if reg.get(&v.id).is_some() {
             tracing::warn!(id = %v.id, "doğrulayıcı kimliği yerleşik bir provider'la çakışıyor; atlandı");
             continue;
         }
-        reg.register(Arc::new(qa_provider_command::CommandProvider::new(v.clone()).with_timeout(timeout)));
+        let resolved = match root {
+            Some(r) => plugins.resolve(v, r),
+            None => Ok(v.clone()),
+        };
+        match resolved {
+            Ok(v) => reg.register(Arc::new(qa_provider_command::CommandProvider::new(v).with_timeout(timeout))),
+            Err(e) => reg.register(Arc::new(qa_plugin::Broken { id: v.id.clone(), reason: format!("{e:#}") })),
+        }
     }
     if let Some(c) = &cfg.coverage {
         reg.register(Arc::new(qa_provider_coverage::CoverageProvider::new(c.clone()).with_timeout(timeout)));

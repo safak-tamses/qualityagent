@@ -38,6 +38,7 @@ members = [
     "providers/operations",
     "providers/test-required",
     "core/apps/qa-control-plane",
+    "core/crates/qa-plugin",
     "core/crates/qa-impact",
     "tools/qa-spike",
 ]
@@ -78,6 +79,7 @@ qa-provider-performance = { path = "providers/performance" }
 qa-provider-operations = { path = "providers/operations" }
 qa-provider-test-required = { path = "providers/test-required" }
 qa-impact = { path = "core/crates/qa-impact" }
+qa-plugin = { path = "core/crates/qa-plugin" }
 qa-llm-gateway = { path = "adapters/llm-gateway" }
 
 # dış bağımlılıklar

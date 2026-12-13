@@ -88,6 +88,9 @@ dosyalar, mesafeleriyle etkilenen dosyalar ve seçilen testler.
 
 ## 2. Harici doğrulayıcı sözleşmesi (`qualityagent-v1`)
 
+İmzalı, sandbox'ta çalışan ve registry'den kurulan dağıtılabilir doğrulayıcılar için bkz.
+[plugins.md](plugins.md) (`validators[].plugin`).
+
 Herhangi bir dilde yazılmış bir araç, stdin'den bir JSON istek okuyup stdout'a bir JSON yanıt
 yazarak QualityAgent'a doğrulayıcı olarak bağlanır. Şemalar:
 [`schemas/providers/validator-request.schema.json`](../schemas/providers/validator-request.schema.json),

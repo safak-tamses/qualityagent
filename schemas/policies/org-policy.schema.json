@@ -36,6 +36,7 @@
         "requireWaiverApprover": null,
         "requiredProviders": null,
         "runtimePermissions": null,
+        "trustedPluginKeys": null,
         "waiverApprovers": null,
         "waiverMaxDays": null
       }
@@ -226,6 +227,15 @@
               "type": "null"
             }
           ]
+        },
+        "trustedPluginKeys": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
         },
         "waiverApprovers": {
           "type": [

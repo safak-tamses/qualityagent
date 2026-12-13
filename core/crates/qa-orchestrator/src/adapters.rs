@@ -15,9 +15,11 @@ pub const IDE_MANUAL: &str = "ide-manual";
 pub const CURSOR: &str = "cursor";
 /// Agent Client Protocol proxy'si (`qualityagent acp`).
 pub const ACP: &str = "acp";
+/// Agent SDK ile entegre edilmiş özel agent'lar (`sdk/python`, `sdk/typescript`).
+pub const AGENT_SDK: &str = "agent-sdk";
 
 pub fn known_adapters() -> Vec<AdapterDescriptor> {
-    [CLAUDE_CODE, COPILOT_VSCODE, COPILOT_CLI, CURSOR, ACP, LLM_GATEWAY, MANAGED_RUNTIME, IDE_MANUAL]
+    [CLAUDE_CODE, COPILOT_VSCODE, COPILOT_CLI, CURSOR, ACP, AGENT_SDK, LLM_GATEWAY, MANAGED_RUNTIME, IDE_MANUAL]
         .iter()
         .map(|a| descriptor(a))
         .collect()
@@ -52,6 +54,8 @@ pub fn descriptor(adapter: &str) -> AdapterDescriptor {
         // ACP proxy'si: prompt ve dosya yazma (fs/write_text_file) görülür; tur sonu yanıtı bekletilir ve
         // bulgular aynı oturuma yeni bir prompt olarak gönderilir. Agent açık workspace'e yazar.
         ACP => ("any", caps(True, True, False, True, True, False, True, False)),
+        // Agent SDK: agent kendi döngüsünde gate'i çağırır; araç öncesi olay da gönderilebilir.
+        AGENT_SDK => ("any", caps(True, True, True, True, True, False, True, False)),
         // OpenAI-compatible gateway: oturum heuristik, final cevap bekletilir, mesaj enjekte edilir.
         LLM_GATEWAY => ("any", caps(True, False, False, False, True, False, True, False)),
         MANAGED_RUNTIME => ("vscode", caps(True, True, True, True, True, True, True, True)),

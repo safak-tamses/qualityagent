@@ -1472,6 +1472,7 @@ dependencies = [
  "qa-ipc",
  "qa-llm-gateway",
  "qa-orchestrator",
+ "qa-plugin",
  "qa-policy",
  "qa-provider",
  "qa-provider-command",
@@ -1591,6 +1592,7 @@ dependencies = [
 name = "qa-orchestrator"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "async-trait",
  "futures-util",
  "hex",
@@ -1599,6 +1601,7 @@ dependencies = [
  "qa-findings",
  "qa-gate",
  "qa-ipc",
+ "qa-plugin",
  "qa-policy",
  "qa-provider",
  "qa-provider-api-compat",
@@ -1624,6 +1627,24 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "qa-plugin"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "hex",
+ "qa-domain",
+ "qa-provider",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "ureq",
 ]
 
 [[package]]

@@ -728,6 +728,14 @@
             ]
           }
         },
+        "trustedPluginKeys": {
+          "description": "Doğrulayıcı plugin'lerini imzalayabilecek Ed25519 açık anahtarları (`ed25519:<hex>`).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "waiverApprovers": {
           "description": "Waiver onaylayabilecek kişi ya da gruplar (glob). Boş değilse `approvedBy` bunlardan biri olmalı.",
           "type": "array",
