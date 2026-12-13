@@ -119,6 +119,14 @@ enum Cmd {
     /// Bulgu istisnaları (`.qualityagent-waivers.yaml`): ekle ve listele.
     #[command(subcommand)]
     Waiver(WaiverCmd),
+    /// Lockfile'lardan CycloneDX 1.5 SBOM üretir (dış araç gerekmez).
+    Sbom {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Çıktı dosyası; verilmezse stdout.
+        #[arg(long, short)]
+        out: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -385,6 +393,23 @@ fn main() -> Result<()> {
             expires: &expires,
         }),
         Cmd::Waiver(WaiverCmd::List { path }) => waiver::list(&path, json),
+        Cmd::Sbom { path, out } => {
+            let root = qa_provider_sca::sbom::root_of(&path);
+            let bom = qa_provider_sca::sbom::cyclonedx(&root, env!("CARGO_PKG_VERSION"));
+            let text = serde_json::to_string_pretty(&bom)? + "\n";
+            match out {
+                Some(o) => {
+                    std::fs::write(&o, text)?;
+                    let n = bom["components"].as_array().map_or(0, Vec::len);
+                    eprintln!("{n} component(s) written to {}", o.display());
+                }
+                // Kapanan bir boru (ör. `| head`) hata değildir.
+                None => {
+                    let _ = std::io::Write::write_all(&mut std::io::stdout(), text.as_bytes());
+                }
+            }
+            Ok(())
+        }
         Cmd::Secret(SecretCmd::Set { name }) => {
             let mut line = String::new();
             std::io::stdin().read_line(&mut line)?;

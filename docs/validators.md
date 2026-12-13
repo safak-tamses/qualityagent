@@ -10,6 +10,7 @@ zorunlu doğrulayıcılardan biri çalışmazsa ya da bir dosyayı analiz etmezs
 | `sonarqube-ide` | Statik analiz | SonarQube for IDE (resmi MCP Server) | Sonar kural seti: hatalar, güvenlik açıkları, kod kokuları |
 | `secrets` | Secret taraması | Yerleşik | Bilinen token biçimleri, özel anahtarlar, sabit kimlik bilgileri |
 | `sast` | SAST | OpenGrep / Semgrep + QualityAgent kural paketi | SQL/komut/kod enjeksiyonu, zayıf hash, TLS, deserialization |
+| `sca` | Bağımlılık açıkları | [OSV-Scanner](https://github.com/google/osv-scanner) | Değişen lockfile'lardaki bilinen açıklar (GHSA, CVE, RUSTSEC…) |
 | *depo tanımlı* | Build, test, harici | `.qualityagent/config.yaml` → `validators` | Derleme ve test hataları, kurum içi araçların bulguları |
 
 ## 1. Depo doğrulayıcıları
@@ -109,3 +110,35 @@ for f in req["files"]:
             findings.append({"ruleId": "acme:no-print", "message": "print() found", "path": f, "line": i})
 print(json.dumps({"findings": findings}))
 ```
+
+## 3. Bağımlılıklar: SCA ve SBOM
+
+### `sca` doğrulayıcısı
+
+- Yalnızca değişen **lockfile'lar** taranır (`Cargo.lock`, `package-lock.json`, `yarn.lock`,
+  `pnpm-lock.yaml`, `poetry.lock`, `uv.lock`, `requirements.txt`, `go.mod`, `Gemfile.lock`,
+  `composer.lock`, `pom.xml`, `gradle.lockfile`…). Bağımlılık değişmediyse doğrulayıcının
+  kapsamı dışındadır.
+- Her (paket, açık) için bir bulgu üretilir. Kural `osv:<GHSA/CVE/RUSTSEC>`, önem CVSS'ten gelir
+  (≥9 blocker, ≥7 critical, ≥4 major); puanı olmayan açık `major` sayılır. Düzeltme ipucu
+  düzeltilmiş sürümü verir.
+- Baseline'a göre değerlendirilir: taban dalda zaten bulunan açık PR'ı engellemez, yeni eklenen
+  ya da sürümü değişen açıklı paket engeller.
+- Yalnızca "bakımsız" (`informational: unmaintained`) kayıtları bulgu sayılmaz.
+- OSV-Scanner paket adlarını ve sürümlerini `api.osv.dev`'e sorar. Ağsız ortamlar için:
+  `QA_OSV_ARGS="--offline-vulnerabilities --download-offline-databases"`. İkili `PATH`,
+  `~/.qualityagent/bin` ya da `QA_OSV_BIN` ile bulunur; `auto` modu doğrulayıcıyı yalnızca
+  ikili varsa kaydeder. Zorunlu tutmak için `requiredProviders: [..., sca]`.
+
+### `qualityagent sbom`
+
+```bash
+qualityagent sbom -o sbom.cdx.json      # CycloneDX 1.5 JSON
+```
+
+Dış araç gerektirmez: git'in izlediği lockfile'lar (`Cargo.lock`, `package-lock.json`,
+`poetry.lock`, `uv.lock`, `Pipfile.lock`, `requirements.txt` içindeki `==` sabitlemeleri,
+`go.mod`) doğrudan ayrıştırılır. Projenin kendi paketleri (Cargo workspace üyeleri, düzenlenebilir
+Python paketi) envantere girmez. Her bileşen purl taşır ve hangi lockfile'dan geldiği
+`qualityagent:lockfile` özelliğinde yazılıdır. Çıktı OSV-Scanner, Dependency-Track ve benzeri
+araçlarca okunabilir.

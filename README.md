@@ -235,7 +235,7 @@ doğrulayıcılar Core değiştirilmeden, aynı provider arayüzüyle eklenir.
 
 ### Hızlı başlangıç
 
-**Gereksinimler:** macOS ya da Linux, Rust 1.88+, git, Java 21, VS Code ve
+**Gereksinimler:** macOS ya da Linux, Rust 1.89+, git, Java 21, VS Code ve
 [SonarQube for IDE](https://marketplace.visualstudio.com/items?itemName=SonarSource.sonarlint-vscode).
 
 ```bash

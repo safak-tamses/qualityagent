@@ -8,6 +8,7 @@ use qa_policy::{PolicyLayer, PolicyOverrides, ProjectConfig};
 use qa_provider::ProviderRegistry;
 use qa_provider::pattern::PatternProvider;
 use qa_provider_sast::{SastConfig, SastProvider};
+use qa_provider_sca::{ScaConfig, ScaProvider};
 use qa_provider_secrets::SecretsProvider;
 use std::path::Path;
 use std::sync::Arc;
@@ -24,15 +25,17 @@ pub struct CiArgs<'a> {
     pub json: bool,
 }
 
-/// CI provider'ları. `auto`: secret taraması + SAST (motor varsa). SonarQube for IDE bir IDE
+/// CI provider'ları. `auto`: secret taraması + SAST ve SCA (motorlar varsa). SonarQube for IDE bir IDE
 /// gerektirdiğinden CI'da çalışmaz; policy onu zorunlu tutuyorsa karar UNKNOWN olur.
 fn registry(spec: &str, home: &Path) -> ProviderRegistry {
     let mut reg = ProviderRegistry::new();
     let sast = || SastProvider::new(SastConfig { home: Some(home.to_owned()), ..Default::default() });
+    let sca = || ScaProvider::new(ScaConfig { home: Some(home.to_owned()), ..Default::default() }.from_env());
     for p in spec.split(',').map(str::trim) {
         match p {
             "secrets" => reg.register(Arc::new(SecretsProvider::new())),
             "sast" => reg.register(Arc::new(sast())),
+            "sca" => reg.register(Arc::new(sca())),
             "pattern" => reg.register(Arc::new(PatternProvider::demo())),
             "auto" => {
                 reg.register(Arc::new(SecretsProvider::new()));
@@ -42,9 +45,15 @@ fn registry(spec: &str, home: &Path) -> ProviderRegistry {
                 } else {
                     eprintln!("! SAST engine (OpenGrep/Semgrep) not found: injection rules are not checked");
                 }
+                let d = sca();
+                if d.engine_available() {
+                    reg.register(Arc::new(d));
+                } else {
+                    eprintln!("! osv-scanner not found: dependency vulnerabilities are not checked");
+                }
             }
             "" | "none" => {}
-            other => eprintln!("! unknown provider `{other}` ignored (ci supports auto, secrets, sast, pattern)"),
+            other => eprintln!("! unknown provider `{other}` ignored (ci supports auto, secrets, sast, sca, pattern)"),
         }
     }
     reg

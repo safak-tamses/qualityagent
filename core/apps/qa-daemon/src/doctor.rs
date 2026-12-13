@@ -116,6 +116,16 @@ pub fn run(home: &Path, path: &Path, json: bool) -> Result<()> {
              (install one, e.g. `pipx install semgrep`, or put the binary in ~/.qualityagent/bin)",
         )),
     }
+    let sca = qa_provider_sca::ScaConfig { home: Some(home.to_owned()), ..Default::default() }.from_env();
+    match qa_provider_sca::find_engine(&sca) {
+        Some(bin) => c.push(ok("sca engine", format!("osv-scanner: {}", bin.display()))),
+        None if required.iter().any(|r| r == "sca") => c.push(fail(
+            "sca engine",
+            "policy requires `sca` but osv-scanner is not installed: every decision will be UNKNOWN \
+             (install it from github.com/google/osv-scanner, or put the binary in ~/.qualityagent/bin)",
+        )),
+        None => c.push(warn("sca engine", "osv-scanner not found: dependency vulnerabilities are not checked")),
+    }
     match crate::serve::user_config(home) {
         Ok(_) => c.push(ok("user config", home.join("config.yaml").display().to_string())),
         Err(e) => c.push(fail("user config", e.to_string())),

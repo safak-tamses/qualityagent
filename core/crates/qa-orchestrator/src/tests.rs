@@ -790,3 +790,71 @@ async fn ci_runs_repository_validators_and_requires_them() {
     assert_eq!(r.decision.outcome, GateOutcome::Fail, "{:?}", r.decision.reasons);
     assert!(r.findings.iter().any(|c| c.blocking && c.finding.source.rule_id == "build:failed"));
 }
+
+// ---------------------------------------------------------------- SCA
+
+/// Sahte `osv-scanner`: lockfile'da işaretli paketler için açık raporlar (deterministik, ağsız).
+fn fake_osv(dir: &Path) -> PathBuf {
+    let script = r#"#!/bin/sh
+lock=""
+while [ $# -gt 0 ]; do [ "$1" = "-L" ] && lock="$2"; shift; done
+pkgs=""
+add() { pkgs="$pkgs${pkgs:+,}{\"package\":{\"name\":\"$1\",\"version\":\"$2\",\"ecosystem\":\"npm\"},\"vulnerabilities\":[{\"id\":\"$3\",\"summary\":\"$4\",\"affected\":[{\"package\":{\"name\":\"$1\"},\"ranges\":[{\"events\":[{\"fixed\":\"$5\"}]}]}]}],\"groups\":[{\"ids\":[\"$3\"],\"aliases\":[],\"max_severity\":\"7.5\"}]}"; }
+grep -q 'minimist-0.0.8' "$lock" && add minimist 0.0.8 GHSA-vh95-rmgr-6w4m "Prototype Pollution" 1.2.6
+grep -q 'lodash-4.17.15' "$lock" && add lodash 4.17.15 GHSA-35jh-r3h4-6jhm "Command Injection" 4.17.21
+[ -z "$pkgs" ] && { echo '{"results":[]}'; exit 0; }
+echo "{\"results\":[{\"source\":{\"path\":\"$PWD/$lock\"},\"packages\":[$pkgs]}]}"
+exit 1
+"#;
+    let p = dir.join("osv-scanner");
+    fs::write(&p, script).unwrap();
+    let mut perm = fs::metadata(&p).unwrap().permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o755);
+    fs::set_permissions(&p, perm).unwrap();
+    p
+}
+
+fn lock(pkgs: &[&str]) -> String {
+    let entries: Vec<String> = pkgs
+        .iter()
+        .map(|p| {
+            let (n, v) = p.split_once('@').unwrap();
+            format!("\"node_modules/{n}\": {{ \"version\": \"{v}\", \"resolved\": \"https://registry.npmjs.org/{n}/-/{n}-{v}.tgz\" }}")
+        })
+        .collect();
+    format!(
+        "{{\n  \"lockfileVersion\": 3,\n  \"packages\": {{\n    \"\": {{ \"name\": \"demo\" }},\n    {}\n  }}\n}}\n",
+        entries.join(",\n    ")
+    )
+}
+
+#[tokio::test]
+async fn sca_blocks_newly_added_vulnerable_dependency_but_not_existing_ones() {
+    let tools = tempfile::tempdir().unwrap();
+    let bin = fake_osv(tools.path());
+    let repo = ci_repo();
+    let p = repo.path();
+    // Taban dal zaten açıklı bir minimist içeriyor: PR'ın sorumluluğu değil.
+    sh(p, &["checkout", "-q", "main"]);
+    fs::write(p.join("package-lock.json"), lock(&["minimist@0.0.8"])).unwrap();
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "deps"]);
+    sh(p, &["checkout", "-q", "-B", "feature"]);
+    let mut reg = ci_registry();
+    reg.register(Arc::new(qa_provider_sca::ScaProvider::new(qa_provider_sca::ScaConfig { binary: Some(bin), ..Default::default() })));
+
+    fs::write(p.join("package-lock.json"), lock(&["lodash@4.17.15", "minimist@0.0.8"])).unwrap();
+    sh(p, &["commit", "-q", "-am", "add lodash"]);
+    let r = ci::run(p, "main", &reg, &QualityPolicy::default(), std::time::Duration::from_secs(30)).await.unwrap();
+    assert_eq!(r.decision.outcome, GateOutcome::Fail, "{:?}", r.decision.reasons);
+    let blocking: Vec<_> = r.findings.iter().filter(|c| c.blocking).map(|c| c.finding.source.rule_id.as_str()).collect();
+    assert_eq!(blocking, ["osv:GHSA-35jh-r3h4-6jhm"], "taban dalda zaten olan açık engellemez");
+    let lodash = r.findings.iter().find(|c| c.blocking).unwrap();
+    assert!(lodash.finding.remediation.guidance.as_deref().unwrap().contains("4.17.21"));
+
+    // Düzeltilmiş sürüme yükseltince geçer (minimist açığı hâlâ tabanda, yeni değil).
+    fs::write(p.join("package-lock.json"), lock(&["lodash@4.17.21", "minimist@0.0.8"])).unwrap();
+    sh(p, &["commit", "-q", "-am", "upgrade lodash"]);
+    let r = ci::run(p, "main", &reg, &QualityPolicy::default(), std::time::Duration::from_secs(30)).await.unwrap();
+    assert_eq!(r.decision.outcome, GateOutcome::Pass, "{:?}", r.decision.reasons);
+}

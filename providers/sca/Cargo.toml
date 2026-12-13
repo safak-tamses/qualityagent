@@ -1,0 +1,24 @@
+[package]
+name = "qa-provider-sca"
+description = "SCA provider'ı (OSV-Scanner) ve lockfile'lardan CycloneDX SBOM üretimi."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+qa-domain.workspace = true
+qa-provider.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

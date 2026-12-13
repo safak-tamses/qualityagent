@@ -92,7 +92,7 @@ cargo test -p qa-orchestrator at17     # tek bir kabul testi
 
 ## Kod standartları
 
-- Rust 2024 edition, `rust-version = 1.88`. `unsafe` kod yasak.
+- Rust 2024 edition, `rust-version = 1.89`. `unsafe` kod yasak.
 - `clippy -D warnings` temiz olmalı; `unwrap` üretim kodunda kullanılmaz (`clippy::unwrap_used`;
   testlerde serbest, bkz. `clippy.toml`).
 - Biçim: `rustfmt.toml` (`max_width = 140`). `cargo fmt --all` çalıştırın.

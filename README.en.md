@@ -237,7 +237,7 @@ provider interface without changes to the Core.
 
 ### Quick start
 
-**Requirements:** macOS or Linux, Rust 1.88+, git, Java 21, VS Code and
+**Requirements:** macOS or Linux, Rust 1.89+, git, Java 21, VS Code and
 [SonarQube for IDE](https://marketplace.visualstudio.com/items?itemName=SonarSource.sonarlint-vscode).
 
 ```bash

@@ -18,7 +18,7 @@
 | Bileşen | Sürüm | Not |
 |---|---|---|
 | İşletim sistemi | macOS ya da Linux | Windows desteği yol haritasında |
-| Rust | 1.88+ (stable) | Kaynaktan derlemek için |
+| Rust | 1.89+ (stable) | Kaynaktan derlemek için |
 | git | 2.30+ | Worktree ve `--path-format` desteği |
 | Java | 21 | SonarQube MCP Server için (alternatif: Docker) |
 | VS Code | 1.100+ | ya da IntelliJ IDEA |
