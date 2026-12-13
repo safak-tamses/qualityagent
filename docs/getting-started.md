@@ -38,14 +38,18 @@ cd qualityagent
 
 ### 2.2 SonarQube MCP Server
 
-Resmi jar'ı indirip `~/.qualityagent/bin/` altına koyun. Daemon bu dizindeki en yeni
+`install.sh` sonunda `qualityagent setup` çalışır: resmi jar'ı `~/.qualityagent/bin/` altına
+indirir ve SHA-256 değerini ikiliye sabitlenmiş değerle doğrular (eşleşmezse dosya silinir).
+Jar zaten kuruluysa ve hash'i tutuyorsa yeniden indirilmez. Daemon bu dizindeki en yeni
 `sonarqube-mcp-server-*.jar` dosyasını kendiliğinden bulur.
 
 ```bash
-mkdir -p ~/.qualityagent/bin
-curl -fL -o ~/.qualityagent/bin/sonarqube-mcp-server-1.34.0.5518.jar \
-  https://binaries.sonarsource.com/Distribution/sonarqube-mcp-server/sonarqube-mcp-server-1.34.0.5518.jar
+qualityagent setup                                   # sabitlenmiş sürüm
+qualityagent setup --sonar-mcp-version 1.35.0.XXXX   # başka sürüm: SonarSource'un .sha256'sı ile doğrulanır
 ```
+
+Ağ erişimi olmayan ortamlarda `QUALITYAGENT_SKIP_SETUP=1 ./scripts/install.sh` ile atlayıp jar'ı
+elle `~/.qualityagent/bin/` altına koyun.
 
 Docker kullanmak isterseniz `~/.qualityagent/config.yaml` içinde `sonar.mcpServer` bölümünü
 ayarlayın ([configuration.md](configuration.md)).

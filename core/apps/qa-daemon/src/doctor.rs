@@ -31,6 +31,11 @@ fn cmd_ok(cmd: &str, args: &[&str]) -> Option<String> {
     })
 }
 
+/// `java -version` çıktısının ilk satırı (stderr'e yazılır).
+pub fn java_version() -> Option<String> {
+    cmd_ok("java", &["-version"])
+}
+
 fn contains(path: &Path, needle: &str) -> bool {
     std::fs::read_to_string(path).map(|s| s.contains(needle)).unwrap_or(false)
 }

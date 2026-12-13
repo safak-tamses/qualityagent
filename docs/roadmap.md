@@ -109,7 +109,7 @@ Phase 5'in kalan işleri ve ilk ticari sürüm için gerekenler, öncelik sıras
 | # | İş | Neden | Faz |
 |---|---|---|---|
 | 1 | ~~**IntelliJ basit paneli**~~ ✅ Gate sekmesi: agent seçimi, gate anahtarı, doğrulayıcı durumu, gruplu bulgular | İki IDE'de aynı deneyim | P5 |
-| 2 | **Tek tık kurulum**: imzalı ikililer (macOS notarization, Linux paketleri), MCP Server jar'ının otomatik indirilmesi ve hash doğrulaması | Kurulum sürtünmesi en büyük benimseme engeli | P5 |
+| 2 | **Tek tık kurulum**: ~~MCP Server jar'ının otomatik indirilmesi ve hash doğrulaması~~ ✅ (`qualityagent setup`); imzalı ikililer (macOS notarization, Linux paketleri) kaldı | Kurulum sürtünmesi en büyük benimseme engeli | P5 |
 | 3 | **Marketplace yayını**: VS Code Marketplace ve JetBrains Marketplace | Dağıtım | P5 |
 | 4 | **Windows desteği**: Credential Manager, yol ve süreç yönetimi | Kurumsal geliştirici tabanı | P5 |
 | 5 | **Copilot CLI uçtan uca doğrulaması** | Matristeki son açık hücre | P5 |

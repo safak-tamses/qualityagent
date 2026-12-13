@@ -3,6 +3,7 @@
 //! - `qualityagent serve` — daemon (API + opsiyonel LLM gateway)
 //! - `qualityagent session start|list|show`, `validate`, `promote`, `cancel`, `cleanup`
 //! - `qualityagent doctor` — kurulum kontrolü
+//! - `qualityagent setup` — SonarQube MCP Server jar'ını hash doğrulamalı kurar, SAST motorunu kontrol eder
 //! - `qualityagent secret set|status <NAME>` — token'ı OS kimlik deposuna yazar (stdin'den)
 //! - `qualityagent schema --out schemas/` — sözleşmelerin JSON Schema'ları
 
@@ -11,6 +12,7 @@ mod doctor;
 mod schema;
 mod serve;
 mod server;
+mod setup;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -63,6 +65,12 @@ enum Cmd {
     Doctor {
         #[arg(default_value = ".")]
         path: PathBuf,
+    },
+    /// Çalışma zamanı bağımlılıklarını kurar (SonarQube MCP Server jar'ı, SHA-256 doğrulamalı).
+    Setup {
+        /// Sabitlenmiş sürüm yerine başka bir MCP Server sürümü (SonarSource'un .sha256'sı ile doğrulanır).
+        #[arg(long)]
+        sonar_mcp_version: Option<String>,
     },
     /// Sözleşmelerin JSON Schema'larını yazar.
     Schema {
@@ -263,6 +271,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Doctor { path } => doctor::run(&home, &path, json),
+        Cmd::Setup { sonar_mcp_version } => setup::run(&home, sonar_mcp_version.as_deref()),
         Cmd::Schema { out } => schema::write_all(&out),
         Cmd::Run { prompt, path, max_steps } => {
             let c = Client::connect(&home)?;
