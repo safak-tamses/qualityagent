@@ -30,6 +30,8 @@ pub struct EnforcementConfig {
     pub waiver_max_days: Option<u32>,
     /// Waiver'da `approvedBy` zorunlu.
     pub require_waiver_approver: Option<bool>,
+    /// Waiver onaylayabilecek kişi ya da gruplar (glob).
+    pub waiver_approvers: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -294,6 +296,7 @@ impl ProjectConfig {
                 allow_waivers: self.enforcement.allow_waivers,
                 waiver_max_days: self.enforcement.waiver_max_days,
                 require_waiver_approver: self.enforcement.require_waiver_approver,
+                waiver_approvers: self.enforcement.waiver_approvers.clone(),
                 new_issue_policy: self.enforcement.policy,
                 max_repair_loops: self.enforcement.max_repair_loops,
                 minimum_assurance: self.sonar.minimum_assurance,

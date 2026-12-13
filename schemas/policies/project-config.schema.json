@@ -51,6 +51,7 @@
         "policy": null,
         "requireWaiverApprover": null,
         "requiredProviders": null,
+        "waiverApprovers": null,
         "waiverMaxDays": null
       }
     },
@@ -354,6 +355,16 @@
         },
         "requiredProviders": {
           "description": "PASS için sonuç üretmesi zorunlu provider'lar (ör. `sonarqube-ide`, `secrets`).\nBoşsa profilin listesi, o da yoksa kayıtlı bütün provider'lar kullanılır.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "waiverApprovers": {
+          "description": "Waiver onaylayabilecek kişi ya da gruplar (glob).",
           "type": [
             "array",
             "null"

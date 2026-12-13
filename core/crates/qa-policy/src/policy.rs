@@ -54,6 +54,9 @@ pub struct QualityPolicy {
     /// Waiver'da `approvedBy` zorunlu mu.
     #[serde(default)]
     pub require_waiver_approver: bool,
+    /// Waiver onaylayabilecek kişi ya da gruplar (glob). Boş değilse `approvedBy` bunlardan biri olmalı.
+    #[serde(default)]
+    pub waiver_approvers: Vec<String>,
     /// Managed Runtime'ın agent'a verdiği araç izinleri.
     #[serde(default)]
     pub runtime_permissions: RuntimePermissions,
@@ -188,6 +191,7 @@ impl Default for QualityPolicy {
             allow_waivers: true,
             waiver_max_days: 90,
             require_waiver_approver: false,
+            waiver_approvers: vec![],
             runtime_permissions: RuntimePermissions::default(),
         }
     }
@@ -199,6 +203,7 @@ impl QualityPolicy {
             allowed: self.allow_waivers,
             max_days: self.waiver_max_days,
             require_approver: self.require_waiver_approver,
+            approvers: self.waiver_approvers.clone(),
         }
     }
 
@@ -248,6 +253,7 @@ pub struct PolicyOverrides {
     pub allow_waivers: Option<bool>,
     pub waiver_max_days: Option<u32>,
     pub require_waiver_approver: Option<bool>,
+    pub waiver_approvers: Option<Vec<String>>,
     pub runtime_permissions: Option<RuntimePermissions>,
 }
 
@@ -280,6 +286,7 @@ pub const POLICY_FIELDS: &[&str] = &[
     "allowWaivers",
     "waiverMaxDays",
     "requireWaiverApprover",
+    "waiverApprovers",
     "runtimePermissions",
 ];
 
@@ -332,6 +339,7 @@ fn apply(p: &mut QualityPolicy, o: &PolicyOverrides, locks: &[(String, String)],
     set!(allow_waivers, "allowWaivers");
     set!(waiver_max_days, "waiverMaxDays");
     set!(require_waiver_approver, "requireWaiverApprover");
+    set!(waiver_approvers, "waiverApprovers");
     set!(runtime_permissions, "runtimePermissions");
     Ok(())
 }

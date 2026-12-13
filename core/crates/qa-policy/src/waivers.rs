@@ -59,11 +59,14 @@ pub enum WaiverStatus {
 }
 
 /// Policy'nin waiver kuralları.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WaiverRules {
     pub allowed: bool,
     pub max_days: u32,
     pub require_approver: bool,
+    /// Waiver onaylayabilecek kişi ya da gruplar (glob, ör. `security-team`, `*@acme.com`).
+    /// Boş = herkes (yalnızca `require_approver` uygulanır).
+    pub approvers: Vec<String>,
 }
 
 pub fn today() -> Date {
@@ -84,8 +87,15 @@ impl Waiver {
         if self.id.trim().is_empty() || self.reason.trim().is_empty() {
             return WaiverStatus::Invalid("id and reason are required".into());
         }
-        if rules.require_approver && self.approved_by.as_deref().is_none_or(|a| a.trim().is_empty()) {
+        let approver = self.approved_by.as_deref().map(str::trim).filter(|a| !a.is_empty());
+        if (rules.require_approver || !rules.approvers.is_empty()) && approver.is_none() {
             return WaiverStatus::Invalid("approvedBy is required by policy".into());
+        }
+        if let Some(a) = approver
+            && !rules.approvers.is_empty()
+            && !rules.approvers.iter().any(|g| Glob::new(g).is_ok_and(|g| g.compile_matcher().is_match(a)))
+        {
+            return WaiverStatus::Invalid(format!("approvedBy '{a}' is not an allowed waiver approver ({})", rules.approvers.join(", ")));
         }
         if Glob::new(&self.rule).is_err() || Glob::new(&self.path).is_err() {
             return WaiverStatus::Invalid("rule or path is not a valid glob".into());
@@ -155,7 +165,10 @@ mod tests {
     use super::*;
     use time::macros::date;
 
-    const RULES: WaiverRules = WaiverRules { allowed: true, max_days: 90, require_approver: false };
+    #[allow(non_snake_case)]
+    fn RULES() -> WaiverRules {
+        WaiverRules { allowed: true, max_days: 90, require_approver: false, approvers: vec![] }
+    }
 
     fn w(rule: &str, path: &str, expires: &str) -> Waiver {
         Waiver {
@@ -171,13 +184,22 @@ mod tests {
     #[test]
     fn status_rules() {
         let t = date!(2026 - 12 - 13);
-        assert_eq!(w("r", "**", "2026-12-13").status(&RULES, t), WaiverStatus::Active, "son gün dahil");
-        assert_eq!(w("r", "**", "2026-12-12").status(&RULES, t), WaiverStatus::Expired);
-        assert!(matches!(w("r", "**", "2028-01-01").status(&RULES, t), WaiverStatus::Invalid(_)), "süre sınırı");
-        assert!(matches!(w("r", "**", "soon").status(&RULES, t), WaiverStatus::Invalid(_)));
-        let strict = WaiverRules { require_approver: true, ..RULES };
+        assert_eq!(w("r", "**", "2026-12-13").status(&RULES(), t), WaiverStatus::Active, "son gün dahil");
+        assert_eq!(w("r", "**", "2026-12-12").status(&RULES(), t), WaiverStatus::Expired);
+        assert!(matches!(w("r", "**", "2028-01-01").status(&RULES(), t), WaiverStatus::Invalid(_)), "süre sınırı");
+        assert!(matches!(w("r", "**", "soon").status(&RULES(), t), WaiverStatus::Invalid(_)));
+        let strict = WaiverRules { require_approver: true, ..RULES() };
         assert!(matches!(w("r", "**", "2027-01-01").status(&strict, t), WaiverStatus::Invalid(_)));
-        let off = WaiverRules { allowed: false, ..RULES };
+        let rbac = WaiverRules { approvers: vec!["security-team".into(), "*@acme.com".into()], ..RULES() };
+        let mut ok = w("r", "**", "2026-12-20");
+        assert!(matches!(ok.status(&rbac, t), WaiverStatus::Invalid(_)), "onaylayan zorunlu");
+        ok.approved_by = Some("eve@evil.com".into());
+        assert!(matches!(ok.status(&rbac, t), WaiverStatus::Invalid(m) if m.contains("not an allowed")));
+        ok.approved_by = Some("ali@acme.com".into());
+        assert_eq!(ok.status(&rbac, t), WaiverStatus::Active);
+        ok.approved_by = Some("security-team".into());
+        assert_eq!(ok.status(&rbac, t), WaiverStatus::Active);
+        let off = WaiverRules { allowed: false, ..RULES() };
         assert!(matches!(w("r", "**", "2027-01-01").status(&off, t), WaiverStatus::Invalid(_)));
     }
 
@@ -185,7 +207,7 @@ mod tests {
     fn matching_uses_rule_and_path_globs() {
         let t = date!(2026 - 12 - 13);
         let f = WaiverFile { waivers: vec![w("qa.weak-hash.*", "legacy/**", "2027-01-31"), w("x", "**", "2026-01-01")] };
-        let set = WaiverSet::active(&f, &RULES, t);
+        let set = WaiverSet::active(&f, &RULES(), t);
         assert_eq!(set.find("qa.weak-hash.js", "legacy/crypto.js").map(|w| w.id.as_str()), Some("W-1"));
         assert!(set.find("qa.weak-hash.js", "src/crypto.js").is_none());
         assert!(set.find("x", "a.js").is_none(), "süresi dolan kayıt etkisiz");

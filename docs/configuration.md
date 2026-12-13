@@ -59,8 +59,9 @@ policy:                            # 3. bölümdeki alanlar (camelCase)
   minimumAssurance: IDE_CONNECTED
   allowUnverifiedOverride: false
   requireWaiverApprover: true
+  waiverApprovers: [security-team, "*@security.acme.com"]
   waiverMaxDays: 30
-locked: [requiredProviders, minimumAssurance, allowUnverifiedOverride, requireWaiverApprover, waiverMaxDays]
+locked: [requiredProviders, minimumAssurance, allowUnverifiedOverride, requireWaiverApprover, waiverApprovers, waiverMaxDays]
 ```
 
 Arama sırası (ilk bulunan kullanılır; şema: `schemas/policies/org-policy.schema.json`):
@@ -232,6 +233,12 @@ qualityagent waiver list
 | `allowWaivers` | `true` | `false`: hiçbir waiver uygulanmaz (kurum katmanında kilitlenebilir) |
 | `waiverMaxDays` | `90` (`strict-enterprise`: 30) | Bir waiver'ın en uzun geçerlilik süresi |
 | `requireWaiverApprover` | `false` (`strict-enterprise`: `true`) | `approvedBy` zorunlu |
+| `waiverApprovers` | `[]` | Waiver onaylayabilecek kişi ya da gruplar (glob, ör. `security-team`, `*@acme.com`). Boş değilse `approvedBy` bunlardan biri olmalı; değilse waiver geçersizdir. Kurum katmanında kilitlenmelidir |
+
+> `approvedBy` dosyadaki bir metindir. Onayın gerçekten o kişiden geldiğini kanıtlayan, waiver'ın
+> taban daldan okunmasıdır: `.qualityagent-waivers.yaml` dosyasını `CODEOWNERS` ile onaylayıcı
+> gruba bağlayın ve dalı korumaya alın. Böylece listedeki bir onaylayıcının incelemesi olmadan waiver
+> taban dala giremez.
 
 ## 5. Gate anahtarı (`gate.json`)
 
