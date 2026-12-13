@@ -151,6 +151,29 @@ qualityagent:
 Analiz ve gate dışında tutulacak glob'lar. Varsayılan: `**/generated/**`, `**/build/**`,
 `**/dist/**`, `**/target/**`.
 
+### `runtimePermissions`
+
+Managed Runtime'ın agent'a verdiği araç izinleri. Kurum policy'sinde `locked: [runtimePermissions]`
+ile bütün blok kilitlenebilir.
+
+```yaml
+runtimePermissions:
+  tools: [read_file, write_file, edit_file, list_dir, search, run_command]
+  writePaths: ["src/**", "test/**"]        # varsayılan: "**"
+  denyPaths: [".env", "**/.env.*", "**/*.pem"]   # okunamaz, yazılamaz (varsayılan: yaygın secret dosyaları)
+  commands:                                 # run_command izin listesi (argv, kabuksuz)
+    - [npm, test]
+    - [cargo, test, "*"]                    # "*": ek argümanlara izin ver
+  commandTimeoutSeconds: 300
+```
+
+- `commands` boşsa `run_command` aracı agent'a hiç sunulmaz.
+- Komutlar kabuk olmadan, candidate kökünde ve temizlenmiş ortamla çalışır: yalnızca `PATH`, `HOME`,
+  `LANG` ve `TMPDIR` geçer; API anahtarları ve token'lar komuta ulaşmaz.
+- `denyPaths` ile eşleşen dosyalar `read_file` ve `search` ile okunamaz; içerikleri LLM'e gönderilmez.
+- Komut izin listesi, izinli bir aracın kendi betiklerini (`npm test` → `package.json` scripts)
+  sınırlamaz; betikleri değiştirmek bir yazma işlemidir ve gate'ten geçer.
+
 ## 4. Bulgu istisnaları (waiver)
 
 Bir kuralın belirli yollarda bilinçli olarak kabul edildiği durumlar depo kökündeki

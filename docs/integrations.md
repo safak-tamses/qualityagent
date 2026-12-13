@@ -189,9 +189,14 @@ qualityagent serve --runtime-llm https://llm.sirket.local/v1 --runtime-model <mo
 qualityagent run "fatura modülüne KDV hesaplaması ekle" --path .
 ```
 
-- Araçlar: `read_file`, `write_file`, `edit_file`, `list_dir`, `search`.
+- Araçlar: `read_file`, `write_file`, `edit_file`, `list_dir`, `search` ve izinli komut varsa
+  `run_command`.
 - Araçlar yalnızca candidate worktree'ye erişebilir. `..`, mutlak yol, `.git` ve symlink
   kaçışları engellenir.
+- **Araç izinleri** policy'nin `runtimePermissions` bloğundan gelir (bkz.
+  [configuration.md](configuration.md#runtimepermissions)): sunulan araçlar, yazılabilir yollar,
+  okunamayan secret dosyaları ve izinli komutlar. Kurum policy'si bloğu kilitleyebilir. Reddedilen
+  her çağrı agent'a hata olarak döner ve audit'e `managed-runtime.tool-denied` olayı olarak yazılır.
 - Konuşma dökümü `.qualityagent/sessions/<id>/transcript.json` dosyasına yazılır.
 - VS Code: "QualityAgent: Run Managed Agent". IntelliJ: Tools → QualityAgent → Run Managed Agent.
 

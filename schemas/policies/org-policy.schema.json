@@ -34,6 +34,7 @@
         "requestedMode": null,
         "requireWaiverApprover": null,
         "requiredProviders": null,
+        "runtimePermissions": null,
         "waiverMaxDays": null
       }
     },
@@ -205,6 +206,16 @@
             "type": "string"
           }
         },
+        "runtimePermissions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuntimePermissions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "waiverMaxDays": {
           "type": [
             "integer",
@@ -214,6 +225,78 @@
           "minimum": 0
         }
       }
+    },
+    "RuntimePermissions": {
+      "description": "Managed Runtime araç izinleri (platform §6.5 \"tool permission control\"). Bütün blok tek alan\nolarak kilitlenir (`runtimePermissions`).",
+      "type": "object",
+      "properties": {
+        "commandTimeoutSeconds": {
+          "description": "`run_command` zaman aşımı (sn).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 300,
+          "minimum": 0
+        },
+        "commands": {
+          "description": "`run_command` ile çalıştırılabilecek komutlar (argv). Son öğe `*` ise ek argümanlara izin\nverilir, ör. `[\"npm\", \"test\", \"*\"]`. Boş liste: komut aracı sunulmaz.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "denyPaths": {
+          "description": "Okunamayan ve yazılamayan yollar (glob): secret dosyaları LLM'e gönderilmez.",
+          "type": "array",
+          "default": [
+            ".env",
+            ".env.*",
+            "**/.env",
+            "**/.env.*",
+            "**/*.pem",
+            "**/*.key",
+            "**/*.p12",
+            "**/*.pfx",
+            "**/id_rsa*",
+            "**/id_ed25519*",
+            "**/.npmrc",
+            "**/.pypirc",
+            "**/.netrc"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "tools": {
+          "description": "Agent'a sunulan araçlar: read_file, write_file, edit_file, list_dir, search, run_command.",
+          "type": "array",
+          "default": [
+            "read_file",
+            "write_file",
+            "edit_file",
+            "list_dir",
+            "search",
+            "run_command"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "writePaths": {
+          "description": "Yazılabilecek yollar (glob, köke göre).",
+          "type": "array",
+          "default": [
+            "**"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "Severity": {
       "description": "Araçtan bağımsız önem derecesi. Sıralama anlamlıdır (Info < ... < Blocker).",

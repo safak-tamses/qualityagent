@@ -148,6 +148,9 @@ pub struct ProjectConfig {
     /// Komut tabanlı doğrulayıcılar (build, test, harici araçlar).
     #[serde(default)]
     pub validators: Vec<ValidatorConfig>,
+    /// Managed Runtime araç izinleri.
+    #[serde(default)]
+    pub runtime_permissions: Option<crate::policy::RuntimePermissions>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -199,6 +202,7 @@ impl ProjectConfig {
                 allow_unverified_override: self.enforcement.allow_unverified_override,
                 no_progress_threshold: self.enforcement.no_progress_threshold,
                 exclusions: (!self.exclusions.is_empty()).then(|| self.exclusions.clone()),
+                runtime_permissions: self.runtime_permissions.clone(),
                 ..Default::default()
             },
             locked: Default::default(),

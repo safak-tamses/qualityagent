@@ -12,6 +12,7 @@ async-trait.workspace = true
 qa-domain.workspace = true
 qa-ipc.workspace = true
 qa-orchestrator.workspace = true
+qa-policy.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true

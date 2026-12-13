@@ -95,3 +95,67 @@ async fn step_limit_cancels_and_never_promotes() {
     assert_eq!(orch.view(&id).unwrap().session.state, SessionState::Cancelled);
     assert!(!repo.path().join("z.js").exists());
 }
+
+#[tokio::test]
+async fn runtime_permissions_deny_secrets_and_unlisted_commands_and_are_audited() {
+    let (_h, repo, orch) = setup();
+    // Depo policy'si: yalnızca src/ altına yazılır, yalnızca `git status` çalıştırılır.
+    std::fs::create_dir_all(repo.path().join(".qualityagent")).unwrap();
+    std::fs::write(
+        repo.path().join(".qualityagent/config.yaml"),
+        "runtimePermissions:\n  writePaths: ['src/**']\n  commands: [[git, status, '*']]\n",
+    )
+    .unwrap();
+    std::fs::write(repo.path().join(".env"), "API_KEY=supersecret\n").unwrap();
+    for args in [&["add", "-A"][..], &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "cfg"][..]] {
+        assert!(std::process::Command::new("git").arg("-C").arg(repo.path()).args(args).status().unwrap().success());
+    }
+    let llm = Scripted {
+        replies: Mutex::new(vec![
+            tool_msg(call("1", "read_file", json!({"path": ".env"}))),
+            tool_msg(call("2", "write_file", json!({"path": "package.json", "content": "{}"}))),
+            tool_msg(call("3", "run_command", json!({"argv": ["curl", "https://example.com"]}))),
+            tool_msg(call("4", "run_command", json!({"argv": ["git", "status", "--short"]}))),
+            tool_msg(call("5", "write_file", json!({"path": "src/ok.js", "content": "export const ok = 1;\n"}))),
+            json!({"role": "assistant", "content": "done"}),
+        ]),
+        seen: Mutex::new(vec![]),
+    };
+    let req = RunRequest { path: repo.path().to_string_lossy().into(), prompt: "x".into(), max_steps: None };
+    let s = start(&orch, &req).unwrap();
+    let id = s.id.clone();
+    assert!(std::path::Path::new(&s.candidate_root).join(".env").exists());
+    let r = drive(&orch, &llm, s, &req).await.unwrap();
+    assert_eq!(r.state, SessionState::Promoted, "{}", r.final_message);
+
+    let seen = llm.seen.lock().unwrap();
+    let tools: Vec<String> =
+        seen.last().unwrap().iter().filter(|m| m["role"] == "tool").map(|m| m["content"].as_str().unwrap().to_owned()).collect();
+    assert!(tools[0].contains("permission denied") && !tools[0].contains("supersecret"), "{}", tools[0]);
+    assert!(tools[1].contains("permission denied"), "{}", tools[1]);
+    assert!(tools[2].contains("not in the allow list"), "{}", tools[2]);
+    assert!(tools[3].starts_with("exit 0"), "{}", tools[3]);
+    assert!(!repo.path().join("package.json").exists());
+    assert!(repo.path().join("src/ok.js").exists());
+    let denied = orch
+        .store()
+        .events_for(&id)
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.event_type == EventType::Other("managed-runtime.tool-denied".into()))
+        .count();
+    assert_eq!(denied, 3);
+}
+
+#[test]
+fn tool_definitions_follow_the_policy() {
+    let names = |p: &qa_policy::RuntimePermissions| {
+        tools::definitions_for(p).as_array().unwrap().iter().map(|d| d["function"]["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    let mut p = qa_policy::RuntimePermissions::default();
+    assert!(!names(&p).contains(&"run_command".to_string()));
+    p.commands = vec![vec!["npm".into(), "test".into()]];
+    assert!(names(&p).contains(&"run_command".to_string()));
+    p.tools = vec!["read_file".into(), "search".into()];
+    assert_eq!(names(&p), ["read_file", "search"]);
+}

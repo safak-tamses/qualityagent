@@ -127,8 +127,11 @@ pub fn start(orch: &Orchestrator, req: &RunRequest) -> Result<QualitySession, Ru
 
 pub async fn drive(orch: &Orchestrator, llm: &dyn LlmClient, session: QualitySession, req: &RunRequest) -> Result<RunReport, RuntimeError> {
     let core = |e: qa_orchestrator::OrchestratorError| RuntimeError::Core(e.to_string());
-    let sandbox = tools::Sandbox::new(Path::new(&session.candidate_root)).map_err(|e| RuntimeError::Core(e.to_string()))?;
-    let defs = tools::definitions();
+    // Araç izinleri oturumun policy'sinden (kurum katmanı kilitleyebilir).
+    let perms = orch.session_policy(&session).map_err(core)?.runtime_permissions;
+    let sandbox = tools::Sandbox::with_permissions(Path::new(&session.candidate_root), perms.clone())
+        .map_err(|e| RuntimeError::Core(e.to_string()))?;
+    let defs = tools::definitions_for(&perms);
     let mut messages = vec![json!({"role": "system", "content": SYSTEM_PROMPT}), json!({"role": "user", "content": req.prompt})];
     orch.handle_event(event(EventType::PromptSubmitted, &session, json!({}))).await.map_err(core)?;
 
@@ -188,7 +191,11 @@ pub async fn drive(orch: &Orchestrator, llm: &dyn LlmClient, session: QualitySes
                 .as_str()
                 .and_then(|a| serde_json::from_str(a).ok())
                 .unwrap_or_else(|| c["function"]["arguments"].clone());
-            let out = sandbox.call(name, &args);
+            let out = if name == "run_command" { sandbox.run_command(&args).await } else { sandbox.call(name, &args) };
+            if out.denied {
+                let payload = json!({"tool": name, "arguments": args, "reason": out.output});
+                let _ = orch.handle_event(event(EventType::Other("managed-runtime.tool-denied".into()), &session, payload)).await;
+            }
             if let Some(w) = out.wrote {
                 wrote.push(w);
             }

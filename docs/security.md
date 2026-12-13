@@ -85,6 +85,7 @@ STRIDE sınıflarına göre başlıca tehditler:
 | T13 | Agent ya da PR, `.qualityagent/config.yaml`'ı değiştirerek kendi gate'ini gevşetir (doğrulayıcı kaldırır, `exclusions: ['**']`) | Tampering | IDE'de konfigürasyon oturum başında sabitlenir; CI'da birleşme tabanından okunur ([configuration.md](configuration.md#22-depo-konfigürasyonu-agenttan-korunur)) |
 | T14 | Agent, kendi bulgusu için waiver yazar | Tampering / Elevation | Waiver'lar taban commit'ten okunur; etkili olması için review'dan geçip birleşmesi gerekir; süreli ve policy sınırlı |
 | T15 | Depo ya da kullanıcı, kurumun zorunlu kıldığı kontrolü kapatır | Elevation | Kurum policy'si kilitli alanlarla en üst katman; MDM ile yönetici yazabilen sistem yolundan dağıtılır; geçersizse daemon başlamaz |
+| T16 | Managed Runtime agent'ı secret dosyasını LLM'e okur ya da keyfi komut çalıştırır | Information disclosure / Elevation | `runtimePermissions`: secret yolları okunamaz, komutlar argv izin listesiyle, kabuksuz ve temiz ortamla çalışır; reddedilen çağrılar audit'e yazılır; blok kurum policy'sinde kilitlenebilir |
 
 ## 4. Gizli değer yönetimi
 

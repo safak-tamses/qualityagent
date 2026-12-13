@@ -54,6 +54,112 @@ pub struct QualityPolicy {
     /// Waiver'da `approvedBy` zorunlu mu.
     #[serde(default)]
     pub require_waiver_approver: bool,
+    /// Managed Runtime'ın agent'a verdiği araç izinleri.
+    #[serde(default)]
+    pub runtime_permissions: RuntimePermissions,
+}
+
+/// Managed Runtime araç izinleri (platform §6.5 "tool permission control"). Bütün blok tek alan
+/// olarak kilitlenir (`runtimePermissions`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RuntimePermissions {
+    /// Agent'a sunulan araçlar: read_file, write_file, edit_file, list_dir, search, run_command.
+    #[serde(default = "default_runtime_tools")]
+    pub tools: Vec<String>,
+    /// Yazılabilecek yollar (glob, köke göre).
+    #[serde(default = "default_write_paths")]
+    pub write_paths: Vec<String>,
+    /// Okunamayan ve yazılamayan yollar (glob): secret dosyaları LLM'e gönderilmez.
+    #[serde(default = "default_deny_paths")]
+    pub deny_paths: Vec<String>,
+    /// `run_command` ile çalıştırılabilecek komutlar (argv). Son öğe `*` ise ek argümanlara izin
+    /// verilir, ör. `["npm", "test", "*"]`. Boş liste: komut aracı sunulmaz.
+    #[serde(default)]
+    pub commands: Vec<Vec<String>>,
+    /// `run_command` zaman aşımı (sn).
+    #[serde(default = "default_command_timeout")]
+    pub command_timeout_seconds: u64,
+}
+
+fn default_runtime_tools() -> Vec<String> {
+    ["read_file", "write_file", "edit_file", "list_dir", "search", "run_command"].map(String::from).to_vec()
+}
+fn default_write_paths() -> Vec<String> {
+    vec!["**".into()]
+}
+fn default_deny_paths() -> Vec<String> {
+    [
+        ".env",
+        ".env.*",
+        "**/.env",
+        "**/.env.*",
+        "**/*.pem",
+        "**/*.key",
+        "**/*.p12",
+        "**/*.pfx",
+        "**/id_rsa*",
+        "**/id_ed25519*",
+        "**/.npmrc",
+        "**/.pypirc",
+        "**/.netrc",
+    ]
+    .map(String::from)
+    .to_vec()
+}
+fn default_command_timeout() -> u64 {
+    300
+}
+
+impl Default for RuntimePermissions {
+    fn default() -> Self {
+        Self {
+            tools: default_runtime_tools(),
+            write_paths: default_write_paths(),
+            deny_paths: default_deny_paths(),
+            commands: vec![],
+            command_timeout_seconds: default_command_timeout(),
+        }
+    }
+}
+
+impl RuntimePermissions {
+    pub fn validate(&self) -> Result<(), PolicyError> {
+        for g in self.write_paths.iter().chain(&self.deny_paths) {
+            Glob::new(g).map_err(|e| PolicyError::InvalidGlob(g.clone(), e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    fn set(globs: &[String]) -> GlobSet {
+        let mut b = GlobSetBuilder::new();
+        for g in globs {
+            if let Ok(g) = Glob::new(g) {
+                b.add(g);
+            }
+        }
+        b.build().unwrap_or_else(|_| GlobSet::empty())
+    }
+
+    pub fn may_read(&self, rel: &str) -> bool {
+        !Self::set(&self.deny_paths).is_match(rel)
+    }
+
+    pub fn may_write(&self, rel: &str) -> bool {
+        self.may_read(rel) && Self::set(&self.write_paths).is_match(rel)
+    }
+
+    pub fn allows_tool(&self, name: &str) -> bool {
+        self.tools.iter().any(|t| t == name) && (name != "run_command" || !self.commands.is_empty())
+    }
+
+    /// argv izin listesindeki bir girdiyle eşleşiyor mu?
+    pub fn allows_command(&self, argv: &[String]) -> bool {
+        self.commands.iter().any(|c| match c.split_last() {
+            Some((last, prefix)) if last == "*" => argv.len() >= prefix.len() && argv[..prefix.len()] == *prefix,
+            _ => argv == c.as_slice(),
+        })
+    }
 }
 
 fn yes() -> bool {
@@ -82,6 +188,7 @@ impl Default for QualityPolicy {
             allow_waivers: true,
             waiver_max_days: 90,
             require_waiver_approver: false,
+            runtime_permissions: RuntimePermissions::default(),
         }
     }
 }
@@ -141,6 +248,7 @@ pub struct PolicyOverrides {
     pub allow_waivers: Option<bool>,
     pub waiver_max_days: Option<u32>,
     pub require_waiver_approver: Option<bool>,
+    pub runtime_permissions: Option<RuntimePermissions>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -172,6 +280,7 @@ pub const POLICY_FIELDS: &[&str] = &[
     "allowWaivers",
     "waiverMaxDays",
     "requireWaiverApprover",
+    "runtimePermissions",
 ];
 
 /// Bir override kümesini policy'ye uygular. `strict` ise kilitli alanı değiştirmek hata
@@ -223,6 +332,7 @@ fn apply(p: &mut QualityPolicy, o: &PolicyOverrides, locks: &[(String, String)],
     set!(allow_waivers, "allowWaivers");
     set!(waiver_max_days, "waiverMaxDays");
     set!(require_waiver_approver, "requireWaiverApprover");
+    set!(runtime_permissions, "runtimePermissions");
     Ok(())
 }
 
@@ -250,6 +360,7 @@ pub fn resolve(layers: &[PolicyLayer]) -> Result<QualityPolicy, PolicyError> {
         return Err(PolicyError::LoopRange(p.max_repair_loops));
     }
     p.exclusion_set()?;
+    p.runtime_permissions.validate()?;
     Ok(p)
 }
 
@@ -321,6 +432,23 @@ mod tests {
         assert!(matches!(resolve(&[org.clone(), repo(&["secrets", "build"])]).unwrap_err(), PolicyError::Locked { .. }));
         let typo = layer("enterprise", PolicyOverrides::default(), &["requiredProvider"]);
         assert!(matches!(resolve(&[typo]).unwrap_err(), PolicyError::UnknownLockField { .. }));
+    }
+
+    #[test]
+    fn runtime_permissions_guard_paths_tools_and_commands() {
+        let mut r = RuntimePermissions::default();
+        assert!(r.may_write("src/a.ts") && r.may_read("src/a.ts"));
+        assert!(!r.may_read(".env") && !r.may_read("config/.env.production") && !r.may_read("certs/server.pem"));
+        assert!(!r.allows_tool("run_command"), "izinli komut yoksa komut aracı sunulmaz");
+        r.commands = vec![vec!["npm".into(), "test".into()], vec!["cargo".into(), "test".into(), "*".into()]];
+        assert!(r.allows_tool("run_command"));
+        let argv = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(r.allows_command(&argv(&["npm", "test"])));
+        assert!(!r.allows_command(&argv(&["npm", "test", "--", "x"])), "joker yoksa tam eşleşme");
+        assert!(r.allows_command(&argv(&["cargo", "test", "-p", "x"])));
+        assert!(!r.allows_command(&argv(&["cargo", "publish"])));
+        r.write_paths = vec!["src/**".into()];
+        assert!(r.may_write("src/x.rs") && !r.may_write("Cargo.toml"));
     }
 
     #[test]

@@ -1,6 +1,11 @@
 //! Candidate worktree'ye sınırlı dosya araçları. Mutlak yollar, `..`, `.git` ve
 //! `.qualityagent` reddedilir; sembolik bağlantı ile kökün dışına çıkılamaz.
+//!
+//! Policy'nin `runtimePermissions` bloğu ayrıca hangi araçların sunulacağını, nereye
+//! yazılabileceğini, hangi dosyaların okunamayacağını (secret'lar LLM'e gönderilmez) ve
+//! `run_command` ile hangi komutların çalıştırılabileceğini belirler.
 
+use qa_policy::RuntimePermissions;
 use regex::Regex;
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
@@ -8,7 +13,21 @@ use std::path::{Component, Path, PathBuf};
 const MAX_READ: u64 = 512 * 1024;
 const MAX_SEARCH_HITS: usize = 200;
 
-/// OpenAI `tools` tanımları.
+/// Policy'nin izin verdiği araçların OpenAI `tools` tanımları.
+pub fn definitions_for(perms: &RuntimePermissions) -> Value {
+    let mut all = definitions().as_array().cloned().unwrap_or_default();
+    if !perms.commands.is_empty() {
+        let allowed: Vec<String> = perms.commands.iter().map(|c| c.join(" ")).collect();
+        all.push(json!({"type": "function", "function": {
+            "name": "run_command",
+            "description": format!("Run an allowed command in the workspace (no shell) and return its exit code and output. Allowed: {}", allowed.join(" | ")),
+            "parameters": {"type": "object", "properties": {"argv": {"type": "array", "items": {"type": "string"}}}, "required": ["argv"]}
+        }}));
+    }
+    Value::Array(all.into_iter().filter(|d| d["function"]["name"].as_str().is_some_and(|n| perms.allows_tool(n))).collect())
+}
+
+/// Bütün dosya araçlarının tanımları.
 pub fn definitions() -> Value {
     let f = |name: &str, desc: &str, props: Value, req: &[&str]| {
         json!({"type": "function", "function": {"name": name, "description": desc,
@@ -43,19 +62,80 @@ pub struct ToolOutcome {
     pub output: String,
     /// Yazılan dosya (göreli yol).
     pub wrote: Option<String>,
+    /// Policy tarafından reddedildi (audit'e yazılır).
+    pub denied: bool,
 }
 
 pub struct Sandbox {
     root: PathBuf,
+    perms: RuntimePermissions,
 }
 
 fn err(m: impl Into<String>) -> ToolOutcome {
-    ToolOutcome { output: format!("ERROR: {}", m.into()), wrote: None }
+    ToolOutcome { output: format!("ERROR: {}", m.into()), wrote: None, denied: false }
 }
+
+fn ok(output: String, wrote: Option<String>) -> ToolOutcome {
+    ToolOutcome { output, wrote, denied: false }
+}
+
+fn denied(m: impl Into<String>) -> ToolOutcome {
+    ToolOutcome { output: format!("ERROR: permission denied by the quality policy: {}", m.into()), wrote: None, denied: true }
+}
+
+const OUTPUT_TAIL: usize = 8000;
 
 impl Sandbox {
     pub fn new(root: &Path) -> std::io::Result<Self> {
-        Ok(Self { root: std::fs::canonicalize(root)? })
+        Self::with_permissions(root, RuntimePermissions::default())
+    }
+
+    pub fn with_permissions(root: &Path, perms: RuntimePermissions) -> std::io::Result<Self> {
+        Ok(Self { root: std::fs::canonicalize(root)?, perms })
+    }
+
+    fn readable(&self, p: &Path) -> bool {
+        self.perms.may_read(&self.rel(p))
+    }
+
+    /// `run_command`: izin listesindeki argv'yi kabuksuz, temizlenmiş ortamla ve süre sınırıyla çalıştırır.
+    pub async fn run_command(&self, args: &Value) -> ToolOutcome {
+        if !self.perms.allows_tool("run_command") {
+            return denied("run_command is not allowed");
+        }
+        let argv: Vec<String> = args
+            .get("argv")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+            .unwrap_or_default();
+        if argv.is_empty() {
+            return err("argv required");
+        }
+        if !self.perms.allows_command(&argv) {
+            return denied(format!("command `{}` is not in the allow list", argv.join(" ")));
+        }
+        let mut cmd = tokio::process::Command::new(&argv[0]);
+        cmd.args(&argv[1..]).current_dir(&self.root).env_clear().kill_on_drop(true).stdin(std::process::Stdio::null());
+        // Anahtarlar ve token'lar komuta geçmez; yalnızca çalışmak için gereken ortam.
+        for k in ["PATH", "HOME", "LANG", "TMPDIR", "SYSTEMROOT", "USERPROFILE"] {
+            if let Some(v) = std::env::var_os(k) {
+                cmd.env(k, v);
+            }
+        }
+        let t = std::time::Duration::from_secs(self.perms.command_timeout_seconds.max(1));
+        match tokio::time::timeout(t, cmd.output()).await {
+            Err(_) => err(format!("timed out after {}s", t.as_secs())),
+            Ok(Err(e)) => err(e.to_string()),
+            Ok(Ok(o)) => {
+                let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+                let tail: String = if text.chars().count() > OUTPUT_TAIL {
+                    text.chars().rev().take(OUTPUT_TAIL).collect::<Vec<_>>().into_iter().rev().collect()
+                } else {
+                    text
+                };
+                ok(format!("exit {}\n{tail}", o.status.code().map_or("signal".into(), |c| c.to_string())), None)
+            }
+        }
     }
 
     /// Göreli yolu güvenli mutlak yola çevirir.
@@ -98,15 +178,27 @@ impl Sandbox {
 
     pub fn call(&self, name: &str, args: &Value) -> ToolOutcome {
         let s = |k: &str| args.get(k).and_then(Value::as_str);
+        if !self.perms.allows_tool(name) && name != "run_command" {
+            return denied(format!("tool `{name}` is not allowed"));
+        }
+        // Yazma ve okuma izinleri yol bazında: secret dosyaları okunmaz, izinsiz yere yazılmaz.
+        if let Some(path) = s("path")
+            && let Ok(p) = self.resolve(path)
+        {
+            let rel = self.rel(&p);
+            match name {
+                "write_file" | "edit_file" if !self.perms.may_write(&rel) => return denied(format!("writing {rel} is not allowed")),
+                "read_file" if !self.perms.may_read(&rel) => return denied(format!("reading {rel} is not allowed")),
+                _ => {}
+            }
+        }
         match name {
             "read_file" => {
                 let Some(path) = s("path") else { return err("path required") };
                 match self.resolve(path) {
                     Ok(p) => match std::fs::metadata(&p) {
                         Ok(m) if m.len() > MAX_READ => err("file too large"),
-                        Ok(_) => std::fs::read_to_string(&p)
-                            .map(|c| ToolOutcome { output: c, wrote: None })
-                            .unwrap_or_else(|e| err(e.to_string())),
+                        Ok(_) => std::fs::read_to_string(&p).map(|c| ok(c, None)).unwrap_or_else(|e| err(e.to_string())),
                         Err(e) => err(e.to_string()),
                     },
                     Err(e) => err(e),
@@ -122,10 +214,7 @@ impl Sandbox {
                             return err(e.to_string());
                         }
                         match std::fs::write(&p, content) {
-                            Ok(()) => ToolOutcome {
-                                output: format!("wrote {} bytes to {}", content.len(), self.rel(&p)),
-                                wrote: Some(self.rel(&p)),
-                            },
+                            Ok(()) => ok(format!("wrote {} bytes to {}", content.len(), self.rel(&p)), Some(self.rel(&p))),
                             Err(e) => err(e.to_string()),
                         }
                     }
@@ -146,7 +235,7 @@ impl Sandbox {
                 };
                 match cur.matches(old).count() {
                     1 => match std::fs::write(&p, cur.replacen(old, new, 1)) {
-                        Ok(()) => ToolOutcome { output: format!("edited {}", self.rel(&p)), wrote: Some(self.rel(&p)) },
+                        Ok(()) => ok(format!("edited {}", self.rel(&p)), Some(self.rel(&p))),
                         Err(e) => err(e.to_string()),
                     },
                     0 => err("old_string not found"),
@@ -169,7 +258,7 @@ impl Sandbox {
                             })
                             .collect();
                         v.sort();
-                        ToolOutcome { output: v.join("\n"), wrote: None }
+                        ok(v.join("\n"), None)
                     }
                     Err(e) => err(e.to_string()),
                 }
@@ -204,13 +293,17 @@ impl Sandbox {
                     }
                 }
                 hits.truncate(MAX_SEARCH_HITS);
-                ToolOutcome { output: if hits.is_empty() { "no matches".into() } else { hits.join("\n") }, wrote: None }
+                ok(if hits.is_empty() { "no matches".into() } else { hits.join("\n") }, None)
             }
+            "run_command" => err("run_command is asynchronous; use Sandbox::run_command"),
             other => err(format!("unknown tool {other}")),
         }
     }
 
     fn grep_file(&self, p: &Path, re: &Regex, hits: &mut Vec<String>) {
+        if !self.readable(p) {
+            return;
+        }
         if std::fs::metadata(p).map(|m| m.len() > MAX_READ).unwrap_or(true) {
             return;
         }

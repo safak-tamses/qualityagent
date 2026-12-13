@@ -1227,6 +1227,7 @@ dependencies = [
  "qa-domain",
  "qa-ipc",
  "qa-orchestrator",
+ "qa-policy",
  "qa-provider",
  "regex",
  "serde",
