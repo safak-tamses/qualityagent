@@ -132,7 +132,7 @@ flowchart TB
     F1["<b>Faz 1</b><br/>Core Foundation"]:::done
     F2["<b>Faz 2</b><br/>Sonar-first MVP"]:::done
     F3["<b>Faz 3</b><br/>Coding agent ve<br/>IDE adapter'ları"]:::done
-    F4["<b>Faz 4</b><br/>Quality Assurance<br/>Agents"]:::active
+    F4["<b>Faz 4</b><br/>Quality Assurance<br/>Agents"]:::done
     F5["<b>Faz 5</b><br/>Security & Enterprise<br/>Assurance"]:::todo
     F6["<b>Faz 6</b><br/>Test, mimari ve<br/>operasyon zekâsı"]:::todo
     F7["<b>Faz 7</b><br/>Enterprise<br/>Control Plane"]:::todo
@@ -151,7 +151,7 @@ flowchart TB
 | **1** | Bağımsız kontrol çekirdeği | Rust daemon, session manager, event gateway, change tracker, workspace manager, policy engine v1, audit store, CLI | ✅ |
 | **2** | İlk gerçek kalite döngüsü | Sonar provider, normalizer, baseline, remediation coordinator, loop guard'ları, gate, promotion/rollback, IDE durum paneli | ✅ |
 | **3** | Aynı Core'u birçok ortamda kullanmak | Claude Code ✅, Copilot ✅, VS Code v1 ✅, IntelliJ v1 ✅, Managed Runtime ✅, yetenek pazarlığı ✅, Copilot CLI ✅, Cursor ⚠ (doğrulanmadı), MCP sunucusu ✅, ACP proxy'si ✅, harici MCP araçları doğrulayıcı olarak ✅ | ✅ |
-| **4** | Sonar-first üründen çoklu doğrulamaya | Secret detection ✅, SAST ✅ (Faz 5'ten öne alındı), paralel doğrulayıcılar ✅, bulgu korelasyonu v1 ✅, policy profilleri ✅, build & compile / unit test / lint (depo doğrulayıcıları) ✅; SCA (OSV-Scanner) ✅, SBOM (CycloneDX) ✅; değişen satır coverage'ı ✅; mimari uyum (bağımlılık kuralları) ✅; API uyumluluğu kaldı | 🟡 |
+| **4** | Sonar-first üründen çoklu doğrulamaya | Secret detection ✅, SAST ✅ (Faz 5'ten öne alındı), paralel doğrulayıcılar ✅, bulgu korelasyonu v1 ✅, policy profilleri ✅, build & compile / unit test / lint (depo doğrulayıcıları) ✅; SCA (OSV-Scanner) ✅, SBOM (CycloneDX) ✅; değişen satır coverage'ı ✅; mimari uyum (bağımlılık kuralları) ✅; API uyumluluğu (OpenAPI, Protobuf) ✅ | ✅ |
 | **5** | Güvenlik ve kurum politikalarını zorunlu kılmak | Fortify/SAST, DAST, container/IaC/SBOM, threat modeling agent'ı, RBAC, onay ve waiver akışı, vault entegrasyonu, compliance kanıtı | ⚪ |
 | **6** | Statik kontrolün ötesi | Entegrasyon/sözleşme/E2E test agent'ları, regresyon seçimi, performans, DB/migration, SLO ve runbook agent'ları, değişiklik etki grafiği | ⚪ |
 | **7** | Çok takım ve çok repo yönetimi | Çok kiracılı control plane, PostgreSQL audit, web console, policy rollout, private agent registry, maliyet ve kalite trend dashboard'u | ⚪ |

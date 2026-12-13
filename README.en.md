@@ -276,7 +276,7 @@ flowchart LR
 |---|---|---|
 | 0–2 | Contracts, Core, Sonar-first MVP | ✅ Done |
 | 3 | Coding agent and IDE adapters (Claude, Copilot, Cursor ⚠, ACP, MCP, VS Code, IntelliJ, Managed Runtime) | ✅ Done (Cursor and ACP pending real-environment verification) |
-| 4 | Multiple validators: secret detection ✅, SAST ✅, parallel validators ✅, finding correlation ✅, policy profiles ✅; build, lint, tests, coverage, SCA, architecture, API compatibility | 🟡 In progress |
+| 4 | Multiple validators: secret detection ✅, SAST ✅, parallel validators ✅, finding correlation ✅, policy profiles ✅, build/lint/tests ✅, changed-line coverage ✅, SCA + SBOM ✅, architecture rules ✅, API compatibility ✅ | ✅ Done |
 | 5 | Security and enterprise: SAST, DAST, container/IaC/SBOM, RBAC, approval and waiver workflow, vault | ⚪ |
 | 6 | Test, architecture and operations intelligence | ⚪ |
 | 7 | Enterprise control plane: multi-tenant management, web console, policy rollout, private registry | ⚪ |

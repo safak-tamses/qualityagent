@@ -986,3 +986,29 @@ async fn new_layer_violation_blocks_but_an_existing_one_does_not() {
     let r = stop(&e, adapters::CLAUDE_CODE, "arch1", &cand).await;
     assert_eq!(r.decision.unwrap().outcome, GateOutcome::Pass);
 }
+
+// ---------------------------------------------------------------- API uyumluluğu
+
+const API_CONFIG: &str = "apiCompatibility:\n  specs: [\"api/*.yaml\"]\n";
+const API_SPEC: &str = "openapi: 3.0.3\ninfo: { title: T, version: 1.0.0 }\npaths:\n  /orders:\n    get:\n      responses: { \"200\": { description: ok } }\n  /orders/{id}:\n    get:\n      responses: { \"200\": { description: ok } }\n";
+
+#[tokio::test]
+async fn removing_an_endpoint_is_blocked_unless_the_major_version_changes() {
+    let e = env_with(Some(API_CONFIG), true);
+    let p = e.repo.path();
+    fs::create_dir_all(p.join("api")).unwrap();
+    fs::write(p.join("api/orders.yaml"), API_SPEC).unwrap();
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "api"]);
+    let s = worktree_session(&e, "api1");
+    let cand = PathBuf::from(&s.candidate_root);
+    let removed = API_SPEC.replace("  /orders/{id}:\n    get:\n      responses: { \"200\": { description: ok } }\n", "");
+    fs::write(cand.join("api/orders.yaml"), &removed).unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "api1", &cand).await;
+    let Directive::Continue { reason } = &r.directive else { panic!("{:?}", r.directive) };
+    assert!(reason.contains("api:path-removed") && reason.contains("/orders/{id}"), "{reason}");
+
+    fs::write(cand.join("api/orders.yaml"), removed.replace("version: 1.0.0", "version: 2.0.0")).unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "api1", &cand).await;
+    assert_eq!(r.decision.unwrap().outcome, GateOutcome::Pass);
+}

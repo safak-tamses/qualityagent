@@ -164,6 +164,11 @@ Değişen satırların test coverage'ı. Ayrıntılar ve örnek: [validators.md 
 Katman ve bağımlılık kuralları (`rules`: `name`, `from`, `forbid`, `allow`, `message`). Ayrıntılar:
 [validators.md §2b](validators.md#2b-mimari-uyum-architecture).
 
+### `apiCompatibility`
+
+API sözleşmelerinde geriye uyumluluk (`specs`, `allowMajorVersionBump`). Ayrıntılar:
+[validators.md §2c](validators.md#2c-api-uyumluluğu-api-compat).
+
 ### `exclusions`
 
 Analiz ve gate dışında tutulacak glob'lar. Varsayılan: `**/generated/**`, `**/build/**`,

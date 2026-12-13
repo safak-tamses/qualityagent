@@ -432,6 +432,9 @@ pub fn with_validators(base: &ProviderRegistry, cfg: &ProjectConfig, timeout: st
     if let Some(a) = cfg.architecture.as_ref().filter(|a| !a.rules.is_empty()) {
         reg.register(qa_provider_architecture::build(a));
     }
+    if let Some(a) = cfg.api_compatibility.as_ref().filter(|a| !a.specs.is_empty()) {
+        reg.register(qa_provider_api_compat::build(a));
+    }
     reg
 }
 

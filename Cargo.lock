@@ -1383,6 +1383,7 @@ dependencies = [
  "qa-ipc",
  "qa-policy",
  "qa-provider",
+ "qa-provider-api-compat",
  "qa-provider-architecture",
  "qa-provider-command",
  "qa-provider-coverage",
@@ -1430,6 +1431,22 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "qa-provider-api-compat"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "globset",
+ "qa-domain",
+ "qa-policy",
+ "qa-provider",
+ "regex",
+ "serde_json",
+ "serde_yaml",
+ "tempfile",
  "tokio",
 ]
 

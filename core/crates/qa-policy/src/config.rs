@@ -167,6 +167,23 @@ pub struct ProjectConfig {
     /// Mimari bağımlılık kuralları (provider `architecture`).
     #[serde(default)]
     pub architecture: Option<ArchitectureConfig>,
+    /// API sözleşmelerinde geriye uyumluluk (provider `api-compat`).
+    #[serde(default)]
+    pub api_compatibility: Option<ApiCompatConfig>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ApiCompatConfig {
+    /// Sözleşme dosyaları (glob): OpenAPI/Swagger (`.yaml`, `.yml`, `.json`) ve Protobuf (`.proto`).
+    pub specs: Vec<String>,
+    /// OpenAPI `info.version`'ın major numarası artırıldıysa kırıcı değişikliğe izin verilir.
+    #[serde(default = "default_true")]
+    pub allow_major_version_bump: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]

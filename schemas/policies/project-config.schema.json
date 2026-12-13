@@ -3,6 +3,18 @@
   "title": "ProjectConfig",
   "type": "object",
   "properties": {
+    "apiCompatibility": {
+      "description": "API sözleşmelerinde geriye uyumluluk (provider `api-compat`).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ApiCompatConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "architecture": {
       "description": "Mimari bağımlılık kuralları (provider `architecture`).",
       "anyOf": [
@@ -112,6 +124,27 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "ApiCompatConfig": {
+      "type": "object",
+      "properties": {
+        "allowMajorVersionBump": {
+          "description": "OpenAPI `info.version`'ın major numarası artırıldıysa kırıcı değişikliğe izin verilir.",
+          "type": "boolean",
+          "default": true
+        },
+        "specs": {
+          "description": "Sözleşme dosyaları (glob): OpenAPI/Swagger (`.yaml`, `.yml`, `.json`) ve Protobuf (`.proto`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "specs"
+      ]
+    },
     "ArchitectureConfig": {
       "type": "object",
       "properties": {

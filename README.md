@@ -273,7 +273,7 @@ flowchart LR
 |---|---|---|
 | 0–2 | Sözleşmeler, Core, Sonar-first MVP | ✅ Tamamlandı |
 | 3 | Coding agent ve IDE adapter'ları (Claude, Copilot, Cursor ⚠, ACP, MCP, VS Code, IntelliJ, Managed Runtime) | ✅ Tamamlandı (Cursor ve ACP gerçek ortamda doğrulanacak) |
-| 4 | Çoklu doğrulama: secret taraması ✅, SAST ✅, paralel doğrulayıcılar ✅, bulgu korelasyonu ✅, profiller ✅; build, lint, test, coverage, SCA, mimari, API uyumluluğu | 🟡 Sürüyor |
+| 4 | Çoklu doğrulama: secret taraması ✅, SAST ✅, paralel doğrulayıcılar ✅, bulgu korelasyonu ✅, profiller ✅, build/lint/test ✅, değişen satır coverage'ı ✅, SCA + SBOM ✅, mimari kurallar ✅, API uyumluluğu ✅ | ✅ Tamamlandı |
 | 5 | Güvenlik ve kurum: SAST, DAST, container/IaC/SBOM, RBAC, onay ve waiver, vault | ⚪ |
 | 6 | Test, mimari ve operasyon zekâsı | ⚪ |
 | 7 | Enterprise Control Plane: çok kiracılı yönetim, web console, policy rollout, private registry | ⚪ |

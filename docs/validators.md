@@ -187,6 +187,27 @@ architecture:
 - Kural geçersizse (ör. bozuk glob) doğrulayıcı her analizde hata verir; gate UNKNOWN olur.
 - Provider kimliği `architecture`'dır; kural tanımlıysa zorunlu doğrulayıcılara eklenir.
 
+## 2c. API uyumluluğu (`api-compat`)
+
+Değişen API sözleşmeleri değişikliğin tabanındaki sürümleriyle karşılaştırılır; mevcut istemcileri
+kıran her değişiklik engelleyen bir bulgudur.
+
+```yaml
+apiCompatibility:
+  specs: ["api/**/*.yaml", "proto/**/*.proto"]
+  allowMajorVersionBump: true      # OpenAPI info.version major artınca kırıcı değişikliğe izin ver
+```
+
+| Sözleşme | Kırıcı sayılan değişiklikler |
+|---|---|
+| OpenAPI 3 / Swagger 2 (YAML, JSON) | silinen path ya da işlem; silinen 2xx yanıt; yeni zorunlu parametre ya da zorunlu hâle gelen parametre; parametre tipi değişikliği; zorunlu hâle gelen istek gövdesi ya da istek alanı; yanıttan kaldırılan alan; yanıt alanının tip değişikliği (`$ref` ve `allOf` çözülür) |
+| Protobuf | silinen mesaj; `reserved` edilmeden silinen alan numarası; alan numarasının tip değişikliği; silinen rpc |
+
+- Eklemeler (yeni path, isteğe bağlı parametre, yeni yanıt alanı) uyumludur.
+- Yeni sözleşme dosyası karşılaştırılmaz. Bozulan (ayrıştırılamayan) sözleşme bulgudur.
+- Bilinçli bir kırıcı değişiklik için ya major sürümü artırın ya da onaylı bir waiver ekleyin.
+- Provider kimliği `api-compat`'tır; `specs` tanımlıysa zorunlu doğrulayıcılara eklenir.
+
 ## 3. Bağımlılıklar: SCA ve SBOM
 
 ### `sca` doğrulayıcısı
