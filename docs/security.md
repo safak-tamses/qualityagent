@@ -102,6 +102,25 @@ qualityagent secret set SONARQUBE_TOKEN     # değer stdin'den okunur
 - macOS: Keychain (`security`). Linux: Secret Service (`secret-tool`).
 - Config dosyaları değerin kendisini değil, yalnızca okunacağı değişkenin **adını** taşır.
 
+### 4.1 HashiCorp Vault
+
+Kurum secret'ları Vault'ta tutuyorsa iki yol vardır:
+
+```bash
+# 1. Referans: değişkenin değeri bir Vault adresidir
+export SONARQUBE_TOKEN="vault:secret/data/qualityagent#sonar"
+
+# 2. Varsayılan yol: ortamda ve anahtar zincirinde olmayan değer bu yoldaki aynı adlı alandan okunur
+export QUALITYAGENT_VAULT_PATH=secret/data/qualityagent    # alanlar: SONARQUBE_TOKEN, QUALITYAGENT_LLM_API_KEY…
+```
+
+- Adres `VAULT_ADDR`; token `VAULT_TOKEN` ya da Vault CLI'ın `~/.vault-token` dosyası; isteğe bağlı
+  `VAULT_NAMESPACE`. KV v2 ve KV v1 okunur.
+- Okuma sırası: ortam değişkeni (Vault referansı ise çözülür) → OS anahtar zinciri → `QUALITYAGENT_VAULT_PATH`.
+- Değerler yalnızca süreç belleğinde önbelleğe alınır; diske, loga ya da komut satırına yazılmaz.
+  Vault hatası (ör. 403) değeri boş saymaz, hatayı bildirir; secret'a bağlı provider UNKNOWN olur.
+- `qualityagent doctor`, `QUALITYAGENT_VAULT_PATH` tanımlıysa yolun okunabildiğini doğrular.
+
 ## 5. Fail-closed tasarım
 
 Bir kalite kapısının en tehlikeli hatası, kanıt yokken "geçti" demesidir. QualityAgent'ta bu

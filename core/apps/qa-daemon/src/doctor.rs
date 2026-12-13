@@ -138,6 +138,15 @@ pub fn run(home: &Path, path: &Path, json: bool) -> Result<()> {
         )),
         None => c.push(warn("iac engine", "trivy not found: container and IaC misconfigurations are not checked")),
     }
+    if let Some(path) = std::env::var("QUALITYAGENT_VAULT_PATH").ok().filter(|p| !p.is_empty()) {
+        match qa_ipc::vault::VaultEnv::from_env() {
+            None => c.push(fail("vault", "QUALITYAGENT_VAULT_PATH is set but VAULT_ADDR / VAULT_TOKEN (or ~/.vault-token) are not")),
+            Some(env) => match qa_ipc::vault::read_path(&env, &path) {
+                Ok(d) => c.push(ok("vault", format!("{path}: {} field(s) readable at {}", d.as_object().map_or(0, |o| o.len()), env.addr))),
+                Err(e) => c.push(fail("vault", e)),
+            },
+        }
+    }
     match crate::serve::user_config(home) {
         Ok(_) => c.push(ok("user config", home.join("config.yaml").display().to_string())),
         Err(e) => c.push(fail("user config", e.to_string())),

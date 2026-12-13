@@ -289,6 +289,7 @@ Dosya yoksa gate tüm adapter'lar için açıktır. Ayrıntılar:
 |---|---|
 | `QUALITYAGENT_HOME` | `~/.qualityagent` yerine kullanılacak durum dizini |
 | `QUALITYAGENT_ORG_POLICY` | Kurum policy dosyasının yolu (sistem yolundan önce gelir) |
+| `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE`, `QUALITYAGENT_VAULT_PATH` | Secret'ların HashiCorp Vault'tan okunması (bkz. [security.md §4.1](security.md#41-hashicorp-vault)) |
 | `QA_SAST_BIN`, `QA_OSV_BIN`, `QA_OSV_ARGS`, `QA_TRIVY_BIN`, `QA_TRIVY_ARGS` | SAST, SCA ve container/IaC motorlarının yolu ve ek argümanları |
 | `QUALITYAGENT_NO_AUTOSTART` | `qa-hook`'un daemon'ı otomatik başlatmasını kapatır |
 | `SONARQUBE_TOKEN` | Connected mode token'ı (anahtar zincirinden de okunur) |

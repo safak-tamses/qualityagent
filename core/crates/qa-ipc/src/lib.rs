@@ -7,6 +7,7 @@
 //! güvenlik sayılmaz (platform §18.2).
 
 pub mod gate_switch;
+pub mod vault;
 
 use qa_domain::*;
 use qa_policy::{ModeResolution, QualityPolicy};
@@ -223,16 +224,28 @@ pub struct ApiError {
     pub code: Option<String>,
 }
 
-/// Gizli değer okuma (MVP §16): önce ortam değişkeni, yoksa işletim sisteminin
-/// kimlik deposu (macOS Keychain `security`, Linux Secret Service `secret-tool`,
-/// servis adı `qualityagent`, hesap adı = değişken adı). Değer hiçbir zaman
-/// config dosyasına veya komut satırı argümanına yazılmaz.
+/// Gizli değer okuma (MVP §16): önce ortam değişkeni (değeri `vault:<yol>#<alan>` ise Vault'tan),
+/// yoksa işletim sisteminin kimlik deposu (macOS Keychain `security`, Linux Secret Service
+/// `secret-tool`, servis adı `qualityagent`, hesap adı = değişken adı), o da yoksa
+/// `QUALITYAGENT_VAULT_PATH` yolundaki aynı adlı alan (bkz. [`vault`]). Değer hiçbir zaman config
+/// dosyasına veya komut satırı argümanına yazılmaz.
 pub fn secret(name: &str) -> Option<String> {
     if let Ok(v) = std::env::var(name)
         && !v.is_empty()
     {
-        return Some(v);
+        return match vault::resolve(&v) {
+            None => Some(v),
+            Some(Ok(s)) => Some(s),
+            Some(Err(e)) => {
+                eprintln!("qualityagent: {name}: {e}");
+                None
+            }
+        };
     }
+    os_secret(name).or_else(|| vault::default_lookup(name))
+}
+
+fn os_secret(name: &str) -> Option<String> {
     let out = if cfg!(target_os = "macos") {
         std::process::Command::new("security").args(["find-generic-password", "-s", "qualityagent", "-a", name, "-w"]).output().ok()
     } else if cfg!(target_os = "linux") {
