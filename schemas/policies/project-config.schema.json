@@ -86,6 +86,18 @@
       ],
       "default": null
     },
+    "performance": {
+      "description": "Performans bütçeleri ve regresyon eşikleri (provider `performance`).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PerformanceConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "profile": {
       "description": "Hazır policy profili: `fast-feedback`, `standard`, `strict-enterprise`.",
       "type": [
@@ -554,6 +566,98 @@
       "enum": [
         "ZERO_NEW_ISSUES",
         "ZERO_ISSUES_IN_TOUCHED_FILES"
+      ]
+    },
+    "PerformanceConfig": {
+      "type": "object",
+      "properties": {
+        "baseline": {
+          "description": "Depoda tutulan referans rapor (aynı biçim); taban sürümünden okunur. Regresyon yüzdeleri buna göre.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "command": {
+          "description": "Benchmark ya da yük testi komutu (argv, kabuk yok). Boşsa rapor önceden üretilmiş sayılır.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PerformanceMetric"
+          }
+        },
+        "report": {
+          "description": "Komutun yazdığı JSON rapor (köke göre), ör. k6 `--summary-export` çıktısı.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "report",
+        "metrics"
+      ]
+    },
+    "PerformanceMetric": {
+      "type": "object",
+      "properties": {
+        "higherIsBetter": {
+          "description": "Büyük değer daha iyiyse (throughput) `true`; varsayılan küçük değer daha iyi (süre, bellek).",
+          "type": "boolean",
+          "default": false
+        },
+        "max": {
+          "description": "Mutlak üst sınır.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "maxRegressionPercent": {
+          "description": "Referansa göre izin verilen en fazla kötüleşme (yüzde).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "min": {
+          "description": "Mutlak alt sınır (ör. throughput).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Rapordaki değerin noktalı yolu, ör. `metrics.http_req_duration.p(95)`; dizi elemanı için sayı.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "path"
       ]
     },
     "RuntimePermissions": {

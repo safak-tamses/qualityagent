@@ -1401,6 +1401,7 @@ dependencies = [
  "qa-provider-command",
  "qa-provider-coverage",
  "qa-provider-migrations",
+ "qa-provider-performance",
  "qa-provider-sast",
  "qa-provider-sca",
  "qa-provider-secrets",
@@ -1534,6 +1535,19 @@ dependencies = [
  "qa-policy",
  "qa-provider",
  "regex",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "qa-provider-performance"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "qa-domain",
+ "qa-policy",
+ "qa-provider",
+ "serde_json",
  "tempfile",
  "tokio",
 ]

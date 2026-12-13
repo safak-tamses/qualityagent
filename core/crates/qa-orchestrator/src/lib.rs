@@ -441,6 +441,9 @@ pub fn with_validators(base: &ProviderRegistry, cfg: &ProjectConfig, timeout: st
     if let Some(m) = &cfg.migrations {
         reg.register(qa_provider_migrations::build(m));
     }
+    if let Some(p) = &cfg.performance {
+        reg.register(Arc::new(qa_provider_performance::PerformanceProvider::new(p.clone()).with_timeout(timeout)));
+    }
     reg
 }
 

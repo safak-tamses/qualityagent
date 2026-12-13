@@ -185,6 +185,45 @@ pub struct ProjectConfig {
     /// Veritabanı migration güvenliği (provider `migrations`).
     #[serde(default)]
     pub migrations: Option<MigrationsConfig>,
+    /// Performans bütçeleri ve regresyon eşikleri (provider `performance`).
+    #[serde(default)]
+    pub performance: Option<PerformanceConfig>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PerformanceConfig {
+    /// Benchmark ya da yük testi komutu (argv, kabuk yok). Boşsa rapor önceden üretilmiş sayılır.
+    #[serde(default)]
+    pub command: Vec<String>,
+    /// Komutun yazdığı JSON rapor (köke göre), ör. k6 `--summary-export` çıktısı.
+    pub report: String,
+    /// Depoda tutulan referans rapor (aynı biçim); taban sürümünden okunur. Regresyon yüzdeleri buna göre.
+    #[serde(default)]
+    pub baseline: Option<String>,
+    pub metrics: Vec<PerformanceMetric>,
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PerformanceMetric {
+    pub name: String,
+    /// Rapordaki değerin noktalı yolu, ör. `metrics.http_req_duration.p(95)`; dizi elemanı için sayı.
+    pub path: String,
+    /// Mutlak üst sınır.
+    #[serde(default)]
+    pub max: Option<f64>,
+    /// Mutlak alt sınır (ör. throughput).
+    #[serde(default)]
+    pub min: Option<f64>,
+    /// Referansa göre izin verilen en fazla kötüleşme (yüzde).
+    #[serde(default)]
+    pub max_regression_percent: Option<f64>,
+    /// Büyük değer daha iyiyse (throughput) `true`; varsayılan küçük değer daha iyi (süre, bellek).
+    #[serde(default)]
+    pub higher_is_better: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

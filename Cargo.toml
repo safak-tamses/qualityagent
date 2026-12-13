@@ -34,6 +34,7 @@ members = [
     "providers/iac",
     "providers/threat-model",
     "providers/migrations",
+    "providers/performance",
     "core/crates/qa-impact",
     "tools/qa-spike",
 ]
@@ -70,6 +71,7 @@ qa-provider-api-compat = { path = "providers/api-compat" }
 qa-provider-iac = { path = "providers/iac" }
 qa-provider-threat-model = { path = "providers/threat-model" }
 qa-provider-migrations = { path = "providers/migrations" }
+qa-provider-performance = { path = "providers/performance" }
 qa-impact = { path = "core/crates/qa-impact" }
 qa-llm-gateway = { path = "adapters/llm-gateway" }
 

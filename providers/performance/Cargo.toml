@@ -1,0 +1,22 @@
+[package]
+name = "qa-provider-performance"
+description = "Performans bütçeleri ve referansa göre regresyon eşikleri (benchmark, k6 vb. JSON raporlar)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+serde_json.workspace = true
+qa-domain.workspace = true
+qa-policy.workspace = true
+qa-provider.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -180,6 +180,11 @@ Ayrıntılar: [validators.md §2d](validators.md#2d-threat-model-threat-model).
 Veritabanı migration güvenliği (`dialect`, `paths`, `disable`).
 Ayrıntılar: [validators.md §2e](validators.md#2e-veritabanı-migrationları-migrations).
 
+### `performance`
+
+Performans bütçeleri ve referansa göre regresyon eşikleri (`command`, `report`, `baseline`, `metrics`).
+Ayrıntılar: [validators.md §2f](validators.md#2f-performans-performance).
+
 ### `exclusions`
 
 Analiz ve gate dışında tutulacak glob'lar. Varsayılan: `**/generated/**`, `**/build/**`,

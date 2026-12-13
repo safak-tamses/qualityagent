@@ -307,6 +307,37 @@ kurallarla denetlenir. Mesaj agent'a güvenli yolu (expand/contract) anlatır:
 Bilinçli bir yıkıcı değişiklik (ör. artık kullanılmayan bir tablonun silinmesi) süreli bir waiver ile
 kabul edilir; waiver taban sürümden okunduğu için agent kendisi ekleyemez.
 
+## 2f. Performans (`performance`)
+
+```yaml
+performance:
+  command: ["k6", "run", "--summary-export", "perf/k6.json", "perf/load.js"]
+  report: perf/k6.json
+  baseline: perf/baseline.json        # depoda tutulan referans rapor (aynı biçim)
+  metrics:
+    - name: p95 latency (ms)
+      path: metrics.http_req_duration.p(95)
+      max: 300
+      maxRegressionPercent: 10
+    - name: throughput (req/s)
+      path: metrics.http_reqs.rate
+      min: 50
+      maxRegressionPercent: 5
+      higherIsBetter: true
+```
+
+- Rapor herhangi bir JSON olabilir (k6, Gatling/JMH'den dönüştürülmüş özet, kendi benchmark'ınız);
+  metrik noktalı yolla seçilir, dizi elemanı için sayı kullanılır (`runs.0.ms`). Anahtarında nokta
+  olan alanlar desteklenmez.
+- `max`/`min` mutlak bütçedir. `maxRegressionPercent`, referans rapora göre kötüleşme sınırıdır.
+- Referans **taban sürümden** okunur: agent aynı değişiklikte referansı ya da bütçeyi gevşetemez.
+  Referans yoksa yalnızca mutlak bütçeler uygulanır. Referansı güncellemek ayrı, incelenen bir
+  değişikliktir.
+- Komut çalışmadan önce eski rapor silinir. Komut başarısızsa `performance:command-failed` bulgusu
+  çıkar; rapor ya da metrik yoksa analiz hata verir (fail-closed, UNKNOWN).
+- Ölçümler gürültülüdür: aynı makinede ve yeterli tekrarla çalıştırın, eşiği gürültünün üstünde
+  tutun.
+
 ## 3. Bağımlılıklar: SCA ve SBOM
 
 ### `sca` doğrulayıcısı
