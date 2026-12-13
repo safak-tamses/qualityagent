@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import {
-  AGENT_CHOICES, HOOK_TARGETS, adaptersFor, bufferInSync, hookInstallsFor, hookTargetFor, readSwitch, serveArgs, validLlmUrl, wantsGateway, writeSwitch,
+  AGENT_CHOICES, HOOK_TARGETS, adaptersFor, bufferInSync, groupFindings, hookInstallsFor, hookTargetFor, readSwitch, serveArgs, validLlmUrl, validatorLabel, wantsGateway, writeSwitch,
 } from "../logic";
 
 const sha = (b: Buffer) => crypto.createHash("sha256").update(b).digest("hex");
@@ -79,4 +79,24 @@ test("gateway only starts for an enabled Local LLM with a valid URL", () => {
   assert.ok(wantsGateway(a));
   assert.ok(validLlmUrl("https://llm.company.local/v1"));
   assert.ok(!validLlmUrl("ftp://x"));
+});
+
+test("findings are grouped per validator, most severe first", () => {
+  const f = (provider: string, ruleId: string, severity: string, line: number) =>
+    ({ source: { provider, ruleId }, severity, message: ruleId, location: { path: "a.js", startLine: line } });
+  const groups = groupFindings([
+    f("sonarqube-ide", "javascript:S1523", "critical", 4),
+    f("sast", "qa.weak-hash.js", "major", 7),
+    f("secrets", "secrets:stripe-key", "blocker", 2),
+    f("sonarqube-ide", "javascript:S4790", "major", 7),
+    f("sonarqube-ide", "javascript:S1481", "minor", 9),
+  ], 2);
+  assert.deepEqual(groups.map((g) => g.provider), ["secrets", "sonarqube-ide", "sast"]);
+  assert.equal(groups[0].label, "Secret detection");
+  const sonar = groups[1];
+  assert.equal(sonar.total, 3);
+  assert.deepEqual(sonar.findings.map((x) => x.rule), ["javascript:S1523", "javascript:S4790"]);
+  assert.equal(sonar.findings[0].where, "a.js:4");
+  assert.equal(sonar.findings[0].severity, "CRITICAL");
+  assert.equal(validatorLabel("custom"), "custom");
 });

@@ -68,7 +68,10 @@ pub fn evaluate(input: &GateInput<'_>) -> GateDecision {
         reasons.push(GateReason::RequiredProviderMissing { provider: "*".into() });
     }
 
-    let mut analyzed: BTreeSet<&str> = BTreeSet::new();
+    // Kapsam provider başına değerlendirilir: bir provider'ın atladığı dosyayı başka bir
+    // provider'ın analiz etmiş olması onun kanıt eksiğini kapatmaz. Provider'ın kapsamı
+    // dışında olduğunu açıkça bildirdiği dosyalar (`not_applicable`) eksik sayılmaz.
+    let mut unanalyzed: BTreeSet<String> = BTreeSet::new();
     for o in input.providers {
         if !o.health.is_healthy() {
             let detail = match &o.health {
@@ -96,14 +99,19 @@ pub fn evaluate(input: &GateInput<'_>) -> GateDecision {
                         required: format!("{:?}", p.minimum_assurance),
                     });
                 }
-                analyzed.extend(r.analyzed_files.iter().map(String::as_str));
+                let covered: BTreeSet<&str> = r
+                    .analyzed_files
+                    .iter()
+                    .map(String::as_str)
+                    .chain(r.skipped_files.iter().filter(|f| f.not_applicable).map(|f| f.path.as_str()))
+                    .collect();
+                unanalyzed.extend(input.required_files.iter().filter(|f| !covered.contains(f.as_str())).cloned());
             }
         }
     }
 
-    let unanalyzed: Vec<String> = input.required_files.iter().filter(|f| !analyzed.contains(f.as_str())).cloned().collect();
-    if !unanalyzed.is_empty() && !input.providers.is_empty() {
-        reasons.push(GateReason::UnanalyzedFiles { paths: unanalyzed });
+    if !unanalyzed.is_empty() {
+        reasons.push(GateReason::UnanalyzedFiles { paths: unanalyzed.into_iter().collect() });
     }
     if !input.comparison.baseline_missing.is_empty() {
         reasons.push(GateReason::BaselineUnavailable { paths: input.comparison.baseline_missing.clone() });
@@ -293,5 +301,44 @@ mod tests {
         assert_eq!(d.outcome, GateOutcome::Fail);
         assert_eq!(d.blocking_findings.len(), 1);
         assert!(!d.outcome.allows_promotion());
+    }
+
+    fn outcome(id: &str, r: AnalysisResult) -> ProviderOutcome {
+        ProviderOutcome { provider_id: id.into(), health: ProviderHealth::Healthy, result: Some(r), error: None }
+    }
+
+    fn run_two(providers: &[ProviderOutcome]) -> GateDecision {
+        let policy = QualityPolicy { required_providers: vec!["p".into(), "q".into()], ..Default::default() };
+        let files = vec!["a".to_string()];
+        evaluate(&GateInput {
+            session_id: SessionId::from("s"),
+            policy: &policy,
+            expected_snapshot: snap("s1"),
+            current_snapshot: snap("s1"),
+            providers,
+            comparison: &Comparison::default(),
+            required_files: &files,
+            dirty_buffers: &[],
+        })
+    }
+
+    /// Bir provider'ın atladığı dosyayı başka bir provider'ın analiz etmesi kanıt eksiğini kapatmaz.
+    #[test]
+    fn coverage_is_per_provider() {
+        let d = run_two(&[
+            outcome("p", result("s1", &[], true, AssuranceLevel::IdeLocal)),
+            outcome("q", result("s1", &["a"], true, AssuranceLevel::IdeLocal)),
+        ]);
+        assert_eq!(d.outcome, GateOutcome::Unknown);
+        assert!(d.reasons.iter().any(|r| matches!(r, GateReason::UnanalyzedFiles { paths } if paths == &vec!["a".to_string()])));
+    }
+
+    /// Provider'ın kapsamı dışında olduğunu bildirdiği dosya eksik sayılmaz.
+    #[test]
+    fn not_applicable_skip_is_not_missing_evidence() {
+        let mut q = result("s1", &[], true, AssuranceLevel::IdeLocal);
+        q.skipped_files.push(SkippedFile { path: "a".into(), reason: "binary".into(), not_applicable: true });
+        let d = run_two(&[outcome("p", result("s1", &["a"], true, AssuranceLevel::IdeLocal)), outcome("q", q)]);
+        assert_eq!(d.outcome, GateOutcome::Pass, "{:?}", d.reasons);
     }
 }

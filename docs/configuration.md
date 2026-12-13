@@ -52,6 +52,25 @@ Faz 7'de gelecek.
 
 ## 3. Ayar başvurusu
 
+### `profile`
+
+Kök düzeyde hazır bir policy profili seçer (platform §16.2). Profilin değerleri önce, aynı
+katmandaki açık ayarlar sonra uygulanır: `profile: strict-enterprise` seçip yalnızca
+`maxRepairLoops` değiştirilebilir. Önceki bir katmanın kilitlediği alanlara profil dokunmaz.
+
+| Profil | Engelleyen bulgular | Zorunlu doğrulayıcılar | Diğer |
+|---|---|---|---|
+| `fast-feedback` | Yeni bulgular, `major` ve üstü | Kayıtlı olanların hepsi | En fazla 3 tur, gate süresi 120 sn |
+| `standard` *(varsayılan)* | Bütün yeni bulgular | Kayıtlı olanların hepsi | En fazla 5 tur |
+| `strict-enterprise` | Dokunulan dosyalardaki **bütün** bulgular | `sonarqube-ide`, `secrets`, `sast` | `strict` mod, doğrulanmamış değişiklik onaylanamaz |
+
+```yaml
+qualityagent:
+  profile: strict-enterprise
+  enforcement:
+    maxRepairLoops: 3          # profilin değerini ezer
+```
+
 ### `enforcement`
 
 | Ayar | Varsayılan | Değerler | Açıklama |
@@ -62,7 +81,7 @@ Faz 7'de gelecek.
 | `noProgressThreshold` | `2` | sayı | Aynı bulgu kümesi bu kadar tur değişmezse döngü durur |
 | `allowUnverifiedOverride` | `false` | bool | BLOCK olmuş değişikliğin gerekçeyle uygulanmasına izin ver (audit'e yazılır) |
 | `blockingSeverity` | *(boş: hepsi)* | `info` · `minor` · `major` · `critical` · `blocker` | Bu seviyenin altındaki yeni bulgular engellemez |
-| `requiredProviders` | `[]` | provider kimlikleri | Bu provider'lar sağlıklı değilse sonuç `UNKNOWN` |
+| `requiredProviders` | *(profilden; o da yoksa kayıtlı bütün provider'lar)* | `sonarqube-ide` · `secrets` · `sast` · `pattern` | Bu provider'lardan biri kayıtlı değilse, sağlıklı değilse ya da sonuç üretmezse karar `UNKNOWN` |
 | `gateTimeoutSeconds` | `300` | saniye | Gate'in bir doğrulama için bekleyeceği en uzun süre |
 
 ### `sonar`
@@ -114,7 +133,7 @@ Dosya yoksa gate tüm adapter'lar için açıktır. Ayrıntılar:
 
 | Argüman | Açıklama |
 |---|---|
-| `--provider auto\|sonar\|pattern\|none` | `auto`: config'e göre Sonar; `pattern`: Sonar'sız demo/test provider'ı |
+| `--provider auto\|sonar\|secrets\|sast\|pattern\|none` | Virgülle birden fazla verilebilir. `auto`: Sonar (config `sonar.provider: none` değilse) + yerleşik secret taraması + SAST (OpenGrep/Semgrep kuruluysa). `pattern`: demo/test provider'ı |
 | `--sonar-ide-port N` | Köprü portunu sabitle |
 | `--analysis-timeout S` | Analiz zaman aşımı |
 | `--gateway-upstream URL` | LLM Gateway'i bu upstream ile aç |

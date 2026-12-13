@@ -8,6 +8,8 @@ use qa_llm_gateway::{FinalSignal, Gateway, GatewayConfig};
 use qa_orchestrator::Orchestrator;
 use qa_policy::ProjectConfig;
 use qa_provider::{ProviderRegistry, pattern::PatternProvider};
+use qa_provider_sast::{SastConfig, SastProvider};
+use qa_provider_secrets::SecretsProvider;
 use qa_provider_sonar::{SonarIdeProvider, SonarProviderConfig};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,7 +20,9 @@ pub struct ServeArgs {
     /// API portu (0 = otomatik). Her zaman 127.0.0.1'e bağlanır.
     #[arg(long, default_value_t = 0)]
     pub port: u16,
-    /// Analyzer provider'ları: auto | sonar | pattern | none (virgülle birden fazla).
+    /// Analyzer provider'ları: auto | sonar | secrets | sast | pattern | none (virgülle birden fazla).
+    /// `auto` = Sonar (config `sonar.provider: none` değilse) + yerleşik secret taraması
+    /// + SAST (OpenGrep/Semgrep kuruluysa).
     #[arg(long, default_value = "auto")]
     pub provider: String,
     /// Sonar MCP Server portu (64120-64130); verilmezse otomatik keşif.
@@ -91,13 +95,34 @@ pub fn sonar_config(cfg: &ProjectConfig, args: &ServeArgs) -> SonarProviderConfi
     s
 }
 
+fn sast_config(args: &ServeArgs) -> SastConfig {
+    SastConfig {
+        home: Some(qa_ipc::home_dir()),
+        // Süre sınırını orchestrator uygular; zaman aşımında future düşer ve süreç öldürülür (kill_on_drop).
+        timeout: args.analysis_timeout.map(Duration::from_secs),
+        ..Default::default()
+    }
+}
+
 fn providers(spec: &str, cfg: &ProjectConfig, args: &ServeArgs) -> ProviderRegistry {
     let mut reg = ProviderRegistry::new();
     for p in spec.split(',').map(str::trim) {
         match p {
             "pattern" => reg.register(Arc::new(PatternProvider::demo())),
             "sonar" => reg.register(Arc::new(SonarIdeProvider::new(sonar_config(cfg, args)))),
+            "secrets" => reg.register(Arc::new(SecretsProvider::new())),
+            "sast" => reg.register(Arc::new(SastProvider::new(sast_config(args)))),
             "auto" => {
+                // Secret taraması harici araç gerektirmez; her zaman açıktır (platform Tier 0).
+                reg.register(Arc::new(SecretsProvider::new()));
+                // SAST motoru kurulu değilse kaydedilmez: aksi hâlde her karar UNKNOWN olurdu.
+                // Motoru zorunlu tutmak isteyen policy `requiredProviders: [sast]` kullanır.
+                let sast = SastProvider::new(sast_config(args));
+                if sast.engine_available() {
+                    reg.register(Arc::new(sast));
+                } else {
+                    tracing::info!("SAST motoru (OpenGrep/Semgrep) bulunamadı; sast provider'ı kaydedilmedi");
+                }
                 // Analiz IDE'deki SonarQube for IDE'de yapılır: token yalnızca connected mode için gerekir,
                 // yoksa provider yerel köprü modunda çalışır (bkz. qa-provider-sonar).
                 if cfg.sonar.provider.as_deref() != Some("none") {

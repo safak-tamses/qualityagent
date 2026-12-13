@@ -1,0 +1,207 @@
+# QualityAgent yerleşik SAST kural paketi.
+#
+# Bu kurallar QualityAgent için sıfırdan yazılmıştır ve projenin lisansıyla dağıtılır.
+# Semgrep Registry kuralları (Semgrep Rules License) paketlenmez; kurum kendi kural
+# setlerini `sast.configs` ile ekleyebilir.
+#
+# metadata.qa-category: QualityAgent bulgu kategorisi (vulnerability | security-hotspot | bug)
+rules:
+  # ---------------------------------------------------------------- SQL injection
+  - id: qa.sql-injection.js-string-built-query
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      SQL query is built from strings with dynamic values. Use a parameterized query
+      (placeholders and a separate values array) instead of concatenation or interpolation.
+    metadata: { cwe: "CWE-89", qa-category: vulnerability }
+    patterns:
+      - pattern-either:
+          - pattern: $DB.$QUERY("$SQL" + $X, ...)
+          - pattern: $DB.$QUERY("$SQL" + $X + $Y, ...)
+          - pattern: $DB.$QUERY(`...${$X}...`, ...)
+          - pattern: |
+              $Q = "$SQL" + $X;
+              ...
+              $DB.$QUERY($Q, ...);
+          - pattern: |
+              $Q = "$SQL" + $X + $Y;
+              ...
+              $DB.$QUERY($Q, ...);
+          - pattern: |
+              $Q = `...${$X}...`;
+              ...
+              $DB.$QUERY($Q, ...);
+      # Yalnızca sabit metinlerden oluşan birleştirme dinamik değer içermez.
+      - pattern-not: $DB.$QUERY("..." + "...", ...)
+      - pattern-not: $DB.$QUERY("..." + "..." + "...", ...)
+      - metavariable-regex:
+          metavariable: $QUERY
+          regex: ^(query|execute|run|all|raw|prepare|each|\$queryRawUnsafe|\$executeRawUnsafe)$
+
+  - id: qa.sql-injection.py-string-built-query
+    languages: [python]
+    severity: ERROR
+    message: >-
+      SQL query is built from strings with dynamic values. Pass the values as query
+      parameters (cursor.execute(sql, params)) instead of formatting them into the SQL.
+    metadata: { cwe: "CWE-89", qa-category: vulnerability }
+    pattern-either:
+      - pattern: $CUR.$EXEC("..." % $X, ...)
+      - pattern: $CUR.$EXEC("..." + $X, ...)
+      - pattern: $CUR.$EXEC(f"...", ...)
+      - pattern: $CUR.$EXEC("...".format(...), ...)
+      - pattern: |
+          $Q = "..." % $X
+          ...
+          $CUR.$EXEC($Q, ...)
+      - pattern: |
+          $Q = f"..."
+          ...
+          $CUR.$EXEC($Q, ...)
+      - pattern: |
+          $Q = "..." + $X
+          ...
+          $CUR.$EXEC($Q, ...)
+
+  - id: qa.sql-injection.java-string-built-query
+    languages: [java]
+    severity: ERROR
+    message: >-
+      SQL query is built from strings with dynamic values. Use a PreparedStatement with
+      '?' placeholders instead of concatenation.
+    metadata: { cwe: "CWE-89", qa-category: vulnerability }
+    patterns:
+      - pattern-either:
+          - pattern: $S.$EXEC("..." + $X, ...)
+          - pattern: $S.$EXEC("..." + $X + $Y, ...)
+          - pattern: $S.$EXEC(String.format(...), ...)
+          - pattern: |
+              String $Q = "..." + $X;
+              ...
+              $S.$EXEC($Q, ...);
+          - pattern: |
+              String $Q = "..." + $X + $Y;
+              ...
+              $S.$EXEC($Q, ...);
+      - metavariable-regex:
+          metavariable: $EXEC
+          regex: ^(executeQuery|executeUpdate|executeLargeUpdate|execute|addBatch|prepareStatement|prepareCall|createQuery|createNativeQuery)$
+
+  # ---------------------------------------------------------------- Command injection
+  - id: qa.command-injection.js-child-process
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      A shell command is built from dynamic values. Use execFile/spawn with an argument
+      array and no shell, and validate the input.
+    metadata: { cwe: "CWE-78", qa-category: vulnerability }
+    pattern-either:
+      - pattern: require("child_process").exec("..." + $X, ...)
+      - pattern: require("child_process").exec(`...${$X}...`, ...)
+      - pattern: require("child_process").execSync("..." + $X, ...)
+      - pattern: require("child_process").execSync(`...${$X}...`, ...)
+      - pattern: $CP.exec("..." + $X, ...)
+      - pattern: $CP.exec(`...${$X}...`, ...)
+      - pattern: $CP.execSync("..." + $X, ...)
+      - pattern: $CP.execSync(`...${$X}...`, ...)
+
+  - id: qa.command-injection.py-shell-true
+    languages: [python]
+    severity: ERROR
+    message: >-
+      subprocess is called with shell=True. Pass the command as a list without a shell.
+    metadata: { cwe: "CWE-78", qa-category: vulnerability }
+    pattern-either:
+      - pattern: subprocess.$F(..., shell=True, ...)
+      - pattern: os.system(...)
+
+  # ---------------------------------------------------------------- Dynamic code execution
+  - id: qa.code-injection.js-eval
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Dynamic code execution (eval / new Function). Parse data instead of executing it.
+    metadata: { cwe: "CWE-95", qa-category: vulnerability }
+    pattern-either:
+      - pattern: eval($X)
+      - pattern: new Function(...)
+      - pattern: setTimeout("...", ...)
+
+  - id: qa.code-injection.py-eval
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Dynamic code execution (eval / exec). Use ast.literal_eval or a real parser.
+    metadata: { cwe: "CWE-95", qa-category: vulnerability }
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+
+  # ---------------------------------------------------------------- Weak cryptography
+  - id: qa.weak-hash.js
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      MD5 / SHA-1 is not collision resistant. Use SHA-256 or stronger; for passwords use
+      a password hashing function (bcrypt, scrypt, Argon2).
+    metadata: { cwe: "CWE-328", qa-category: vulnerability }
+    patterns:
+      - pattern: $CRYPTO.createHash("$ALG")
+      - metavariable-regex:
+          metavariable: $ALG
+          regex: (?i)^(md4|md5|sha1|sha-1)$
+
+  - id: qa.weak-hash.py
+    languages: [python]
+    severity: WARNING
+    message: >-
+      MD5 / SHA-1 is not collision resistant. Use hashlib.sha256 or stronger; for passwords
+      use a password hashing function.
+    metadata: { cwe: "CWE-328", qa-category: vulnerability }
+    pattern-either:
+      - pattern: hashlib.md5(...)
+      - pattern: hashlib.sha1(...)
+      - pattern: hashlib.new("md5", ...)
+      - pattern: hashlib.new("sha1", ...)
+
+  - id: qa.weak-hash.java
+    languages: [java]
+    severity: WARNING
+    message: >-
+      MD5 / SHA-1 is not collision resistant. Use SHA-256 or stronger.
+    metadata: { cwe: "CWE-328", qa-category: vulnerability }
+    patterns:
+      - pattern: java.security.MessageDigest.getInstance("$ALG", ...)
+      - metavariable-regex:
+          metavariable: $ALG
+          regex: (?i)^(md2|md4|md5|sha1|sha-1)$
+
+  # ---------------------------------------------------------------- TLS / deserialization
+  - id: qa.tls.js-reject-unauthorized-false
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      TLS certificate validation is disabled. Remove rejectUnauthorized: false.
+    metadata: { cwe: "CWE-295", qa-category: vulnerability }
+    pattern-either:
+      - pattern: "{..., rejectUnauthorized: false, ...}"
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+
+  - id: qa.tls.py-verify-false
+    languages: [python]
+    severity: ERROR
+    message: >-
+      TLS certificate validation is disabled. Remove verify=False.
+    metadata: { cwe: "CWE-295", qa-category: vulnerability }
+    pattern: requests.$F(..., verify=False, ...)
+
+  - id: qa.deserialization.py-pickle
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Unpickling data can execute arbitrary code. Do not unpickle untrusted data; use JSON.
+    metadata: { cwe: "CWE-502", qa-category: vulnerability }
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: yaml.load($X)

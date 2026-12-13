@@ -296,6 +296,10 @@
     "SkippedFile": {
       "type": "object",
       "properties": {
+        "notApplicable": {
+          "description": "Dosya bu provider'ın kapsamı dışında (ör. secrets taraması için ikili dosya).\n`true` ise gate dosyayı bu provider için \"analiz edilmedi\" saymaz; `false`\n(varsayılan) bir analiz eksiğidir ve fail-closed değerlendirilir.",
+          "type": "boolean"
+        },
         "path": {
           "type": "string"
         },

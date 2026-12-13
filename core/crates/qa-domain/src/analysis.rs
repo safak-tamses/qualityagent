@@ -60,6 +60,11 @@ pub struct AnalysisRequest {
 pub struct SkippedFile {
     pub path: String,
     pub reason: String,
+    /// Dosya bu provider'ın kapsamı dışında (ör. secrets taraması için ikili dosya).
+    /// `true` ise gate dosyayı bu provider için "analiz edilmedi" saymaz; `false`
+    /// (varsayılan) bir analiz eksiğidir ve fail-closed değerlendirilir.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_applicable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

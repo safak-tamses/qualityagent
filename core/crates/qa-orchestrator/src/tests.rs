@@ -419,3 +419,186 @@ async fn gate_switch_off_or_other_agent_lets_events_through_without_a_session() 
     let r = e.orch.handle_event(ev(adapters::COPILOT_VSCODE, "sw3", p, EventType::PromptSubmitted, serde_json::json!({}))).await.unwrap();
     assert!(r.session_id.is_some());
 }
+
+/// Platform Faz 4 (Tier 0): birden çok doğrulayıcı aynı oturumda birlikte çalışır.
+/// Sonar yerine pattern provider'ı ile secrets provider'ı kayıtlıdır; her ikisinin
+/// bulguları aynı göreve girer, ikisi de temiz olmadan PASS verilmez.
+#[tokio::test]
+async fn multiple_validators_block_together_and_pass_only_when_all_are_clean() {
+    let mut e = env();
+    let mut reg = ProviderRegistry::new();
+    reg.register(Arc::new(PatternProvider::demo()));
+    reg.register(Arc::new(qa_provider_secrets::SecretsProvider::new()));
+    e.orch = Orchestrator::new(Arc::new(Store::in_memory().unwrap()), reg, e._home.path().to_owned());
+
+    let s = worktree_session(&e, "mv1");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(
+        cand.join("cipher.js"),
+        "export const API_TOKEN = \"sk_live_9f8a7b6c5d4e3f2a1b\";\nexport function calc(x) {\n  return eval(x);\n}\n",
+    )
+    .unwrap();
+
+    let r = stop(&e, adapters::CLAUDE_CODE, "mv1", &cand).await;
+    let Directive::Continue { reason } = &r.directive else { panic!("{:?}", r.directive) };
+    assert!(reason.contains("qa:no-eval"), "{reason}");
+    assert!(reason.contains("secrets:stripe-key") && reason.contains("cipher.js:1"), "{reason}");
+    assert!(!reason.contains("sk_live_9f8a"), "gizli değer görev metnine sızmamalı: {reason}");
+
+    // Agent yalnızca eval'i düzeltir: secret hâlâ engeller.
+    fs::write(
+        cand.join("cipher.js"),
+        "export const API_TOKEN = \"sk_live_9f8a7b6c5d4e3f2a1b\";\nexport function calc(x) {\n  return Number(x);\n}\n",
+    )
+    .unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "mv1", &cand).await;
+    let Directive::Continue { reason } = &r.directive else { panic!("{:?}", r.directive) };
+    assert!(reason.contains("secrets:stripe-key") && !reason.contains("qa:no-eval"), "{reason}");
+
+    // İkisi de düzelince PASS ve promote.
+    fs::write(
+        cand.join("cipher.js"),
+        "export const API_TOKEN = process.env.API_TOKEN;\nexport function calc(x) {\n  return Number(x);\n}\n",
+    )
+    .unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "mv1", &cand).await;
+    assert_eq!(r.decision.unwrap().outcome, GateOutcome::Pass);
+    assert_eq!(r.state, Some(SessionState::Promoted));
+    assert!(e.repo.path().join("cipher.js").exists());
+}
+
+/// Analiz başına sabit süre bekleyen, temiz sonuç döndüren test provider'ı.
+struct SlowProvider(&'static str);
+
+#[async_trait::async_trait]
+impl qa_provider::AnalyzerProvider for SlowProvider {
+    fn descriptor(&self) -> qa_provider::ProviderDescriptor {
+        qa_provider::ProviderDescriptor { id: self.0.into(), display_name: self.0.into(), tool: "slow".into(), category: "test".into() }
+    }
+    async fn health(&self) -> ProviderHealth {
+        ProviderHealth::Healthy
+    }
+    async fn capabilities(&self) -> std::result::Result<ProviderCapabilities, qa_provider::ProviderError> {
+        Err(qa_provider::ProviderError::Config("unused".into()))
+    }
+    async fn analyze(&self, req: &AnalysisRequest) -> std::result::Result<AnalysisResult, qa_provider::ProviderError> {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        Ok(AnalysisResult {
+            analysis_id: AnalysisId::generate(),
+            provider_id: self.0.into(),
+            assurance_level: AssuranceLevel::IdeLocal,
+            snapshot_id: req.snapshot_id.clone(),
+            analyzed_files: req.files.clone(),
+            skipped_files: vec![],
+            findings: vec![],
+            completed: true,
+            started_at: Timestamp::now(),
+            finished_at: Timestamp::now(),
+            raw: None,
+        })
+    }
+}
+
+#[tokio::test]
+async fn validators_run_in_parallel() {
+    let mut e = env();
+    let mut reg = ProviderRegistry::new();
+    reg.register(Arc::new(SlowProvider("slow-a")));
+    reg.register(Arc::new(SlowProvider("slow-b")));
+    reg.register(Arc::new(SlowProvider("slow-c")));
+    e.orch = Orchestrator::new(Arc::new(Store::in_memory().unwrap()), reg, e._home.path().to_owned());
+    let s = worktree_session(&e, "par1");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("feature.js"), "export const f = 1;\n").unwrap();
+    let t = std::time::Instant::now();
+    let r = stop(&e, adapters::CLAUDE_CODE, "par1", &cand).await;
+    // Baseline yok (yeni dosya); üç provider × 400 ms sıralı olsaydı ≥ 1,2 sn sürerdi.
+    assert!(t.elapsed() < std::time::Duration::from_millis(1100), "{:?}", t.elapsed());
+    assert_eq!(r.decision.unwrap().outcome, GateOutcome::Pass);
+}
+
+/// `fast-feedback`: Major altındaki yeni bulgular engellemez.
+#[tokio::test]
+async fn fast_feedback_profile_lets_minor_findings_through() {
+    let e = env_with(Some("profile: fast-feedback\n"), true);
+    let s = worktree_session(&e, "ff1");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("feature.js"), "export function f() {\n  console.log(1);\n  return 2;\n}\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "ff1", &cand).await;
+    assert_eq!(r.decision.unwrap().outcome, GateOutcome::Pass);
+
+    // Aynı değişiklik standart profilde engeller.
+    let e = env_with(Some("profile: standard\n"), true);
+    let s = worktree_session(&e, "ff2");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("feature.js"), "export function f() {\n  console.log(1);\n  return 2;\n}\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "ff2", &cand).await;
+    assert_eq!(r.decision.unwrap().outcome, GateOutcome::Fail);
+}
+
+/// `strict-enterprise`: zorunlu provider'lar (Sonar + secrets) kayıtlı değilse temiz kod
+/// bile PASS alamaz; karar fail-closed UNKNOWN olur ve değişiklik aktarılmaz.
+#[tokio::test]
+async fn strict_enterprise_requires_its_providers() {
+    let e = env_with(Some("profile: strict-enterprise\n"), true);
+    let s = worktree_session(&e, "se1");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("feature.js"), "export function f() {\n  return 2;\n}\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "se1", &cand).await;
+    let d = r.decision.unwrap();
+    assert_eq!(d.outcome, GateOutcome::Unknown);
+    assert!(d.reasons.iter().any(|x| matches!(x, GateReason::RequiredProviderMissing { provider } if provider == "sonarqube-ide")));
+    assert!(!e.repo.path().join("feature.js").exists());
+}
+
+/// Wave 1 kabul testi: demo prompt'undaki dört açık (eval, MD5, sabit token, SQL injection)
+/// birden çok doğrulayıcıyla yakalanır, agent hepsini düzeltene kadar PASS verilmez.
+/// SAST motoru yoksa (`QA_SAST_BIN` / PATH) test atlanır.
+#[tokio::test]
+async fn wave1_demo_vulnerabilities_fail_then_fix_passes() {
+    let sast = qa_provider_sast::SastProvider::new(qa_provider_sast::SastConfig {
+        binary: std::env::var_os("QA_SAST_BIN").map(PathBuf::from),
+        ..Default::default()
+    });
+    if !sast.engine_available() {
+        eprintln!("SAST motoru yok, test atlandı");
+        return;
+    }
+    let mut e = env();
+    let mut reg = ProviderRegistry::new();
+    reg.register(Arc::new(PatternProvider::demo()));
+    reg.register(Arc::new(qa_provider_secrets::SecretsProvider::new()));
+    reg.register(Arc::new(sast));
+    e.orch = Orchestrator::new(Arc::new(Store::in_memory().unwrap()), reg, e._home.path().to_owned());
+
+    let s = worktree_session(&e, "w1");
+    let cand = PathBuf::from(&s.candidate_root);
+    let vulnerable = "const crypto = require(\"crypto\");\n\
+        export const API_TOKEN = \"sk_live_9f8a7b6c5d4e3f2a1b\";\n\
+        export function calc(expr) {\n  return eval(expr);\n}\n\
+        export function hash(pw) {\n  return crypto.createHash(\"md5\").update(pw).digest(\"hex\");\n}\n\
+        export function findUser(db, name) {\n  return db.query(\"SELECT * FROM users WHERE name = '\" + name + \"'\");\n}\n";
+    fs::write(cand.join("service.js"), vulnerable).unwrap();
+
+    let r = stop(&e, adapters::CLAUDE_CODE, "w1", &cand).await;
+    let Directive::Continue { reason } = &r.directive else { panic!("{:?}", r.directive) };
+    for needle in ["secrets:stripe-key", "qa.weak-hash.js", "qa.sql-injection.js-string-built-query", "service.js:4", "service.js:10"] {
+        assert!(reason.contains(needle), "{needle} eksik:\n{reason}");
+    }
+    // eval satırını iki provider bildirir; görevde tek madde olarak birleşir.
+    assert!(reason.contains("also reported as"), "{reason}");
+    assert!(!reason.contains("sk_live_9f8a"), "{reason}");
+    assert!(!e.repo.path().join("service.js").exists());
+
+    let fixed = "const crypto = require(\"crypto\");\n\
+        export const API_TOKEN = process.env.API_TOKEN;\n\
+        export function calc(expr) {\n  return Number(expr);\n}\n\
+        export function hash(pw) {\n  return crypto.createHash(\"sha256\").update(pw).digest(\"hex\");\n}\n\
+        export function findUser(db, name) {\n  return db.query(\"SELECT * FROM users WHERE name = ?\", [name]);\n}\n";
+    fs::write(cand.join("service.js"), fixed).unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "w1", &cand).await;
+    let d = r.decision.unwrap();
+    assert_eq!(d.outcome, GateOutcome::Pass, "{:?}", d.reasons);
+    assert_eq!(r.state, Some(SessionState::Promoted));
+    assert_eq!(fs::read_to_string(e.repo.path().join("service.js")).unwrap(), fixed);
+}

@@ -62,6 +62,13 @@
     "FeedbackFinding": {
       "type": "object",
       "properties": {
+        "alsoReportedAs": {
+          "description": "Aynı konumda aynı sorunu bildiren diğer provider'ların kural kimlikleri\n(bulgu korelasyonu, platform §12.2). Agent'a tek görev olarak gider.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "file": {
           "type": "string"
         },

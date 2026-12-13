@@ -24,6 +24,8 @@ members = [
     "adapters/hooks",
     "adapters/llm-gateway",
     "providers/sonar-ide-bridge",
+    "providers/secrets",
+    "providers/sast",
     "tools/qa-spike",
 ]
 
@@ -49,6 +51,8 @@ qa-ipc = { path = "core/crates/qa-ipc" }
 qa-orchestrator = { path = "core/crates/qa-orchestrator" }
 qa-agent-runtime = { path = "core/crates/qa-agent-runtime" }
 qa-provider-sonar = { path = "providers/sonar-ide-bridge" }
+qa-provider-secrets = { path = "providers/secrets" }
+qa-provider-sast = { path = "providers/sast" }
 qa-llm-gateway = { path = "adapters/llm-gateway" }
 
 # dış bağımlılıklar

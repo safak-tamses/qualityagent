@@ -5,6 +5,9 @@
 qualityagent:
   version: 1
 
+  # fast-feedback | standard | strict-enterprise  (hazır policy profili; açık ayarlar profili ezer)
+  profile: standard
+
   enforcement:
     # advisory | assisted | strict  — istenen mod; etkin mod adapter yetenekleri
     # ve izolasyon stratejisine göre düşürülebilir (SnapshotRevert en fazla assisted).
@@ -18,6 +21,8 @@ qualityagent:
     allowUnverifiedOverride: false
     # Bu seviyenin altındaki yeni bulgular engellemez (boş = hepsi engeller).
     # blockingSeverity: major
+    # PASS için sonuç üretmesi zorunlu doğrulayıcılar (boş = profil, o da yoksa kayıtlı hepsi).
+    # requiredProviders: [sonarqube-ide, secrets, sast]
 
   sonar:
     # ide-bridge | none

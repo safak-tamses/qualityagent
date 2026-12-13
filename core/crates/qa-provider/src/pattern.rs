@@ -103,12 +103,12 @@ impl AnalyzerProvider for PatternProvider {
                 Ok(b) => match String::from_utf8(b) {
                     Ok(s) => s,
                     Err(_) => {
-                        skipped.push(SkippedFile { path: rel.clone(), reason: "binary".into() });
+                        skipped.push(SkippedFile { path: rel.clone(), reason: "binary".into(), not_applicable: false });
                         continue;
                     }
                 },
                 Err(e) => {
-                    skipped.push(SkippedFile { path: rel.clone(), reason: e.to_string() });
+                    skipped.push(SkippedFile { path: rel.clone(), reason: e.to_string(), not_applicable: false });
                     continue;
                 }
             };

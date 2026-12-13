@@ -88,6 +88,8 @@ pub enum PolicyError {
     Locked { field: String, layer: String, by: String },
     #[error("maxRepairLoops 0..=20 aralığında olmalı, bulunan {0}")]
     LoopRange(u32),
+    #[error("bilinmeyen profil '{0}' (geçerli: fast-feedback, standard, strict-enterprise)")]
+    UnknownProfile(String),
 }
 
 /// Bir policy katmanının yaptığı değişiklikler. `None` = değiştirme.
@@ -120,42 +122,58 @@ pub struct PolicyLayer {
     pub locked: BTreeSet<String>,
 }
 
+/// Bir override kümesini policy'ye uygular. `strict` ise kilitli alana dokunmak hata
+/// verir; değilse (profil varsayılanları) kilitli alan sessizce atlanır.
+fn apply(p: &mut QualityPolicy, o: &PolicyOverrides, locks: &[(String, String)], layer: &str, strict: bool) -> Result<(), PolicyError> {
+    // `Ok(true)` = alan değiştirilebilir.
+    let may = |field: &str| -> Result<bool, PolicyError> {
+        match locks.iter().find(|(f, _)| f == field) {
+            None => Ok(true),
+            Some(_) if !strict => Ok(false),
+            Some((_, by)) => Err(PolicyError::Locked { field: field.into(), layer: by.clone(), by: layer.into() }),
+        }
+    };
+    macro_rules! set {
+        ($field:ident, $name:literal) => {
+            if let Some(v) = &o.$field {
+                if may($name)? {
+                    p.$field = v.clone();
+                }
+            }
+        };
+    }
+    set!(profile, "profile");
+    set!(new_issue_policy, "newIssuePolicy");
+    set!(max_repair_loops, "maxRepairLoops");
+    set!(minimum_assurance, "minimumAssurance");
+    set!(baseline_unavailable, "baselineUnavailable");
+    if let Some(v) = o.blocking_severity
+        && may("blockingSeverity")?
+    {
+        p.blocking_severity = Some(v);
+    }
+    set!(required_providers, "requiredProviders");
+    set!(requested_mode, "requestedMode");
+    set!(allow_unverified_override, "allowUnverifiedOverride");
+    set!(gate_timeout_seconds, "gateTimeoutSeconds");
+    set!(no_progress_threshold, "noProgressThreshold");
+    set!(exclusions, "exclusions");
+    Ok(())
+}
+
 /// Katmanları sırayla uygular; kilitli alanı değiştirmeye çalışan katman hata verir.
+/// Bir katman `profile` seçerse önce profilin varsayılanları, sonra katmanın kendi
+/// değerleri uygulanır (bkz. `profiles`).
 pub fn resolve(layers: &[PolicyLayer]) -> Result<QualityPolicy, PolicyError> {
     let mut p = QualityPolicy::default();
     let mut locks: Vec<(String, String)> = vec![]; // (alan, kilitleyen katman)
 
     for layer in layers {
-        let o = &layer.overrides;
-        let touch = |field: &str| -> Result<(), PolicyError> {
-            if let Some((_, by)) = locks.iter().find(|(f, _)| f == field) {
-                return Err(PolicyError::Locked { field: field.into(), layer: by.clone(), by: layer.name.clone() });
-            }
-            Ok(())
-        };
-        macro_rules! apply {
-            ($field:ident, $name:literal) => {
-                if let Some(v) = &o.$field {
-                    touch($name)?;
-                    p.$field = v.clone();
-                }
-            };
+        if let Some(name) = &layer.overrides.profile {
+            let preset = crate::profiles::preset(name).ok_or_else(|| PolicyError::UnknownProfile(name.clone()))?;
+            apply(&mut p, &preset, &locks, &layer.name, false)?;
         }
-        apply!(profile, "profile");
-        apply!(new_issue_policy, "newIssuePolicy");
-        apply!(max_repair_loops, "maxRepairLoops");
-        apply!(minimum_assurance, "minimumAssurance");
-        apply!(baseline_unavailable, "baselineUnavailable");
-        if let Some(v) = o.blocking_severity {
-            touch("blockingSeverity")?;
-            p.blocking_severity = Some(v);
-        }
-        apply!(required_providers, "requiredProviders");
-        apply!(requested_mode, "requestedMode");
-        apply!(allow_unverified_override, "allowUnverifiedOverride");
-        apply!(gate_timeout_seconds, "gateTimeoutSeconds");
-        apply!(no_progress_threshold, "noProgressThreshold");
-        apply!(exclusions, "exclusions");
+        apply(&mut p, &layer.overrides, &locks, &layer.name, true)?;
         for f in &layer.locked {
             locks.push((f.clone(), layer.name.clone()));
         }
@@ -220,5 +238,51 @@ mod tests {
         let set = QualityPolicy::default().exclusion_set().unwrap();
         assert!(set.is_match("src/generated/A.java"));
         assert!(!set.is_match("src/main/A.java"));
+    }
+
+    #[test]
+    fn profile_presets_apply_and_layer_values_win() {
+        let p = resolve(&[layer("repository", PolicyOverrides { profile: Some("strict-enterprise".into()), ..Default::default() }, &[])])
+            .unwrap();
+        assert_eq!(p.profile, "strict-enterprise");
+        assert_eq!(p.new_issue_policy, NewIssuePolicy::ZeroIssuesInTouchedFiles);
+        assert_eq!(p.required_providers, vec!["sonarqube-ide".to_string(), "secrets".to_string(), "sast".to_string()]);
+
+        let p = resolve(&[layer(
+            "repository",
+            PolicyOverrides { profile: Some("fast-feedback".into()), max_repair_loops: Some(1), ..Default::default() },
+            &[],
+        )])
+        .unwrap();
+        assert_eq!(p.blocking_severity, Some(Severity::Major));
+        assert_eq!(p.max_repair_loops, 1, "katmanın açık değeri profilin üstüne yazar");
+        assert!(!p.is_blocking_severity(Severity::Minor));
+    }
+
+    #[test]
+    fn profile_cannot_relax_a_locked_field() {
+        let p = resolve(&[
+            layer("enterprise", PolicyOverrides { blocking_severity: Some(Severity::Info), ..Default::default() }, &["blockingSeverity"]),
+            layer("repository", PolicyOverrides { profile: Some("fast-feedback".into()), ..Default::default() }, &[]),
+        ])
+        .unwrap();
+        assert!(p.is_blocking_severity(Severity::Minor), "kilitli eşik profil tarafından gevşetilemez");
+        assert_eq!(p.max_repair_loops, 3, "kilitli olmayan alanlar profilden gelir");
+    }
+
+    #[test]
+    fn later_standard_profile_resets_severity_threshold() {
+        let p = resolve(&[
+            layer("team", PolicyOverrides { profile: Some("fast-feedback".into()), ..Default::default() }, &[]),
+            layer("repository", PolicyOverrides { profile: Some("standard".into()), ..Default::default() }, &[]),
+        ])
+        .unwrap();
+        assert!(p.is_blocking_severity(Severity::Info));
+    }
+
+    #[test]
+    fn unknown_profile_is_rejected() {
+        let err = resolve(&[layer("repository", PolicyOverrides { profile: Some("yolo".into()), ..Default::default() }, &[])]);
+        assert_eq!(err.unwrap_err(), PolicyError::UnknownProfile("yolo".into()));
     }
 }

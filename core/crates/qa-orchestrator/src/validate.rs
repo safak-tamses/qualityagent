@@ -125,11 +125,14 @@ impl Orchestrator {
         tracing::info!(session = %s.id, outcome = ?decision.outcome, blocking = decision.blocking_findings.len(), "gate kararı");
 
         // 7. Karar → eylem.
-        let (provider_id, assurance) = run
-            .outcomes
-            .iter()
-            .find_map(|o| o.result.as_ref().map(|r| (r.provider_id.clone(), r.assurance_level)))
-            .unwrap_or_else(|| ("none".into(), AssuranceLevel::IdeLocal));
+        // Görev ve mesajlarda analizi yapan tüm provider'lar ve aralarındaki en düşük güvence gösterilir.
+        let results: Vec<&AnalysisResult> = run.outcomes.iter().filter_map(|o| o.result.as_ref()).collect();
+        let provider_id = if results.is_empty() {
+            "none".to_owned()
+        } else {
+            results.iter().map(|r| r.provider_id.as_str()).collect::<Vec<_>>().join(", ")
+        };
+        let assurance = results.iter().map(|r| r.assurance_level).min().unwrap_or(AssuranceLevel::IdeLocal);
 
         let mut task = None;
         let directive = match decision.outcome {
@@ -239,37 +242,43 @@ impl Orchestrator {
             root: root.to_string_lossy().into(),
             files: files.to_vec(),
         };
-        for pid in &policy.required_providers {
-            let Some(p) = self.providers().get(pid) else { continue };
-            self.emit(Some(&s.id), EventType::AnalysisStarted, serde_json::json!({"provider": pid, "files": files.len()}));
-            let health = p.health().await;
-            if !health.is_healthy() {
-                outcomes.push(ProviderOutcome { provider_id: pid.clone(), health, result: None, error: Some("unhealthy".into()) });
-                continue;
-            }
-            let res = tokio::time::timeout(self.analysis_timeout, p.analyze(&req)).await;
-            let (result, error) = match res {
-                Ok(Ok(r)) => {
-                    let _ = self.store().save_analysis(Some(&s.id), &r);
-                    (Some(r), None)
+        // Zorunlu provider'lar paralel çalışır: toplam süre en yavaş provider'ınkine eşittir.
+        // Sonuçlar policy'deki sırayla toplanır, böylece karar ve audit deterministik kalır.
+        let runs = policy.required_providers.iter().filter_map(|pid| self.providers().get(pid).map(|p| (pid.clone(), p))).map(|(pid, p)| {
+            let req = &req;
+            async move {
+                self.emit(Some(&s.id), EventType::AnalysisStarted, serde_json::json!({"provider": pid, "files": files.len()}));
+                let health = p.health().await;
+                if !health.is_healthy() {
+                    return (ProviderOutcome { provider_id: pid, health, result: None, error: Some("unhealthy".into()) }, false);
                 }
-                Ok(Err(e)) => {
-                    if matches!(e, ProviderError::Timeout(_)) {
-                        timed_out = true;
+                let mut timed_out = false;
+                let res = tokio::time::timeout(self.analysis_timeout, p.analyze(req)).await;
+                let (result, error) = match res {
+                    Ok(Ok(r)) => {
+                        let _ = self.store().save_analysis(Some(&s.id), &r);
+                        (Some(r), None)
                     }
-                    (None, Some(e.to_string()))
-                }
-                Err(_) => {
-                    timed_out = true;
-                    (None, Some(format!("timeout after {}s", self.analysis_timeout.as_secs())))
-                }
-            };
-            self.emit(
-                Some(&s.id),
-                EventType::AnalysisCompleted,
-                serde_json::json!({"provider": pid, "ok": result.is_some(), "error": error, "findings": result.as_ref().map(|r| r.findings.len())}),
-            );
-            outcomes.push(ProviderOutcome { provider_id: pid.clone(), health, result, error });
+                    Ok(Err(e)) => {
+                        timed_out = matches!(e, ProviderError::Timeout(_));
+                        (None, Some(e.to_string()))
+                    }
+                    Err(_) => {
+                        timed_out = true;
+                        (None, Some(format!("timeout after {}s", self.analysis_timeout.as_secs())))
+                    }
+                };
+                self.emit(
+                    Some(&s.id),
+                    EventType::AnalysisCompleted,
+                    serde_json::json!({"provider": pid, "ok": result.is_some(), "error": error, "findings": result.as_ref().map(|r| r.findings.len())}),
+                );
+                (ProviderOutcome { provider_id: pid, health, result, error }, timed_out)
+            }
+        });
+        for (outcome, t) in futures_util::future::join_all(runs).await {
+            timed_out |= t;
+            outcomes.push(outcome);
         }
         ProviderRun { outcomes, timed_out }
     }

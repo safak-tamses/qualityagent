@@ -14,6 +14,7 @@ qa-findings.workspace = true
 qa-gate.workspace = true
 qa-ipc.workspace = true
 qa-policy.workspace = true
+futures-util.workspace = true
 qa-provider.workspace = true
 qa-remediation.workspace = true
 qa-session.workspace = true
@@ -27,6 +28,9 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+async-trait.workspace = true
+qa-provider-sast.workspace = true
+qa-provider-secrets.workspace = true
 tempfile.workspace = true
 
 [lints]

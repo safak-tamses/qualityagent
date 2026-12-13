@@ -393,6 +393,7 @@ pub fn to_analysis_result(
             skipped.push(SkippedFile {
                 path: f.clone(),
                 reason: if is_error { "analyzer error".into() } else { "unrecognized analyzer output".into() },
+                not_applicable: false,
             });
         }
     }
@@ -449,6 +450,7 @@ fn mark_ignored(result: &mut AnalysisResult, ignored: &[String]) {
         result.skipped_files.push(SkippedFile {
             path: f.clone(),
             reason: "ignored by the workspace .gitignore; SonarQube for IDE skips it silently".into(),
+            not_applicable: false,
         });
     }
     result.completed = false;

@@ -21,6 +21,9 @@ pub struct EnforcementConfig {
     pub allow_unverified_override: Option<bool>,
     pub blocking_severity: Option<Severity>,
     pub no_progress_threshold: Option<u32>,
+    /// PASS için sonuç üretmesi zorunlu provider'lar (ör. `sonarqube-ide`, `secrets`).
+    /// Boşsa profilin listesi, o da yoksa kayıtlı bütün provider'lar kullanılır.
+    pub required_providers: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -77,6 +80,9 @@ pub struct LlmGatewayConfig {
 pub struct ProjectConfig {
     #[serde(default)]
     pub version: Option<u32>,
+    /// Hazır policy profili: `fast-feedback`, `standard`, `strict-enterprise`.
+    #[serde(default)]
+    pub profile: Option<String>,
     #[serde(default)]
     pub enforcement: EnforcementConfig,
     #[serde(default)]
@@ -122,6 +128,8 @@ impl ProjectConfig {
         PolicyLayer {
             name: "repository".into(),
             overrides: PolicyOverrides {
+                profile: self.profile.clone(),
+                required_providers: self.enforcement.required_providers.clone(),
                 new_issue_policy: self.enforcement.policy,
                 max_repair_loops: self.enforcement.max_repair_loops,
                 minimum_assurance: self.sonar.minimum_assurance,

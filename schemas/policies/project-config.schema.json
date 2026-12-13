@@ -11,7 +11,8 @@
         "maxRepairLoops": null,
         "mode": null,
         "noProgressThreshold": null,
-        "policy": null
+        "policy": null,
+        "requiredProviders": null
       }
     },
     "exclusions": {
@@ -28,9 +29,18 @@
         "finalSignalProfile": null,
         "gateTimeoutSeconds": null,
         "listen": null,
+        "runtimeModel": null,
         "upstream": null,
         "upstreamKeyEnv": null
       }
+    },
+    "profile": {
+      "description": "Hazır policy profili: `fast-feedback`, `standard`, `strict-enterprise`.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
     },
     "sonar": {
       "$ref": "#/$defs/SonarConfig",
@@ -126,6 +136,16 @@
               "type": "null"
             }
           ]
+        },
+        "requiredProviders": {
+          "description": "PASS için sonuç üretmesi zorunlu provider'lar (ör. `sonarqube-ide`, `secrets`).\nBoşsa profilin listesi, o da yoksa kayıtlı bütün provider'lar kullanılır.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false
@@ -165,6 +185,13 @@
         },
         "listen": {
           "description": "`127.0.0.1:0` = otomatik port.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runtimeModel": {
+          "description": "Managed Runtime'ın kullanacağı model adı (upstream ile aynı LLM).",
           "type": [
             "string",
             "null"

@@ -1,0 +1,22 @@
+[package]
+name = "qa-provider-sast"
+description = "SAST provider'ı: OpenGrep/Semgrep CLI'ını QualityAgent'ın yerleşik kural paketiyle çalıştırır."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+qa-domain.workspace = true
+qa-provider.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+serde_yaml.workspace = true
+
+[lints]
+workspace = true

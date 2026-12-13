@@ -127,3 +127,63 @@ export function serveArgs(o: { agent?: AgentChoice; enabled: boolean; llmUrl?: s
 export function wantsGateway(args: string[]): boolean {
   return args.includes("--gateway-upstream");
 }
+
+/** Panelde gösterilen doğrulayıcı adları. Bilinmeyen provider'lar kimlikleriyle gösterilir. */
+export const VALIDATOR_LABELS: Record<string, string> = {
+  "sonarqube-ide": "SonarQube for IDE",
+  secrets: "Secret detection",
+  sast: "SAST (OpenGrep / Semgrep)",
+  pattern: "Pattern rules",
+};
+
+export function validatorLabel(id: string): string {
+  return VALIDATOR_LABELS[id] ?? id;
+}
+
+export interface FindingLike {
+  source: { provider: string; ruleId: string };
+  severity: string;
+  message: string;
+  location: { path: string; startLine?: number };
+}
+
+export interface FindingGroup {
+  provider: string;
+  label: string;
+  total: number;
+  findings: { rule: string; severity: string; message: string; where: string }[];
+}
+
+const SEVERITY_RANK: Record<string, number> = { blocker: 5, critical: 4, major: 3, minor: 2, info: 1 };
+
+/**
+ * Engelleyen bulguları provider'a göre gruplar. Gruplar en ciddi bulgusu en yüksek
+ * olan önce gelecek şekilde, grup içindeki bulgular da önem derecesine göre sıralanır.
+ * Her grupta en fazla `perGroup` bulgu tutulur; `total` gerçek sayıyı verir.
+ */
+export function groupFindings(findings: FindingLike[], perGroup = 5): FindingGroup[] {
+  const rank = (s: string) => SEVERITY_RANK[s.toLowerCase()] ?? 0;
+  const by = new Map<string, FindingLike[]>();
+  for (const f of findings) {
+    const list = by.get(f.source.provider) ?? [];
+    list.push(f);
+    by.set(f.source.provider, list);
+  }
+  const groups = [...by.entries()].map(([provider, list]) => {
+    const sorted = [...list].sort((a, b) => rank(b.severity) - rank(a.severity));
+    return {
+      provider,
+      label: validatorLabel(provider),
+      total: list.length,
+      top: rank(sorted[0].severity),
+      findings: sorted.slice(0, perGroup).map((f) => ({
+        rule: f.source.ruleId,
+        severity: f.severity.toUpperCase(),
+        message: f.message,
+        where: `${f.location.path}${f.location.startLine ? `:${f.location.startLine}` : ""}`,
+      })),
+    };
+  });
+  groups.sort((a, b) => b.top - a.top || a.label.localeCompare(b.label));
+  return groups.map(({ top: _top, ...g }) => g);
+}

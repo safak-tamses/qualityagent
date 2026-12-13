@@ -66,6 +66,7 @@ timeline
                : Sonar token'ı OS anahtar zincirinde
     2026-12-11 : Copilot CLI hook hedefi, VSIX paketi
     2026-12-13 : VS Code basit paneli — agent seçimi ve Quality Gate anahtarı
+               : Çoklu doğrulayıcı — secret taraması, SAST, paralel analiz, bulgu korelasyonu, profiller
     Sıradaki   : IntelliJ paneli, imzalı dağıtım, marketplace (Phase 5)
 ```
 
@@ -80,7 +81,9 @@ timeline
 | **Sonar** | Resmi MCP Server istemcisi, çok pencereli köprü keşfi, ölü port kurtarma, buffer/disk senkronu, connected mode, token'sız yerel mod |
 | **Agent'lar** | Claude Code (chat + CLI), Copilot (VS Code), Copilot CLI, LLM Gateway (Continue, Cline…), Managed Runtime |
 | **IDE** | VS Code: tek ekranlı panel (agent seçimi + gate anahtarı), daemon yönetimi, diagnostics. IntelliJ: tool window, durum, Managed Runtime |
-| **Kalite** | 115 Rust testi (kabul testleri gerçek git depolarıyla), extension birim testleri, CI'da fmt + clippy `-D warnings` |
+| **Doğrulayıcılar** | SonarQube for IDE; yerleşik secret taraması (`secrets`); SAST (`sast`, OpenGrep/Semgrep + QualityAgent'ın kendi kural paketi); paralel çalıştırma; provider başına kapsam; aynı satırdaki bulguların tek görevde birleştirilmesi |
+| **Policy** | Katmanlı policy ve kilitler; `fast-feedback` · `standard` · `strict-enterprise` profilleri; `requiredProviders` |
+| **Kalite** | 139 Rust testi (kabul testleri gerçek git depolarıyla, SAST testi gerçek Semgrep ile), extension birim testleri, CI'da fmt + clippy `-D warnings` |
 
 ### Kanıtlar
 
@@ -124,7 +127,7 @@ flowchart TB
     F1["<b>Faz 1</b><br/>Core Foundation"]:::done
     F2["<b>Faz 2</b><br/>Sonar-first MVP"]:::done
     F3["<b>Faz 3</b><br/>Coding agent ve<br/>IDE adapter'ları"]:::active
-    F4["<b>Faz 4</b><br/>Quality Assurance<br/>Agents"]:::todo
+    F4["<b>Faz 4</b><br/>Quality Assurance<br/>Agents"]:::active
     F5["<b>Faz 5</b><br/>Security & Enterprise<br/>Assurance"]:::todo
     F6["<b>Faz 6</b><br/>Test, mimari ve<br/>operasyon zekâsı"]:::todo
     F7["<b>Faz 7</b><br/>Enterprise<br/>Control Plane"]:::todo
@@ -143,7 +146,7 @@ flowchart TB
 | **1** | Bağımsız kontrol çekirdeği | Rust daemon, session manager, event gateway, change tracker, workspace manager, policy engine v1, audit store, CLI | ✅ |
 | **2** | İlk gerçek kalite döngüsü | Sonar provider, normalizer, baseline, remediation coordinator, loop guard'ları, gate, promotion/rollback, IDE durum paneli | ✅ |
 | **3** | Aynı Core'u birçok ortamda kullanmak | Claude Code ✅, Copilot ✅, VS Code v1 ✅, IntelliJ v1 ✅, Managed Runtime ✅, yetenek pazarlığı ✅; **ACP agent entegrasyonu** ve **harici MCP araç entegrasyonu** kaldı | 🟡 |
-| **4** | Sonar-first üründen çoklu doğrulamaya | Build & compile, lint/formatter, unit test, coverage, secret detection, SCA, mimari uyum, API uyumluluğu; bulgu korelasyonu | ⚪ |
+| **4** | Sonar-first üründen çoklu doğrulamaya | Secret detection ✅, SAST ✅ (Faz 5'ten öne alındı), paralel doğrulayıcılar ✅, bulgu korelasyonu v1 ✅, policy profilleri ✅; build & compile, lint/formatter, unit test, coverage, SCA, mimari uyum, API uyumluluğu kaldı | 🟡 |
 | **5** | Güvenlik ve kurum politikalarını zorunlu kılmak | Fortify/SAST, DAST, container/IaC/SBOM, threat modeling agent'ı, RBAC, onay ve waiver akışı, vault entegrasyonu, compliance kanıtı | ⚪ |
 | **6** | Statik kontrolün ötesi | Entegrasyon/sözleşme/E2E test agent'ları, regresyon seçimi, performans, DB/migration, SLO ve runbook agent'ları, değişiklik etki grafiği | ⚪ |
 | **7** | Çok takım ve çok repo yönetimi | Çok kiracılı control plane, PostgreSQL audit, web console, policy rollout, private agent registry, maliyet ve kalite trend dashboard'u | ⚪ |

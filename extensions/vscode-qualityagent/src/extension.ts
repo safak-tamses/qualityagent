@@ -16,7 +16,7 @@ import * as util from "util";
 import { DaemonManager } from "./daemon";
 import {
   AGENT_CHOICES, AGENTS, AgentChoice, GateSwitch, HOOK_TARGETS, LLM_KEY_SECRET, adaptersFor, bufferInSync, hookInstallsFor, hookTargetFor,
-  readSwitch, serveArgs, validLlmUrl, writeSwitch,
+  groupFindings, readSwitch, serveArgs, validLlmUrl, validatorLabel, writeSwitch,
 } from "./logic";
 import { GatePanel, PanelMessage, PanelState } from "./panel";
 
@@ -34,7 +34,7 @@ let daemon: DaemonManager;
 let extCtx: vscode.ExtensionContext;
 let applying = false;
 let lastError: string | undefined;
-let capsCache: { at: number; sonar: PanelState["sonar"]; tokenMissing: boolean } | undefined;
+let capsCache: { at: number; sonar: PanelState["sonar"]; validators: PanelState["validators"]; tokenMissing: boolean } | undefined;
 let lastDirty = "";
 
 function cfg<T>(key: string): T {
@@ -126,23 +126,29 @@ async function applyGate(next: Required<GateSwitch>) {
   }
 }
 
-async function sonarStatus(running: boolean): Promise<{ sonar: PanelState["sonar"]; tokenMissing: boolean }> {
-  if (!running) { return { sonar: { ok: false, text: "Sonar: starts with QualityAgent" }, tokenMissing: false }; }
+async function validatorStatus(running: boolean): Promise<{ sonar: PanelState["sonar"]; validators: PanelState["validators"]; tokenMissing: boolean }> {
+  if (!running) { return { sonar: { ok: false, text: "Sonar: starts with QualityAgent" }, validators: [], tokenMissing: false }; }
   if (capsCache && Date.now() - capsCache.at < 10_000) { return capsCache; }
-  let out: { sonar: PanelState["sonar"]; tokenMissing: boolean };
+  let out: { sonar: PanelState["sonar"]; validators: PanelState["validators"]; tokenMissing: boolean };
   try {
     const caps = await client.capabilities();
+    const validators = caps.providers.map((p) => ({
+      id: p.id,
+      label: validatorLabel(p.id),
+      ok: p.health.status === "healthy",
+      text: p.health.status === "healthy" ? "ready" : (p.health.reason ?? p.health.status),
+    }));
     const p = caps.providers.find((x) => x.id === "sonarqube-ide");
     if (!p) {
-      out = { sonar: { ok: false, text: "Sonar: not configured (Sonar token missing)" }, tokenMissing: true };
+      out = { sonar: { ok: false, text: "Sonar: not configured (Sonar token missing)" }, validators, tokenMissing: true };
     } else if (p.health.status === "healthy") {
-      out = { sonar: { ok: true, text: "SonarQube for IDE connected" }, tokenMissing: false };
+      out = { sonar: { ok: true, text: "SonarQube for IDE connected" }, validators, tokenMissing: false };
     } else {
       const reason = p.health.reason ?? p.health.status;
-      out = { sonar: { ok: false, text: `Sonar: ${reason}` }, tokenMissing: /token|SONARQUBE_TOKEN/i.test(reason) };
+      out = { sonar: { ok: false, text: `Sonar: ${reason}` }, validators, tokenMissing: /token|SONARQUBE_TOKEN/i.test(reason) };
     }
   } catch (e) {
-    out = { sonar: { ok: false, text: `Sonar: ${(e as Error).message}` }, tokenMissing: false };
+    out = { sonar: { ok: false, text: `Sonar: ${(e as Error).message}` }, validators: [], tokenMissing: false };
   }
   capsCache = { at: Date.now(), ...out };
   return out;
@@ -164,7 +170,7 @@ async function panelState(): Promise<PanelState> {
     problems.push({ text: "The SonarQube for IDE extension is not installed.", action: { id: "installSonar", label: "Install" } });
   }
   const running = await daemon.healthy();
-  const { sonar, tokenMissing } = await sonarStatus(running);
+  const { sonar, validators, tokenMissing } = await validatorStatus(running);
   if (tokenMissing) { problems.push({ text: "Sonar token is not set.", action: { id: "setToken", label: "Set token" } }); }
   let last: PanelState["last"];
   if (running) {
@@ -177,15 +183,13 @@ async function panelState(): Promise<PanelState> {
       last = {
         state: s.state, outcome: d?.outcome, agent: s.agent.adapter,
         repairs: s.repairCount > 0 ? ` · repair ${s.repairCount}/${s.maxRepairLoops}` : "",
-        findings: (d?.blockingFindings ?? []).slice(0, 8).map((f) => ({
-          rule: f.source.ruleId, message: f.message, where: `${f.location.path}:${f.location.startLine ?? ""}`,
-        })),
+        groups: groupFindings(d?.blockingFindings ?? []),
       };
     }
   }
   return {
     agent: sw.agent, enabled: sw.enabled, busy: applying, error: lastError, problems,
-    daemon: running ? "running" : "stopped", sonar,
+    daemon: running ? "running" : "stopped", sonar, validators,
     llmUrl: cfg<string>("localLlm.url") ?? "", llmKeySet: extCtx.globalState.get<boolean>("llmKeySet") ?? false,
     gatewayUrl: readRuntime(homeDir(cfg<string>("home")))?.gatewayUrl, last,
   };

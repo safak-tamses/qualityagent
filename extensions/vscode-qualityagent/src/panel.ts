@@ -1,9 +1,10 @@
 // Basit arayüz: üç seçenek (Copilot / Claude / Local LLM) + Quality Gate anahtarı.
-// Anahtar açıkken seçilen agent'ın bu IDE'de (chat ya da CLI) ürettiği her kod Sonar'dan geçer;
+// Anahtar açıkken seçilen agent'ın bu IDE'de (chat ya da CLI) ürettiği her kod doğrulayıcılardan
+// (SonarQube for IDE, secret taraması, SAST) geçer;
 // bulgu varsa agent'a geri gönderilir ve düzeltmesi beklenir. Kapalıyken hiçbir şey engellenmez.
 import * as crypto from "crypto";
 import * as vscode from "vscode";
-import { AgentChoice, AGENTS, isAgent } from "./logic";
+import { AgentChoice, AGENTS, FindingGroup, isAgent } from "./logic";
 
 export interface PanelState {
   agent: AgentChoice;
@@ -14,10 +15,12 @@ export interface PanelState {
   problems: { text: string; action?: { id: string; label: string } }[];
   daemon: "running" | "stopped";
   sonar: { ok: boolean; text: string };
+  /** Kayıtlı doğrulayıcılar (Sonar, secret taraması, SAST…) ve sağlık durumları. */
+  validators: { id: string; label: string; ok: boolean; text: string }[];
   llmUrl: string;
   llmKeySet: boolean;
   gatewayUrl?: string;
-  last?: { state: string; outcome?: string; findings: { rule: string; message: string; where: string }[]; repairs: string; agent: string };
+  last?: { state: string; outcome?: string; groups: FindingGroup[]; repairs: string; agent: string };
 }
 
 export type PanelMessage =
@@ -91,6 +94,8 @@ function html(nonce: string): string {
   code { font-family: var(--vscode-editor-font-family); }
   ul { margin: 4px 0; padding-left: 16px; } li { margin: 2px 0; }
   .hidden { display: none; }
+  .group { margin-top: 8px; }
+  .sev { font-size: 10px; font-weight: 600; color: var(--vscode-descriptionForeground); }
 </style></head>
 <body>
   <h3>AI assistant</h3>
@@ -117,7 +122,7 @@ function html(nonce: string): string {
 
   <h3>Status</h3>
   <div class="row"><span id="dDaemon" class="dot idle"></span><span id="tDaemon"></span></div>
-  <div class="row"><span id="dSonar" class="dot idle"></span><span id="tSonar"></span></div>
+  <div id="validators"></div>
   <div id="last"></div>
 
 <script nonce="${nonce}">
@@ -139,7 +144,7 @@ function html(nonce: string): string {
     });
     $('toggle').checked = state.enabled;
     $('toggle').disabled = state.busy;
-    $('onoff').textContent = state.enabled ? 'ON — AI code is checked by Sonar and fixed by the assistant' : 'OFF — nothing is checked';
+    $('onoff').textContent = state.enabled ? 'ON — AI code is checked by the validators and fixed by the assistant' : 'OFF — nothing is checked';
     $('busy').classList.toggle('hidden', !state.busy);
     $('error').classList.toggle('hidden', !state.error);
     $('error').textContent = state.error || '';
@@ -154,13 +159,17 @@ function html(nonce: string): string {
     if (gw) { $('gateway').innerHTML = 'Set your client\\'s base URL to <code>' + esc(state.gatewayUrl) + '</code> <button class="secondary" id="copyGw">Copy</button>'; $('copyGw').onclick = () => vscode.postMessage({ type: 'copy', text: state.gatewayUrl }); }
     $('dDaemon').className = 'dot ' + (state.daemon === 'running' ? 'ok' : 'idle');
     $('tDaemon').textContent = state.daemon === 'running' ? 'QualityAgent running' : 'QualityAgent stopped';
-    $('dSonar').className = 'dot ' + (state.sonar.ok ? 'ok' : (state.daemon === 'running' ? 'bad' : 'idle'));
-    $('tSonar').textContent = state.sonar.text;
+    const vs = state.validators.length ? state.validators : [{ label: 'Validators', ok: false, text: state.sonar.text, idle: state.daemon !== 'running' }];
+    $('validators').innerHTML = vs.map((v) => '<div class="row"><span class="dot ' + (v.ok ? 'ok' : (v.idle ? 'idle' : 'bad')) + '"></span><span>' + esc(v.label) + ' <span class="muted">' + esc(v.text) + '</span></span></div>').join('');
     const l = state.last;
     if (!l) { $('last').innerHTML = '<div class="muted" style="margin-top:6px">No AI changes checked yet.</div>'; return; }
     const icon = l.outcome === 'PASS' ? 'ok' : (l.outcome === 'FAIL' || l.outcome === 'UNKNOWN' ? 'bad' : 'idle');
     let h = '<div class="row" style="margin-top:6px"><span class="dot ' + icon + '"></span><span>Last check (' + esc(l.agent) + '): <b>' + esc(l.outcome || l.state) + '</b> · ' + esc(l.state.toLowerCase()) + esc(l.repairs) + '</span></div>';
-    if (l.findings.length) { h += '<ul>' + l.findings.map((f) => '<li><code>' + esc(f.rule) + '</code> ' + esc(f.message) + ' <span class="muted">' + esc(f.where) + '</span></li>').join('') + '</ul>'; }
+    for (const g of l.groups) {
+      h += '<div class="group"><b>' + esc(g.label) + '</b> <span class="muted">' + g.total + ' blocking</span></div>';
+      h += '<ul>' + g.findings.map((f) => '<li><span class="sev">' + esc(f.severity) + '</span> <code>' + esc(f.rule) + '</code> ' + esc(f.message) + ' <span class="muted">' + esc(f.where) + '</span></li>').join('') + '</ul>';
+      if (g.total > g.findings.length) { h += '<div class="muted">… ' + (g.total - g.findings.length) + ' more</div>'; }
+    }
     $('last').innerHTML = h;
   });
   vscode.postMessage({ type: 'ready' });

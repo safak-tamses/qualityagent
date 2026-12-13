@@ -19,6 +19,10 @@ pub struct FeedbackFinding {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remediation: Option<String>,
     pub introduced_by_current_session: bool,
+    /// Aynı konumda aynı sorunu bildiren diğer provider'ların kural kimlikleri
+    /// (bulgu korelasyonu, platform §12.2). Agent'a tek görev olarak gider.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also_reported_as: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
