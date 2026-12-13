@@ -88,6 +88,7 @@ class CoreClient(private val home: File = defaultHome()) {
 
     /** Kayıtlı doğrulayıcılar ve sağlık durumları (`GET /capabilities`). */
     fun capabilities(): JsonObject = call("GET", "/capabilities", null, 15).asJsonObject
+    fun metrics(days: Int = 30): JsonObject = call("GET", "/metrics?days=$days", null, 5).asJsonObject
 
     @Volatile private var lastArgs: List<String>? = null
 

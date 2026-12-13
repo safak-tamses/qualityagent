@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import {
-  AGENT_CHOICES, HOOK_TARGETS, adaptersFor, bufferInSync, groupFindings, hookInstallsFor, hookTargetFor, readSwitch, serveArgs, validLlmUrl, validatorLabel, wantsGateway, writeSwitch,
+  AGENT_CHOICES, HOOK_TARGETS, adaptersFor, bufferInSync, groupFindings, hookInstallsFor, metricsSummary, hookTargetFor, readSwitch, serveArgs, validLlmUrl, validatorLabel, wantsGateway, writeSwitch,
 } from "../logic";
 
 const sha = (b: Buffer) => crypto.createHash("sha256").update(b).digest("hex");
@@ -99,4 +99,15 @@ test("findings are grouped per validator, most severe first", () => {
   assert.equal(sonar.findings[0].where, "a.js:4");
   assert.equal(sonar.findings[0].severity, "CRITICAL");
   assert.equal(validatorLabel("custom"), "custom");
+});
+
+test("metrics summary is short and hidden until there is data", () => {
+  assert.equal(metricsSummary(undefined), undefined);
+  const base = { verifiedTurns: 0, catchRate: 0, sessionsWithFail: 0, autoFixedSessions: 0, autoFixRate: 0, avgRepairRounds: 0, topRules: [] };
+  assert.equal(metricsSummary(base), undefined);
+  assert.equal(
+    metricsSummary({ ...base, verifiedTurns: 88, catchRate: 0.545, sessionsWithFail: 29, autoFixedSessions: 21, autoFixRate: 0.724, avgRepairRounds: 1.29, topRules: [{ rule: "javascript:S4790", count: 14 }] }),
+    "88 checks · blocked 55% · fixed by the assistant 72% (21/29, avg 1.3 rounds) · top rule javascript:S4790 (14)",
+  );
+  assert.equal(metricsSummary({ ...base, verifiedTurns: 3, catchRate: 0 }), "3 checks · blocked 0%");
 });

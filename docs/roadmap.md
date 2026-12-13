@@ -115,7 +115,7 @@ Phase 5'in kalan işleri ve ilk ticari sürüm için gerekenler, öncelik sıras
 | 5 | **Copilot CLI uçtan uca doğrulaması** | Matristeki son açık hücre | P5 |
 | 6 | **Güvence seviyesi zorlaması**: connected mode'u zorunlu kılan kurumsal policy; SQL injection gibi yerel analizde görünmeyen kural sınıfları için uyarı | [Bilinen sınır](security.md#7-bilinen-sınırlar) | P5 → Faz 4 |
 | 7 | **Onay ve waiver akışı**: ✅ bulgu bazında waiver (taban commit'ten okunur, süreli, onaylayanlı, `WAIVED` kararı) | Kurumsal süreç | Faz 5 |
-| 8 | **Ölçüm paneli**: oturum başına tur sayısı, yakalanan kural dağılımı, PASS oranı | Ürünün değerini göstermek | Faz 7'ye hazırlık |
+| 8 | **Ölçüm paneli**: ✅ `qualityagent metrics`, `/v1/metrics`, iki IDE panelinde 30 günlük özet (yakalama ve otomatik düzeltme oranı, düzeltme turu, en sık kurallar, doğrulayıcı süreleri) | Ürünün değerini göstermek | Faz 7'ye hazırlık |
 
 ## 5. Platform fazları
 
@@ -206,6 +206,10 @@ Hedeflenen ticari paketleme (taslak):
 | **Kaçak oranı** | PASS alan ama sonradan CI ya da sunucu analizinde bulgu çıkan değişikliklerin oranı |
 | **Ek gecikme** | Agent turu başına gate'in eklediği süre (p50 / p95) |
 | **UNKNOWN oranı** | Kanıt eksikliği yüzünden karar verilemeyen doğrulamalar; altyapı sağlığının göstergesi |
+
+Kaçak oranı dışındaki ölçütler yerel audit kayıtlarından hesaplanır: `qualityagent metrics`
+(`--json` ile makine okunur; şema `schemas/api/metrics.schema.json`). Ölçümler kod ya da bulgu
+mesajı içermez. Kaçak oranı sonraki CI/sunucu analizinin sonucunu gerektirir; control plane ile gelir.
 
 ## 8. Açık riskler
 

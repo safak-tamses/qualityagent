@@ -182,7 +182,7 @@ hiç kontrol edilmeden yazılır.
 ## 5. CLI ile kullanım
 
 ```text
-qualityagent serve [--provider auto|sonar|pattern|none]
+qualityagent serve [--provider auto|sonar|secrets|sast|sca|pattern|none]
                    [--gateway-upstream URL --gateway-workspace DIR --gateway-key-env NAME]
                    [--runtime-llm URL --runtime-model NAME]
 qualityagent status
@@ -195,6 +195,10 @@ qualityagent run "<görev>" [--path .] [--max-steps N]       # Managed Runtime
 qualityagent cancel <id> | cleanup <id> | stop
 qualityagent secret set <NAME> | secret status <NAME>
 qualityagent doctor [PATH]
+qualityagent ci [--base main] [--sarif out.sarif]  # PR/merge gate (docs/ci.md)
+qualityagent waiver add|list                     # bulgu istisnaları (docs/configuration.md)
+qualityagent metrics [--days 30] [--json]        # yakalama/otomatik düzeltme oranı, kurallar, süreler
+qualityagent sbom [-o sbom.cdx.json]             # CycloneDX SBOM (docs/validators.md)
 qualityagent schema [--out schemas]
 
 qa-hook install claude-code|copilot|copilot-cli <repo>

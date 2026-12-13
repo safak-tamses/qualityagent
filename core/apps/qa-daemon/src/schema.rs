@@ -24,6 +24,7 @@ pub fn write_all(out: &Path) -> Result<()> {
         ("api/session-view", schema_for!(qa_ipc::SessionView)),
         ("api/promote-request", schema_for!(qa_ipc::PromoteRequest)),
         ("api/capabilities-response", schema_for!(qa_ipc::CapabilitiesResponse)),
+        ("api/metrics", schema_for!(qa_domain::Metrics)),
         ("providers/validator-request", schema_for!(qa_provider_command::Request)),
         ("providers/validator-response", schema_for!(qa_provider_command::Response)),
         ("policies/waivers", schema_for!(qa_policy::waivers::WaiverFile)),

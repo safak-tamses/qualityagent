@@ -90,10 +90,27 @@ private val VALIDATOR_LABELS = mapOf(
     "sonarqube-ide" to "SonarQube for IDE",
     "secrets" to "Secret detection",
     "sast" to "SAST (OpenGrep / Semgrep)",
+    "sca" to "Dependencies (OSV-Scanner)",
     "pattern" to "Pattern rules",
 )
 
 fun validatorLabel(id: String) = VALIDATOR_LABELS[id] ?: id
+
+/** Panelin "son 30 gün" satırı (`/v1/metrics`); henüz doğrulanmış tur yoksa `null`. VS Code ile aynı metin. */
+fun metricsSummary(m: JsonObject?): String? {
+    val turns = m?.get("verifiedTurns")?.asLong ?: return null
+    if (turns == 0L) return null
+    fun pct(x: Double) = "${Math.round(x * 100)}%"
+    val failed = m["sessionsWithFail"]?.asLong ?: 0
+    var s = "$turns checks · blocked ${pct(m["catchRate"]?.asDouble ?: 0.0)}"
+    if (failed > 0) {
+        val rounds = String.format(java.util.Locale.ROOT, "%.1f", m["avgRepairRounds"]?.asDouble ?: 0.0)
+        s += " · fixed by the assistant ${pct(m["autoFixRate"]?.asDouble ?: 0.0)} (${m["autoFixedSessions"]?.asLong ?: 0}/$failed, avg $rounds rounds)"
+    }
+    val top = m.getAsJsonArray("topRules")?.firstOrNull()?.asJsonObject
+    if (top != null) s += " · top rule ${top["rule"].asString} (${top["count"].asLong})"
+    return s
+}
 
 data class FindingRow(val rule: String, val severity: String, val message: String, val where: String)
 data class FindingGroup(val provider: String, val label: String, val total: Int, val findings: List<FindingRow>)

@@ -11,6 +11,7 @@
 mod ci;
 mod client;
 mod doctor;
+mod metrics;
 mod schema;
 mod serve;
 mod server;
@@ -119,6 +120,12 @@ enum Cmd {
     /// Bulgu istisnaları (`.qualityagent-waivers.yaml`): ekle ve listele.
     #[command(subcommand)]
     Waiver(WaiverCmd),
+    /// Ürün ölçütleri: yakalama ve otomatik düzeltme oranı, düzeltme turu, en sık kurallar, süreler.
+    Metrics {
+        /// Son N gün (varsayılan 30; 0 = bütün kayıtlar).
+        #[arg(long, default_value_t = 30)]
+        days: u32,
+    },
     /// Lockfile'lardan CycloneDX 1.5 SBOM üretir (dış araç gerekmez).
     Sbom {
         #[arg(default_value = ".")]
@@ -393,6 +400,7 @@ fn main() -> Result<()> {
             expires: &expires,
         }),
         Cmd::Waiver(WaiverCmd::List { path }) => waiver::list(&path, json),
+        Cmd::Metrics { days } => metrics::run(&home, days, json),
         Cmd::Sbom { path, out } => {
             let root = qa_provider_sca::sbom::root_of(&path);
             let bom = qa_provider_sca::sbom::cyclonedx(&root, env!("CARGO_PKG_VERSION"));

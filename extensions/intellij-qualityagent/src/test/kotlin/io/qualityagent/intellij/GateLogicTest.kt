@@ -69,4 +69,14 @@ class GateLogicTest {
         assertEquals("a.js:4", groups[1].findings[0].where)
         assertEquals("CRITICAL", groups[1].findings[0].severity)
     }
+
+    @Test
+    fun metricsSummaryMatchesVsCode() {
+        assertEquals(null, metricsSummary(null))
+        val m = com.google.gson.JsonParser.parseString(
+            """{"verifiedTurns":88,"catchRate":0.545,"sessionsWithFail":29,"autoFixedSessions":21,"autoFixRate":0.724,"avgRepairRounds":1.29,"topRules":[{"rule":"javascript:S4790","count":14}]}""",
+        ).asJsonObject
+        assertEquals("88 checks · blocked 55% · fixed by the assistant 72% (21/29, avg 1.3 rounds) · top rule javascript:S4790 (14)", metricsSummary(m))
+        assertEquals(null, metricsSummary(com.google.gson.JsonParser.parseString("""{"verifiedTurns":0}""").asJsonObject))
+    }
 }

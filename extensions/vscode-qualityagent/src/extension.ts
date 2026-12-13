@@ -16,7 +16,7 @@ import * as util from "util";
 import { DaemonManager } from "./daemon";
 import {
   AGENT_CHOICES, AGENTS, AgentChoice, GateSwitch, HOOK_TARGETS, LLM_KEY_SECRET, adaptersFor, bufferInSync, hookInstallsFor, hookTargetFor,
-  groupFindings, readSwitch, serveArgs, validLlmUrl, validatorLabel, writeSwitch,
+  groupFindings, metricsSummary, readSwitch, serveArgs, validLlmUrl, validatorLabel, writeSwitch,
 } from "./logic";
 import { GatePanel, PanelMessage, PanelState } from "./panel";
 
@@ -173,7 +173,9 @@ async function panelState(): Promise<PanelState> {
   const { sonar, validators, tokenMissing } = await validatorStatus(running);
   if (tokenMissing) { problems.push({ text: "Sonar token is not set.", action: { id: "setToken", label: "Set token" } }); }
   let last: PanelState["last"];
+  let metrics: string | undefined;
   if (running) {
+    try { metrics = metricsSummary(await client.metrics(30)); } catch { /* eski daemon: ölçüm yok */ }
     const wanted = adaptersFor(sw.agent);
     const s = (await mySessions()).find((x) => wanted.includes(x.agent.adapter));
     if (s) {
@@ -191,7 +193,7 @@ async function panelState(): Promise<PanelState> {
     agent: sw.agent, enabled: sw.enabled, busy: applying, error: lastError, problems,
     daemon: running ? "running" : "stopped", sonar, validators,
     llmUrl: cfg<string>("localLlm.url") ?? "", llmKeySet: extCtx.globalState.get<boolean>("llmKeySet") ?? false,
-    gatewayUrl: readRuntime(homeDir(cfg<string>("home")))?.gatewayUrl, last,
+    gatewayUrl: readRuntime(homeDir(cfg<string>("home")))?.gatewayUrl, last, metrics,
   };
 }
 

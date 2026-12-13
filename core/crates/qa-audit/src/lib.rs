@@ -223,6 +223,30 @@ impl Store {
         self.one("SELECT json FROM baseline_cache WHERE key = ?1", params![key])
     }
 
+    /// Ürün ölçütleri: `since` (RFC 3339) sonrasındaki kararlar ve bu kararların oturumları.
+    pub fn metrics(&self, since: Option<&str>) -> Result<Metrics, StoreError> {
+        let since_s = since.unwrap_or("");
+        let decisions: Vec<GateDecision> =
+            self.many("SELECT json FROM decisions WHERE evaluated_at >= ?1 ORDER BY evaluated_at, rowid", params![since_s])?;
+        let ids: std::collections::BTreeSet<&str> = decisions.iter().map(|d| d.session_id.as_str()).collect();
+        let sessions: Vec<QualitySession> = self
+            .many::<QualitySession>("SELECT json FROM sessions WHERE updated_at >= ?1", params![since_s])?
+            .into_iter()
+            .chain(ids.iter().filter_map(|id| self.get_session(&SessionId((*id).to_owned())).ok().flatten()))
+            .fold(Vec::new(), |mut v, s| {
+                if !v.iter().any(|x: &QualitySession| x.id == s.id) {
+                    v.push(s);
+                }
+                v
+            });
+        let analyses: Vec<AnalysisResult> = self
+            .many::<AnalysisResult>("SELECT json FROM analyses", [])?
+            .into_iter()
+            .filter(|a| a.started_at.0.as_str() >= since_s)
+            .collect();
+        Ok(Metrics::compute(since.map(str::to_owned), &sessions, &decisions, &analyses))
+    }
+
     fn one<T: DeserializeOwned>(&self, sql: &str, p: impl rusqlite::Params) -> Result<Option<T>, StoreError> {
         self.with(|c| {
             let s: Option<String> = c.query_row(sql, p, |r| r.get(0)).optional()?;
@@ -308,5 +332,30 @@ mod tests {
         let s = session();
         Store::open(&p).unwrap().upsert_session(&s).unwrap();
         assert!(Store::open(&p).unwrap().get_session(&s.id).unwrap().is_some());
+    }
+
+    #[test]
+    fn metrics_cover_decisions_since_the_given_time() {
+        let st = Store::in_memory().unwrap();
+        let s = session();
+        st.upsert_session(&s).unwrap();
+        let d = |at: &str, outcome| GateDecision {
+            id: DecisionId::generate(),
+            session_id: s.id.clone(),
+            snapshot_id: SnapshotId("x".into()),
+            outcome,
+            reasons: vec![],
+            blocking_findings: vec![],
+            evaluated_at: Timestamp(at.into()),
+        };
+        st.save_decision(&d("2026-01-01T00:00:00Z", GateOutcome::Fail)).unwrap();
+        st.save_decision(&d("2026-12-01T00:00:00Z", GateOutcome::Fail)).unwrap();
+        st.save_decision(&d("2026-12-02T00:00:00Z", GateOutcome::Pass)).unwrap();
+        let all = st.metrics(None).unwrap();
+        assert_eq!((all.verified_turns, all.auto_fixed_sessions, all.avg_repair_rounds), (3, 1, 2.0));
+        assert_eq!(all.by_adapter["claude-code"].total(), 3);
+        let recent = st.metrics(Some("2026-11-01T00:00:00Z")).unwrap();
+        assert_eq!((recent.verified_turns, recent.avg_repair_rounds), (2, 1.0));
+        assert_eq!(recent.sessions, 1);
     }
 }

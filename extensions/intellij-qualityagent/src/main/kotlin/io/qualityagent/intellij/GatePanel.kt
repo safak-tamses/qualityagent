@@ -201,7 +201,7 @@ class GatePanel(private val project: Project) : JPanel(BorderLayout()) {
     private data class LastCheck(val agent: String, val state: String, val outcome: String?, val repairs: String, val groups: List<FindingGroup>)
     private data class View(
         val sw: GateSwitch, val problems: List<String>, val running: Boolean, val validators: List<Validator>,
-        val gatewayUrl: String?, val last: LastCheck?,
+        val gatewayUrl: String?, val last: LastCheck?, val metrics: String?,
     )
 
     private fun collect(): View {
@@ -234,7 +234,8 @@ class GatePanel(private val project: Project) : JPanel(BorderLayout()) {
                 )
             }
         }
-        return View(sw, problems, running, validators, QualityAgent.client.runtime()?.gatewayUrl, last)
+        val metrics = if (!running) null else try { metricsSummary(QualityAgent.client.metrics(30)) } catch (_: Exception) { null }
+        return View(sw, problems, running, validators, QualityAgent.client.runtime()?.gatewayUrl, last, metrics)
     }
 
     private fun render(v: View) {
@@ -272,6 +273,7 @@ class GatePanel(private val project: Project) : JPanel(BorderLayout()) {
                 if (g.total > g.findings.size) last.add(left(JBLabel("  … ${g.total - g.findings.size} more")))
             }
         }
+        v.metrics?.let { last.add(left(JBLabel("<html>Last 30 days: ${esc(it)}</html>").apply { foreground = UIUtil.getContextHelpForeground() })) }
         revalidate(); repaint()
     }
 

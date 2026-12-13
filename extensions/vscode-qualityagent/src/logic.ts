@@ -133,11 +133,34 @@ export const VALIDATOR_LABELS: Record<string, string> = {
   "sonarqube-ide": "SonarQube for IDE",
   secrets: "Secret detection",
   sast: "SAST (OpenGrep / Semgrep)",
+  sca: "Dependencies (OSV-Scanner)",
   pattern: "Pattern rules",
 };
 
 export function validatorLabel(id: string): string {
   return VALIDATOR_LABELS[id] ?? id;
+}
+
+export interface MetricsLike {
+  verifiedTurns: number;
+  catchRate: number;
+  sessionsWithFail: number;
+  autoFixedSessions: number;
+  autoFixRate: number;
+  avgRepairRounds: number;
+  topRules: { rule: string; count: number }[];
+}
+
+/** Panelin "son 30 gün" satırı; henüz doğrulanmış tur yoksa `undefined`. */
+export function metricsSummary(m: MetricsLike | undefined): string | undefined {
+  if (!m || m.verifiedTurns === 0) { return undefined; }
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
+  let s = `${m.verifiedTurns} checks · blocked ${pct(m.catchRate)}`;
+  if (m.sessionsWithFail > 0) {
+    s += ` · fixed by the assistant ${pct(m.autoFixRate)} (${m.autoFixedSessions}/${m.sessionsWithFail}, avg ${m.avgRepairRounds.toFixed(1)} rounds)`;
+  }
+  if (m.topRules.length > 0) { s += ` · top rule ${m.topRules[0].rule} (${m.topRules[0].count})`; }
+  return s;
 }
 
 export interface FindingLike {

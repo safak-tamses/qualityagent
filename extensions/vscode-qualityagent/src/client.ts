@@ -4,6 +4,7 @@ import * as fs from "fs";
 import * as http from "http";
 import * as os from "os";
 import * as path from "path";
+import type { MetricsLike } from "./logic";
 
 export interface RuntimeInfo { port: number; token: string; pid: number; version: string; gatewayUrl?: string }
 
@@ -80,6 +81,7 @@ export class CoreClient {
   }
   health(): Promise<{ status: string }> { return this.request("GET", "/health", undefined, 2000); }
   capabilities(): Promise<{ version: string; providers: ProviderStatus[] }> { return this.request("GET", "/capabilities", undefined, 15000); }
+  metrics(days = 30): Promise<MetricsLike> { return this.request("GET", `/metrics?days=${days}`, undefined, 5000); }
   shutdown(): Promise<unknown> { return this.request("POST", "/shutdown", {}, 3000); }
   sessions(limit = 50): Promise<QualitySession[]> { return this.request("GET", `/sessions?limit=${limit}`); }
   session(id: string): Promise<SessionView> { return this.request("GET", `/sessions/${id}`); }

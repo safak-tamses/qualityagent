@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Metrics",
+  "type": "object",
+  "properties": {
+    "autoFixRate": {
+      "description": "Otomatik düzeltme oranı: `auto_fixed_sessions / sessions_with_fail`.",
+      "type": "number",
+      "format": "double"
+    },
+    "autoFixedSessions": {
+      "description": "FAIL sonrası insan müdahalesi olmadan PASS/WAIVED'a ulaşan oturumlar.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "avgRepairRounds": {
+      "description": "Otomatik düzeltilen oturumlarda PASS'e kadar geçen ortalama FAIL turu.",
+      "type": "number",
+      "format": "double"
+    },
+    "byAdapter": {
+      "description": "Adapter (agent) başına karar sayıları.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/OutcomeCounts"
+      }
+    },
+    "catchRate": {
+      "description": "Yakalama oranı: FAIL kararlarının bütün kararlara oranı.",
+      "type": "number",
+      "format": "double"
+    },
+    "categories": {
+      "description": "Engelleyen bulguların kategorilere dağılımı.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0
+      }
+    },
+    "outcomes": {
+      "$ref": "#/$defs/OutcomeCounts"
+    },
+    "promotedSessions": {
+      "description": "Değişikliği ana çalışma alanına aktarılan oturumlar.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "providers": {
+      "description": "Doğrulayıcı başına analiz süreleri.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/ProviderLatency"
+      }
+    },
+    "sessions": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "sessionsWithFail": {
+      "description": "En az bir FAIL alan oturumlar.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "since": {
+      "description": "Dahil edilen ilk karar zamanı (RFC 3339); `None` = bütün kayıtlar.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "topRules": {
+      "description": "En sık engelleyen kurallar (azalan).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RuleCount"
+      }
+    },
+    "unknownReasons": {
+      "description": "UNKNOWN kararlarının nedenleri.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0
+      }
+    },
+    "verifiedTurns": {
+      "description": "Doğrulanan agent turları (gate kararı sayısı).",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "sessions",
+    "promotedSessions",
+    "verifiedTurns",
+    "outcomes",
+    "catchRate",
+    "sessionsWithFail",
+    "autoFixedSessions",
+    "autoFixRate",
+    "avgRepairRounds",
+    "topRules",
+    "categories",
+    "unknownReasons",
+    "byAdapter",
+    "providers"
+  ],
+  "$defs": {
+    "OutcomeCounts": {
+      "type": "object",
+      "properties": {
+        "fail": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "pass": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "unknown": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "waived": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "pass",
+        "fail",
+        "unknown",
+        "waived"
+      ]
+    },
+    "ProviderLatency": {
+      "type": "object",
+      "properties": {
+        "analyses": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "maxMs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "p50Ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "p95Ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "analyses",
+        "p50Ms",
+        "p95Ms",
+        "maxMs"
+      ]
+    },
+    "RuleCount": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "provider": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "rule",
+        "count"
+      ]
+    }
+  }
+}

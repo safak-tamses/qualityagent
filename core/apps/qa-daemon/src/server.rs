@@ -62,6 +62,7 @@ async fn auth(State(st): State<AppState>, req: Request, next: Next) -> Response 
 pub fn router(st: AppState) -> Router {
     let api = Router::new()
         .route("/capabilities", get(capabilities))
+        .route("/metrics", get(metrics))
         .route("/sessions", post(create_session).get(list_sessions))
         .route("/sessions/{id}", get(get_session))
         .route("/sessions/{id}/events", post(session_event).get(session_events))
@@ -133,6 +134,17 @@ struct ListQuery {
 
 async fn list_sessions(State(st): State<AppState>, Query(q): Query<ListQuery>) -> ApiResult<Vec<qa_domain::QualitySession>> {
     Ok(Json(st.orch.list(q.limit.unwrap_or(50))?))
+}
+
+#[derive(serde::Deserialize)]
+struct MetricsQuery {
+    /// Son N gün; verilmezse bütün kayıtlar.
+    days: Option<u32>,
+}
+
+async fn metrics(State(st): State<AppState>, Query(q): Query<MetricsQuery>) -> ApiResult<qa_domain::Metrics> {
+    let since = q.days.map(crate::metrics::since_days);
+    Ok(Json(st.orch.store().metrics(since.as_deref()).map_err(OrchestratorError::from)?))
 }
 
 async fn get_session(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult<SessionView> {

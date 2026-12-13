@@ -21,6 +21,8 @@ export interface PanelState {
   llmKeySet: boolean;
   gatewayUrl?: string;
   last?: { state: string; outcome?: string; groups: FindingGroup[]; repairs: string; agent: string };
+  /** Son 30 günün özeti (`qualityagent metrics`). */
+  metrics?: string;
 }
 
 export type PanelMessage =
@@ -124,6 +126,7 @@ function html(nonce: string): string {
   <div class="row"><span id="dDaemon" class="dot idle"></span><span id="tDaemon"></span></div>
   <div id="validators"></div>
   <div id="last"></div>
+  <div id="metrics" class="muted hidden" style="margin-top:8px"></div>
 
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
@@ -161,6 +164,8 @@ function html(nonce: string): string {
     $('tDaemon').textContent = state.daemon === 'running' ? 'QualityAgent running' : 'QualityAgent stopped';
     const vs = state.validators.length ? state.validators : [{ label: 'Validators', ok: false, text: state.sonar.text, idle: state.daemon !== 'running' }];
     $('validators').innerHTML = vs.map((v) => '<div class="row"><span class="dot ' + (v.ok ? 'ok' : (v.idle ? 'idle' : 'bad')) + '"></span><span>' + esc(v.label) + ' <span class="muted">' + esc(v.text) + '</span></span></div>').join('');
+    $('metrics').classList.toggle('hidden', !state.metrics);
+    $('metrics').textContent = state.metrics ? 'Last 30 days: ' + state.metrics : '';
     const l = state.last;
     if (!l) { $('last').innerHTML = '<div class="muted" style="margin-top:6px">No AI changes checked yet.</div>'; return; }
     const icon = (l.outcome === 'PASS' || l.outcome === 'WAIVED') ? 'ok' : (l.outcome === 'FAIL' || l.outcome === 'UNKNOWN' ? 'bad' : 'idle');
