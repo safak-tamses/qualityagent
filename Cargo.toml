@@ -31,6 +31,7 @@ members = [
     "providers/coverage",
     "providers/architecture",
     "providers/api-compat",
+    "providers/iac",
     "tools/qa-spike",
 ]
 
@@ -63,6 +64,7 @@ qa-provider-sca = { path = "providers/sca" }
 qa-provider-coverage = { path = "providers/coverage" }
 qa-provider-architecture = { path = "providers/architecture" }
 qa-provider-api-compat = { path = "providers/api-compat" }
+qa-provider-iac = { path = "providers/iac" }
 qa-llm-gateway = { path = "adapters/llm-gateway" }
 
 # dış bağımlılıklar

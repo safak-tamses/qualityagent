@@ -128,6 +128,16 @@ pub fn run(home: &Path, path: &Path, json: bool) -> Result<()> {
         )),
         None => c.push(warn("sca engine", "osv-scanner not found: dependency vulnerabilities are not checked")),
     }
+    let iac = qa_provider_iac::IacConfig { home: Some(home.to_owned()), ..Default::default() }.from_env();
+    match qa_provider_iac::find_engine(&iac) {
+        Some(bin) => c.push(ok("iac engine", format!("trivy: {}", bin.display()))),
+        None if required.iter().any(|r| r == "iac") => c.push(fail(
+            "iac engine",
+            "policy requires `iac` but trivy is not installed: every decision will be UNKNOWN \
+             (install it from trivy.dev, or put the binary in ~/.qualityagent/bin)",
+        )),
+        None => c.push(warn("iac engine", "trivy not found: container and IaC misconfigurations are not checked")),
+    }
     match crate::serve::user_config(home) {
         Ok(_) => c.push(ok("user config", home.join("config.yaml").display().to_string())),
         Err(e) => c.push(fail("user config", e.to_string())),

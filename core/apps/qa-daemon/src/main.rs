@@ -80,7 +80,7 @@ enum Cmd {
         base: String,
         #[arg(default_value = ".")]
         path: PathBuf,
-        /// Doğrulayıcılar: auto | secrets | sast | pattern (virgülle birden fazla).
+        /// Doğrulayıcılar: auto | secrets | sast | sca | iac | pattern (virgülle birden fazla).
         #[arg(long, default_value = "auto")]
         provider: String,
         /// Zorunlu doğrulayıcıları policy'nin yerine bu liste ile belirler (ör. secrets,sast).
@@ -101,7 +101,7 @@ enum Cmd {
     },
     /// Agent'lar için MCP sunucusu (stdio): check_changes, gate_status, effective_policy, quality_metrics.
     Mcp {
-        /// Doğrulayıcılar: auto | secrets | sast | sca | pattern (virgülle birden fazla).
+        /// Doğrulayıcılar: auto | secrets | sast | sca | iac | pattern (virgülle birden fazla).
         #[arg(long, default_value = "auto")]
         provider: String,
         /// Doğrulayıcı başına zaman aşımı (sn).

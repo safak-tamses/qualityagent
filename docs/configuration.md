@@ -282,7 +282,7 @@ Dosya yoksa gate tüm adapter'lar için açıktır. Ayrıntılar:
 |---|---|
 | `QUALITYAGENT_HOME` | `~/.qualityagent` yerine kullanılacak durum dizini |
 | `QUALITYAGENT_ORG_POLICY` | Kurum policy dosyasının yolu (sistem yolundan önce gelir) |
-| `QA_SAST_BIN`, `QA_OSV_BIN`, `QA_OSV_ARGS` | SAST ve SCA motorlarının yolu; OSV-Scanner ek argümanları |
+| `QA_SAST_BIN`, `QA_OSV_BIN`, `QA_OSV_ARGS`, `QA_TRIVY_BIN`, `QA_TRIVY_ARGS` | SAST, SCA ve container/IaC motorlarının yolu ve ek argümanları |
 | `QUALITYAGENT_NO_AUTOSTART` | `qa-hook`'un daemon'ı otomatik başlatmasını kapatır |
 | `SONARQUBE_TOKEN` | Connected mode token'ı (anahtar zincirinden de okunur) |
 | `QUALITYAGENT_LLM_API_KEY` | Panelden girilen LLM API anahtarının adı |

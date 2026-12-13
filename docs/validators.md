@@ -266,3 +266,18 @@ Dış araç gerektirmez: git'in izlediği lockfile'lar (`Cargo.lock`, `package-l
 Python paketi) envantere girmez. Her bileşen purl taşır ve hangi lockfile'dan geldiği
 `qualityagent:lockfile` özelliğinde yazılıdır. Çıktı OSV-Scanner, Dependency-Track ve benzeri
 araçlarca okunabilir.
+
+## 4. Container ve IaC (`iac`)
+
+`iac` doğrulayıcısı [Trivy](https://trivy.dev)'nin yapılandırma taramasını (`trivy config`) çalıştırır:
+Dockerfile/Containerfile, Kubernetes manifestleri, Helm, Terraform, CloudFormation ve Azure ARM/Bicep.
+
+- Yalnızca değişen container/IaC dosyalarındaki sonuçlar alınır; bulgular baseline'a göre
+  değerlendirilir (tabandaki yapılandırma hatası değişikliği engellemez).
+- Önem: CRITICAL → critical, HIGH → major, MEDIUM → minor, LOW → info. Trivy'nin `Resolution` alanı
+  ve kural bağlantısı agent'a düzeltme ipucu olarak gider.
+- Motor `~/.qualityagent/bin`, PATH ya da `QA_TRIVY_BIN` ile bulunur; `QA_TRIVY_ARGS` ek argümanlardır
+  (ör. kontrol paketini güncellememek için `--skip-check-update`). `auto` modu doğrulayıcıyı yalnızca
+  Trivy kuruluysa kaydeder; zorunlu tutmak için `requiredProviders: [iac]`.
+- `qualityagent doctor` Trivy'nin bulunup bulunmadığını gösterir.
+

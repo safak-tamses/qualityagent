@@ -8,6 +8,7 @@ use qa_llm_gateway::{FinalSignal, Gateway, GatewayConfig};
 use qa_orchestrator::Orchestrator;
 use qa_policy::ProjectConfig;
 use qa_provider::{ProviderRegistry, pattern::PatternProvider};
+use qa_provider_iac::{IacConfig, IacProvider};
 use qa_provider_sast::{SastConfig, SastProvider};
 use qa_provider_sca::{ScaConfig, ScaProvider};
 use qa_provider_secrets::SecretsProvider;
@@ -21,7 +22,7 @@ pub struct ServeArgs {
     /// API portu (0 = otomatik). Her zaman 127.0.0.1'e bağlanır.
     #[arg(long, default_value_t = 0)]
     pub port: u16,
-    /// Analyzer provider'ları: auto | sonar | secrets | sast | sca | pattern | none (virgülle birden fazla).
+    /// Analyzer provider'ları: auto | sonar | secrets | sast | sca | iac | pattern | none (virgülle birden fazla).
     /// `auto` = Sonar (config `sonar.provider: none` değilse) + yerleşik secret taraması
     /// + SAST (OpenGrep/Semgrep kuruluysa).
     #[arg(long, default_value = "auto")]
@@ -109,6 +110,10 @@ fn sca_config(args: &ServeArgs) -> ScaConfig {
     ScaConfig { home: Some(qa_ipc::home_dir()), timeout: args.analysis_timeout.map(Duration::from_secs), ..Default::default() }.from_env()
 }
 
+fn iac_config(args: &ServeArgs) -> IacConfig {
+    IacConfig { home: Some(qa_ipc::home_dir()), timeout: args.analysis_timeout.map(Duration::from_secs), ..Default::default() }.from_env()
+}
+
 fn providers(spec: &str, cfg: &ProjectConfig, args: &ServeArgs) -> ProviderRegistry {
     let mut reg = ProviderRegistry::new();
     for p in spec.split(',').map(str::trim) {
@@ -118,6 +123,7 @@ fn providers(spec: &str, cfg: &ProjectConfig, args: &ServeArgs) -> ProviderRegis
             "secrets" => reg.register(Arc::new(SecretsProvider::new())),
             "sast" => reg.register(Arc::new(SastProvider::new(sast_config(args)))),
             "sca" => reg.register(Arc::new(ScaProvider::new(sca_config(args)))),
+            "iac" => reg.register(Arc::new(IacProvider::new(iac_config(args)))),
             "auto" => {
                 // Secret taraması harici araç gerektirmez; her zaman açıktır (platform Tier 0).
                 reg.register(Arc::new(SecretsProvider::new()));
@@ -134,6 +140,12 @@ fn providers(spec: &str, cfg: &ProjectConfig, args: &ServeArgs) -> ProviderRegis
                     reg.register(Arc::new(sca));
                 } else {
                     tracing::info!("osv-scanner bulunamadı; sca provider'ı kaydedilmedi");
+                }
+                let iac = IacProvider::new(iac_config(args));
+                if iac.engine_available() {
+                    reg.register(Arc::new(iac));
+                } else {
+                    tracing::info!("trivy bulunamadı; iac provider'ı kaydedilmedi");
                 }
                 // Analiz IDE'deki SonarQube for IDE'de yapılır: token yalnızca connected mode için gerekir,
                 // yoksa provider yerel köprü modunda çalışır (bkz. qa-provider-sonar).

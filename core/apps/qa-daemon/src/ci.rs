@@ -7,6 +7,7 @@ use qa_domain::GateOutcome;
 use qa_policy::{PolicyLayer, PolicyOverrides};
 use qa_provider::ProviderRegistry;
 use qa_provider::pattern::PatternProvider;
+use qa_provider_iac::{IacConfig, IacProvider};
 use qa_provider_sast::{SastConfig, SastProvider};
 use qa_provider_sca::{ScaConfig, ScaProvider};
 use qa_provider_secrets::SecretsProvider;
@@ -33,11 +34,13 @@ pub fn registry(spec: &str, home: &Path) -> ProviderRegistry {
     let mut reg = ProviderRegistry::new();
     let sast = || SastProvider::new(SastConfig { home: Some(home.to_owned()), ..Default::default() });
     let sca = || ScaProvider::new(ScaConfig { home: Some(home.to_owned()), ..Default::default() }.from_env());
+    let iac = || IacProvider::new(IacConfig { home: Some(home.to_owned()), ..Default::default() }.from_env());
     for p in spec.split(',').map(str::trim) {
         match p {
             "secrets" => reg.register(Arc::new(SecretsProvider::new())),
             "sast" => reg.register(Arc::new(sast())),
             "sca" => reg.register(Arc::new(sca())),
+            "iac" => reg.register(Arc::new(iac())),
             "pattern" => reg.register(Arc::new(PatternProvider::demo())),
             "auto" => {
                 reg.register(Arc::new(SecretsProvider::new()));
@@ -53,9 +56,15 @@ pub fn registry(spec: &str, home: &Path) -> ProviderRegistry {
                 } else {
                     eprintln!("! osv-scanner not found: dependency vulnerabilities are not checked");
                 }
+                let i = iac();
+                if i.engine_available() {
+                    reg.register(Arc::new(i));
+                } else {
+                    eprintln!("! trivy not found: container and IaC misconfigurations are not checked");
+                }
             }
             "" | "none" => {}
-            other => eprintln!("! unknown provider `{other}` ignored (ci supports auto, secrets, sast, sca, pattern)"),
+            other => eprintln!("! unknown provider `{other}` ignored (ci supports auto, secrets, sast, sca, iac, pattern)"),
         }
     }
     reg
