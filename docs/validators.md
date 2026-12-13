@@ -1,0 +1,111 @@
+# Doğrulayıcılar ve provider SDK'sı
+
+QualityAgent'ın gate kararı bir dizi **doğrulayıcının** (provider) kanıtına dayanır. Hepsi aynı
+sözleşmeyi uygular: değişen dosyaları alır, normalize bulgular ve analiz kapsamı döner. Gate,
+zorunlu doğrulayıcılardan biri çalışmazsa ya da bir dosyayı analiz etmezse `UNKNOWN` verir
+(fail-closed).
+
+| Kimlik | Tür | Kaynak | Ne yakalar |
+|---|---|---|---|
+| `sonarqube-ide` | Statik analiz | SonarQube for IDE (resmi MCP Server) | Sonar kural seti: hatalar, güvenlik açıkları, kod kokuları |
+| `secrets` | Secret taraması | Yerleşik | Bilinen token biçimleri, özel anahtarlar, sabit kimlik bilgileri |
+| `sast` | SAST | OpenGrep / Semgrep + QualityAgent kural paketi | SQL/komut/kod enjeksiyonu, zayıf hash, TLS, deserialization |
+| *depo tanımlı* | Build, test, harici | `.qualityagent/config.yaml` → `validators` | Derleme ve test hataları, kurum içi araçların bulguları |
+
+## 1. Depo doğrulayıcıları
+
+```yaml
+qualityagent:
+  validators:
+    - id: build
+      command: [npm, run, build]       # kabuk yok: program + argümanlar
+      whenChanged: [ts, tsx]           # yalnızca bu uzantılar değiştiğinde (boş = her zaman)
+    - id: unit-tests
+      command: [npm, test, --, --run]
+      category: test
+      severity: blocker
+    - id: acme-lint
+      protocol: qualityagent-v1        # harici doğrulayıcı sözleşmesi (bölüm 2)
+      command: [./tools/acme-lint, --qualityagent]
+      env: { ACME_PROFILE: strict }
+```
+
+| Alan | Varsayılan | Açıklama |
+|---|---|---|
+| `id` | — | Provider kimliği; `requiredProviders` içinde kullanılır. Yerleşik kimlikler (`secrets`, `sast`, `sonarqube-ide`) ezilemez |
+| `command` | — | Program ve argümanları. Göreli yollar (`./tools/x`) analiz edilen köke göre çözülür |
+| `protocol` | `exit-code` | `exit-code` ya da `qualityagent-v1` |
+| `severity` | `blocker` | `exit-code` bulgusunun önem derecesi |
+| `category` | `bug` | `exit-code` bulgusunun kategorisi |
+| `whenChanged` | `[]` | Uzantı listesi; eşleşen değişiklik yoksa doğrulayıcı "kapsam dışı" bildirir |
+| `env` | `{}` | Ek ortam değişkenleri |
+| `name` | `id` | Görünen ad |
+
+- Komut, analiz edilen kökte çalışır: Strict modda candidate worktree, CI'da checkout.
+  Süre sınırını orchestrator uygular ve zaman aşımında süreç öldürülür.
+- Doğrulayıcılar ana deponun konfigürasyonundan okunur, candidate'tan okunmaz. Agent kendi
+  çalışma alanında konfigürasyonu değiştirerek bir doğrulayıcıyı kapatamaz.
+- Policy zorunlu doğrulayıcı belirtmiyorsa depo doğrulayıcıları da zorunludur.
+- `qualityagent doctor`, her doğrulayıcının komutunun bulunup bulunmadığını kontrol eder.
+
+### `exit-code`: build ve test
+
+Sıfır dışı çıkış, proje kapsamlı (`path: "."`) tek bir engelleyen bulgu üretir. Kuralı
+`<id>:failed`, mesajı ise komut çıktısının son 30 satırıdır. Agent bu mesajla düzeltme turuna
+girer.
+
+Proje kapsamlı bulgular baseline'a göre değil, **"değişiklik sonrası geçmeli"** kuralıyla
+değerlendirilir: build ya da test kırıksa değişiklik aktarılmaz. Taban dal zaten kırıksa,
+`rule: build:failed` için süreli bir waiver eklenebilir ([configuration.md](configuration.md#4-bulgu-istisnaları-waiver)).
+
+## 2. Harici doğrulayıcı sözleşmesi (`qualityagent-v1`)
+
+Herhangi bir dilde yazılmış bir araç, stdin'den bir JSON istek okuyup stdout'a bir JSON yanıt
+yazarak QualityAgent'a doğrulayıcı olarak bağlanır. Şemalar:
+[`schemas/providers/validator-request.schema.json`](../schemas/providers/validator-request.schema.json),
+[`schemas/providers/validator-response.schema.json`](../schemas/providers/validator-response.schema.json).
+
+```json
+// stdin
+{ "protocol": "qualityagent-provider/v1", "root": "/abs/path", "files": ["src/a.py"], "snapshotId": "sha256:…" }
+```
+
+```json
+// stdout
+{
+  "toolVersion": "1.4.0",
+  "completed": true,
+  "analyzedFiles": ["src/a.py"],
+  "skippedFiles": [{ "path": "assets/logo.png", "reason": "binary", "notApplicable": true }],
+  "findings": [
+    { "ruleId": "acme:no-print", "message": "Use the logger instead of print()", "path": "src/a.py",
+      "line": 12, "severity": "major", "category": "code-quality", "remediation": "Replace with log.info()" }
+  ]
+}
+```
+
+| Kural | Davranış |
+|---|---|
+| Çıkış kodu sıfır değil, ya da stdout geçerli JSON değil | Provider hatası: gate `UNKNOWN` |
+| `completed: false` | Analiz eksik: gate `UNKNOWN` |
+| `analyzedFiles` verilmedi | İstekteki bütün dosyalar analiz edilmiş sayılır |
+| `analyzedFiles` istek dışı dosya içeriyor | Yok sayılır: araç kapsamı genişletemez |
+| `skippedFiles[].notApplicable: true` | Dosya bu aracın kapsamı dışında: eksik kanıt sayılmaz |
+| `skippedFiles[].notApplicable: false` | Dosya analiz edilemedi: gate `UNKNOWN` |
+| `path: "."` | Proje kapsamlı bulgu ("değişiklik sonrası geçmeli") |
+
+Bulgular diğer doğrulayıcılarınkiyle aynı hattan geçer: baseline karşılaştırması (yalnızca yeni
+sorunlar), aynı satırdaki bulguların birleştirilmesi, waiver'lar ve agent'a giden düzeltme görevi.
+
+En küçük örnek (Python):
+
+```python
+import json, sys
+req = json.load(sys.stdin)
+findings = []
+for f in req["files"]:
+    for i, line in enumerate(open(f"{req['root']}/{f}", errors="ignore"), 1):
+        if "print(" in line:
+            findings.append({"ruleId": "acme:no-print", "message": "print() found", "path": f, "line": i})
+print(json.dumps({"findings": findings}))
+```

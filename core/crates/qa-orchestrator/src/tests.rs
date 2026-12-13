@@ -755,3 +755,38 @@ async fn ci_waiver_applies_only_after_it_is_merged() {
     assert_eq!(r.decision.outcome, GateOutcome::Waived, "{:?}", r.decision.reasons);
     assert_eq!(r.exit_code(), 0);
 }
+
+// ---------------------------------------------------------------- build/test doğrulayıcıları
+
+const BUILD_VALIDATOR: &str = "validators:\n  - id: build\n    command: [sh, -c, \"if grep -rq BROKEN --include='*.js' .; then echo 'error TS2304: Cannot find name BROKEN' >&2; exit 2; fi\"]\n";
+
+#[tokio::test]
+async fn repository_build_validator_blocks_until_the_build_passes() {
+    let e = env_with(Some(BUILD_VALIDATOR), true);
+    let s = worktree_session(&e, "bv1");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("feature.js"), "export const x = BROKEN;\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "bv1", &cand).await;
+    let Directive::Continue { reason } = &r.directive else { panic!("{:?}", r.directive) };
+    assert!(reason.contains("build:failed") && reason.contains("Cannot find name BROKEN"), "{reason}");
+
+    fs::write(cand.join("feature.js"), "export const x = 1;\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "bv1", &cand).await;
+    let d = r.decision.unwrap();
+    assert_eq!(d.outcome, GateOutcome::Pass, "{:?}", d.reasons);
+    assert_eq!(r.state, Some(SessionState::Promoted));
+}
+
+#[tokio::test]
+async fn ci_runs_repository_validators_and_requires_them() {
+    let repo = ci_repo();
+    let p = repo.path();
+    fs::create_dir_all(p.join(".qualityagent")).unwrap();
+    fs::write(p.join(".qualityagent/config.yaml"), BUILD_VALIDATOR).unwrap();
+    fs::write(p.join("x.js"), "export const x = BROKEN;\n").unwrap();
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "feature"]);
+    let r = ci::run(p, "main", &ci_registry(), &QualityPolicy::default(), std::time::Duration::from_secs(30)).await.unwrap();
+    assert_eq!(r.decision.outcome, GateOutcome::Fail, "{:?}", r.decision.reasons);
+    assert!(r.findings.iter().any(|c| c.blocking && c.finding.source.rule_id == "build:failed"));
+}

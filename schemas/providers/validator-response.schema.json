@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Response",
+  "description": "`qualityagent-v1` yanıtı (stdout).",
+  "type": "object",
+  "properties": {
+    "analyzedFiles": {
+      "description": "Analiz edilen dosyalar. Verilmezse istekteki bütün dosyalar analiz edilmiş sayılır.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    },
+    "completed": {
+      "description": "`false`: analiz tamamlanmadı (gate UNKNOWN verir).",
+      "type": "boolean",
+      "default": true
+    },
+    "findings": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ResponseFinding"
+      }
+    },
+    "skippedFiles": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SkippedFile"
+      }
+    },
+    "toolVersion": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    }
+  },
+  "$defs": {
+    "FindingCategory": {
+      "description": "Bulgu kategorisi. Ana planın agent kataloğu kategorileriyle hizalıdır.",
+      "type": "string",
+      "enum": [
+        "code-quality",
+        "bug",
+        "vulnerability",
+        "security-hotspot",
+        "maintainability",
+        "reliability",
+        "security",
+        "test",
+        "other"
+      ]
+    },
+    "ResponseFinding": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "$ref": "#/$defs/FindingCategory",
+          "default": "code-quality"
+        },
+        "endLine": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
+        "line": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Köke göre yol; proje kapsamlı bulgu için `.`.",
+          "type": "string"
+        },
+        "remediation": {
+          "description": "Agent'a verilecek düzeltme ipucu.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "ruleId": {
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity",
+          "default": "major"
+        }
+      },
+      "required": [
+        "ruleId",
+        "message",
+        "path"
+      ]
+    },
+    "Severity": {
+      "description": "Araçtan bağımsız önem derecesi. Sıralama anlamlıdır (Info < ... < Blocker).",
+      "type": "string",
+      "enum": [
+        "info",
+        "minor",
+        "major",
+        "critical",
+        "blocker"
+      ]
+    },
+    "SkippedFile": {
+      "type": "object",
+      "properties": {
+        "notApplicable": {
+          "description": "Dosya bu provider'ın kapsamı dışında (ör. secrets taraması için ikili dosya).\n`true` ise gate dosyayı bu provider için \"analiz edilmedi\" saymaz; `false`\n(varsayılan) bir analiz eksiğidir ve fail-closed değerlendirilir.",
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ]
+    }
+  }
+}

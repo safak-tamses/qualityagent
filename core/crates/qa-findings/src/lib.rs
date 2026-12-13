@@ -157,7 +157,12 @@ pub fn compare(
         let baseline = baselines.get(&path);
         let has_baseline = baseline.is_some_and(|b| b.findings.is_some());
 
-        let m = if !touched {
+        // Proje kapsamlı bulgu (derleme/test hatası): değişiklik sonrası geçmesi gerekir; taban da
+        // kırıksa waiver ile kabul edilir.
+        let project = path == qa_domain::PROJECT_SCOPE;
+        let m = if project {
+            BaselineMatch::None
+        } else if !touched {
             // Değişmemiş dosyadaki bulgu: oturum getirmedi.
             BaselineMatch::Exact
         } else if !has_baseline {
@@ -177,6 +182,7 @@ pub fn compare(
         let in_changed_region = changed.is_some_and(|c| f.location.start_line.is_some_and(|l| c.line_changed(l)));
 
         let (blocking, reason) = match policy.new_issue_policy {
+            _ if project => (true, Some("project-check-failed".into())),
             NewIssuePolicy::ZeroIssuesInTouchedFiles if touched => (true, Some("touched-file".into())),
             _ => match m {
                 BaselineMatch::None => (true, Some("introduced-by-session".into())),

@@ -85,3 +85,7 @@ pub struct AnalysisResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raw: Option<serde_json::Value>,
 }
+
+/// Dosyaya bağlı olmayan, proje kapsamlı bulguların yolu (ör. derleme ya da test hatası).
+/// Bu bulgular baseline'a göre değil, "değişiklik sonrası geçmeli" kuralıyla değerlendirilir.
+pub const PROJECT_SCOPE: &str = ".";

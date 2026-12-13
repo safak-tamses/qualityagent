@@ -81,7 +81,7 @@ timeline
 | **Sonar** | Resmi MCP Server istemcisi, çok pencereli köprü keşfi, ölü port kurtarma, buffer/disk senkronu, connected mode, token'sız yerel mod |
 | **Agent'lar** | Claude Code (chat + CLI), Copilot (VS Code), Copilot CLI, LLM Gateway (Continue, Cline…), Managed Runtime |
 | **IDE** | VS Code ve IntelliJ: aynı basit panel (agent seçimi + gate anahtarı + doğrulayıcı durumu), daemon yönetimi; VS Code'da diagnostics; IntelliJ'de oturum sekmesi ve Managed Runtime |
-| **Doğrulayıcılar** | SonarQube for IDE; yerleşik secret taraması (`secrets`); SAST (`sast`, OpenGrep/Semgrep + QualityAgent'ın kendi kural paketi); paralel çalıştırma; provider başına kapsam; aynı satırdaki bulguların tek görevde birleştirilmesi |
+| **Doğrulayıcılar** | SonarQube for IDE; yerleşik secret taraması (`secrets`); SAST (`sast`, OpenGrep/Semgrep + QualityAgent'ın kendi kural paketi); paralel çalıştırma; provider başına kapsam; aynı satırdaki bulguların tek görevde birleştirilmesi; depo tanımlı build/test komutları ve harici doğrulayıcı sözleşmesi (`qualityagent-v1`, [validators.md](validators.md)); süreli, onaylı waiver'lar |
 | **Policy** | Katmanlı policy ve kilitler; `fast-feedback` · `standard` · `strict-enterprise` profilleri; `requiredProviders` |
 | **Kalite** | 139 Rust testi (kabul testleri gerçek git depolarıyla, SAST testi gerçek Semgrep ile), extension birim testleri, CI'da fmt + clippy `-D warnings` |
 
@@ -146,11 +146,11 @@ flowchart TB
 | **1** | Bağımsız kontrol çekirdeği | Rust daemon, session manager, event gateway, change tracker, workspace manager, policy engine v1, audit store, CLI | ✅ |
 | **2** | İlk gerçek kalite döngüsü | Sonar provider, normalizer, baseline, remediation coordinator, loop guard'ları, gate, promotion/rollback, IDE durum paneli | ✅ |
 | **3** | Aynı Core'u birçok ortamda kullanmak | Claude Code ✅, Copilot ✅, VS Code v1 ✅, IntelliJ v1 ✅, Managed Runtime ✅, yetenek pazarlığı ✅; **ACP agent entegrasyonu** ve **harici MCP araç entegrasyonu** kaldı | 🟡 |
-| **4** | Sonar-first üründen çoklu doğrulamaya | Secret detection ✅, SAST ✅ (Faz 5'ten öne alındı), paralel doğrulayıcılar ✅, bulgu korelasyonu v1 ✅, policy profilleri ✅; build & compile, lint/formatter, unit test, coverage, SCA, mimari uyum, API uyumluluğu kaldı | 🟡 |
+| **4** | Sonar-first üründen çoklu doğrulamaya | Secret detection ✅, SAST ✅ (Faz 5'ten öne alındı), paralel doğrulayıcılar ✅, bulgu korelasyonu v1 ✅, policy profilleri ✅, build & compile / unit test / lint (depo doğrulayıcıları) ✅; coverage, SCA, mimari uyum, API uyumluluğu kaldı | 🟡 |
 | **5** | Güvenlik ve kurum politikalarını zorunlu kılmak | Fortify/SAST, DAST, container/IaC/SBOM, threat modeling agent'ı, RBAC, onay ve waiver akışı, vault entegrasyonu, compliance kanıtı | ⚪ |
 | **6** | Statik kontrolün ötesi | Entegrasyon/sözleşme/E2E test agent'ları, regresyon seçimi, performans, DB/migration, SLO ve runbook agent'ları, değişiklik etki grafiği | ⚪ |
 | **7** | Çok takım ve çok repo yönetimi | Çok kiracılı control plane, PostgreSQL audit, web console, policy rollout, private agent registry, maliyet ve kalite trend dashboard'u | ⚪ |
-| **8** | Genişletilebilir platform | Stabil Agent SDK ve Provider SDK, plugin imzalama, registry, uyumluluk test seti, plugin izin sandbox'ı | ⚪ |
+| **8** | Genişletilebilir platform | Provider SDK v1 ✅ (`qualityagent-v1` stdin/stdout JSON sözleşmesi ve şemaları); stabil Agent SDK, plugin imzalama, registry, uyumluluk test seti, plugin izin sandbox'ı | ⚪ |
 | **9** | Prompt'tan production'a kalite kanıtı | PR/merge gate ✅ (`qualityagent ci`, GitHub Action, SARIF; öne alındı); CI/CD adapter'ları, release readiness, artifact provenance, production telemetrisiyle geri besleme kaldı | 🟡 |
 
 ### Hedef mimari (Faz 7+)

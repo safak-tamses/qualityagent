@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WaiverFile",
+  "type": "object",
+  "properties": {
+    "waivers": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Waiver"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Waiver": {
+      "type": "object",
+      "properties": {
+        "approvedBy": {
+          "description": "Onaylayan kişi ya da ekip.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expires": {
+          "description": "Son geçerlilik günü (`YYYY-MM-DD`, o gün dahil).",
+          "type": "string"
+        },
+        "id": {
+          "description": "Kararlı kimlik (audit ve mesajlarda görünür), ör. `W-2026-001`.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Yol glob'u (depo köküne göre). Varsayılan: bütün dosyalar.",
+          "type": "string",
+          "default": "**"
+        },
+        "reason": {
+          "description": "Neden kabul edildiği. Boş olamaz.",
+          "type": "string"
+        },
+        "rule": {
+          "description": "Kural kimliği ya da glob (ör. `javascript:S4790`, `qa.weak-hash.*`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "rule",
+        "reason",
+        "expires"
+      ]
+    }
+  }
+}

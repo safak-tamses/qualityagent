@@ -97,6 +97,22 @@ impl Orchestrator {
         &self.providers
     }
 
+    /// Global doğrulayıcılar ile deponun `validators` listesi. Depo doğrulayıcıları yerleşik
+    /// bir kimliği (ör. `secrets`) ezemez. Konfigürasyon ana depodan okunur, candidate'tan değil.
+    pub fn providers_for(&self, repo_root: &Path) -> ProviderRegistry {
+        let mut reg = self.providers.clone();
+        if let Ok(cfg) = ProjectConfig::load(repo_root) {
+            for v in cfg.validators {
+                if reg.get(&v.id).is_some() {
+                    tracing::warn!(id = %v.id, "doğrulayıcı kimliği yerleşik bir provider'la çakışıyor; atlandı");
+                    continue;
+                }
+                reg.register(Arc::new(qa_provider_command::CommandProvider::new(v).with_timeout(self.analysis_timeout)));
+            }
+        }
+        reg
+    }
+
     pub fn home(&self) -> &Path {
         &self.home
     }
@@ -113,7 +129,7 @@ impl Orchestrator {
         layers.push(cfg.to_layer());
         let mut p = resolve(&layers)?;
         if p.required_providers.is_empty() {
-            p.required_providers = self.providers.ids();
+            p.required_providers = self.providers_for(repo_root).ids();
         }
         Ok(p)
     }
@@ -381,3 +397,6 @@ pub fn waivers_at(repo_root: &Path, rev: &str, policy: &QualityPolicy) -> qa_pol
         _ => WaiverSet::empty(),
     }
 }
+
+/// Proje düzeyindeki kontrollerin (build, test) provider kategorisi.
+pub const PROJECT_CHECK: &str = "project-check";

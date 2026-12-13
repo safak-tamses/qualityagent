@@ -81,6 +81,54 @@ pub struct LlmGatewayConfig {
     pub runtime_model: Option<String>,
 }
 
+/// Komut tabanlı doğrulayıcı protokolü (bkz. `qa-provider-command`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum ValidatorProtocol {
+    /// Proje düzeyinde komut; sıfır dışı çıkış engelleyen bulgudur.
+    #[serde(rename = "exit-code")]
+    ExitCode,
+    /// Harici doğrulayıcı sözleşmesi: stdin JSON istek, stdout JSON sonuç.
+    #[serde(rename = "qualityagent-v1")]
+    QualityAgentV1,
+}
+
+/// `validators` girdisi: build, test ya da harici doğrulayıcı.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ValidatorConfig {
+    /// Provider kimliği (ör. `build`, `unit-tests`); `requiredProviders` içinde kullanılır.
+    pub id: String,
+    /// Program ve argümanları (kabuk yok), ör. `["npm", "run", "build"]`.
+    pub command: Vec<String>,
+    #[serde(default = "default_protocol")]
+    pub protocol: ValidatorProtocol,
+    /// Görünen ad.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// `exit-code` bulgusunun önem derecesi.
+    #[serde(default = "default_severity")]
+    pub severity: Severity,
+    /// `exit-code` bulgusunun kategorisi (`bug`, `test`, `code-quality`…).
+    #[serde(default = "default_category")]
+    pub category: qa_domain::FindingCategory,
+    /// Yalnızca bu uzantılardan biri değiştiyse çalışır (boş = her değişiklikte), ör. `["ts", "tsx"]`.
+    #[serde(default)]
+    pub when_changed: Vec<String>,
+    /// Ek ortam değişkenleri.
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+}
+
+fn default_protocol() -> ValidatorProtocol {
+    ValidatorProtocol::ExitCode
+}
+fn default_severity() -> Severity {
+    Severity::Blocker
+}
+fn default_category() -> qa_domain::FindingCategory {
+    qa_domain::FindingCategory::Bug
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectConfig {
@@ -97,6 +145,9 @@ pub struct ProjectConfig {
     pub llm_gateway: LlmGatewayConfig,
     #[serde(default)]
     pub exclusions: Vec<String>,
+    /// Komut tabanlı doğrulayıcılar (build, test, harici araçlar).
+    #[serde(default)]
+    pub validators: Vec<ValidatorConfig>,
 }
 
 #[derive(Debug, thiserror::Error)]

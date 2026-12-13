@@ -88,6 +88,20 @@ pub fn run(home: &Path, path: &Path, json: bool) -> Result<()> {
         }
     };
     c.push(ok("secret detection", "built in"));
+    // Deponun kendi doğrulayıcıları (build, test, harici araçlar).
+    if let Ok(cfg) = ProjectConfig::load(root) {
+        for v in cfg.validators {
+            let cmd = v.command.join(" ");
+            let prog = v.command.first().cloned().unwrap_or_default();
+            let found = Path::new(&prog).components().count() > 1 && root.join(&prog).is_file()
+                || std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(&prog).is_file()));
+            if found {
+                c.push(ok("validator", format!("{}: {cmd}", v.id)));
+            } else {
+                c.push(fail("validator", format!("{}: `{prog}` not found; every decision will be UNKNOWN", v.id)));
+            }
+        }
+    }
     let sast = qa_provider_sast::SastConfig { home: Some(home.to_owned()), ..Default::default() };
     match qa_provider_sast::find_engine(&sast) {
         Some((bin, tool)) => c.push(ok("sast engine", format!("{tool}: {}", bin.display()))),

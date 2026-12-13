@@ -292,6 +292,7 @@ Ayrıntılar, yakın vade öncelikleri ve ürün paketleri: [docs/roadmap.md](do
 | [Kalite döngüsü](docs/quality-loop.md) | Doğrulama hattı, gate kararı, baseline, düzeltme döngüsü, durum makinesi |
 | [Entegrasyonlar](docs/integrations.md) | Agent başına akış, izolasyon, enforcement modları |
 | [CI/PR gate](docs/ci.md) | `qualityagent ci`, GitHub Action, SARIF, çıkış kodları |
+| [Doğrulayıcılar ve SDK](docs/validators.md) | Yerleşik doğrulayıcılar, build/test komutları, harici doğrulayıcı sözleşmesi |
 | [Güvenlik](docs/security.md) | Tehdit modeli, güven sınırları, fail-closed tasarım |
 | [Başlangıç](docs/getting-started.md) | Kurulum, VS Code paneli, CLI, sorun giderme |
 | [Konfigürasyon](docs/configuration.md) | Policy katmanları ve tüm ayarlar |

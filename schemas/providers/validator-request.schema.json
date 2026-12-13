@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Request",
+  "description": "`qualityagent-v1` isteği (stdin).",
+  "type": "object",
+  "properties": {
+    "files": {
+      "description": "Köke göre değişen dosyalar.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "protocol": {
+      "type": "string"
+    },
+    "root": {
+      "description": "Analiz edilecek kök (mutlak yol); komut da burada çalışır.",
+      "type": "string"
+    },
+    "snapshotId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "protocol",
+    "root",
+    "files",
+    "snapshotId"
+  ]
+}

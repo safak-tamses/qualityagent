@@ -56,6 +56,14 @@
         "provider": null
       }
     },
+    "validators": {
+      "description": "Komut tabanlı doğrulayıcılar (build, test, harici araçlar).",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ValidatorConfig"
+      }
+    },
     "version": {
       "type": [
         "integer",
@@ -183,6 +191,21 @@
         "advisory",
         "assisted",
         "strict"
+      ]
+    },
+    "FindingCategory": {
+      "description": "Bulgu kategorisi. Ana planın agent kataloğu kategorileriyle hizalıdır.",
+      "type": "string",
+      "enum": [
+        "code-quality",
+        "bug",
+        "vulnerability",
+        "security-hotspot",
+        "maintainability",
+        "reliability",
+        "security",
+        "test",
+        "other"
       ]
     },
     "LlmGatewayConfig": {
@@ -349,6 +372,81 @@
         }
       },
       "additionalProperties": false
+    },
+    "ValidatorConfig": {
+      "description": "`validators` girdisi: build, test ya da harici doğrulayıcı.",
+      "type": "object",
+      "properties": {
+        "category": {
+          "description": "`exit-code` bulgusunun kategorisi (`bug`, `test`, `code-quality`…).",
+          "$ref": "#/$defs/FindingCategory",
+          "default": "bug"
+        },
+        "command": {
+          "description": "Program ve argümanları (kabuk yok), ör. `[\"npm\", \"run\", \"build\"]`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "description": "Ek ortam değişkenleri.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "id": {
+          "description": "Provider kimliği (ör. `build`, `unit-tests`); `requiredProviders` içinde kullanılır.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Görünen ad.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "protocol": {
+          "$ref": "#/$defs/ValidatorProtocol",
+          "default": "exit-code"
+        },
+        "severity": {
+          "description": "`exit-code` bulgusunun önem derecesi.",
+          "$ref": "#/$defs/Severity",
+          "default": "blocker"
+        },
+        "whenChanged": {
+          "description": "Yalnızca bu uzantılardan biri değiştiyse çalışır (boş = her değişiklikte), ör. `[\"ts\", \"tsx\"]`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "command"
+      ]
+    },
+    "ValidatorProtocol": {
+      "description": "Komut tabanlı doğrulayıcı protokolü (bkz. `qa-provider-command`).",
+      "oneOf": [
+        {
+          "description": "Proje düzeyinde komut; sıfır dışı çıkış engelleyen bulgudur.",
+          "type": "string",
+          "const": "exit-code"
+        },
+        {
+          "description": "Harici doğrulayıcı sözleşmesi: stdin JSON istek, stdout JSON sonuç.",
+          "type": "string",
+          "const": "qualityagent-v1"
+        }
+      ]
     }
   }
 }

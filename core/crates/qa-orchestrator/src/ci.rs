@@ -60,6 +60,16 @@ pub async fn run(
     policy: &QualityPolicy,
     timeout: Duration,
 ) -> Result<CiReport, CiError> {
+    // Deponun kendi doğrulayıcıları (build, test, harici araçlar) da çalışır.
+    let mut reg = registry.clone();
+    if let Ok(cfg) = qa_policy::ProjectConfig::load(root) {
+        for v in cfg.validators {
+            if reg.get(&v.id).is_none() {
+                reg.register(Arc::new(qa_provider_command::CommandProvider::new(v).with_timeout(timeout)));
+            }
+        }
+    }
+    let registry = &reg;
     let mut effective = policy.clone();
     if effective.required_providers.is_empty() {
         effective.required_providers = registry.ids();
@@ -98,8 +108,16 @@ pub async fn run(
     }
     let mut comparison = Comparison::default();
     let mut missing: BTreeSet<String> = BTreeSet::new();
-    let analyzed: Vec<(&ProviderOutcome, Arc<dyn AnalyzerProvider>)> =
-        outcomes.iter().filter(|o| o.result.is_some()).filter_map(|o| registry.get(&o.provider_id).map(|p| (o, p))).collect();
+    // Proje düzeyindeki kontroller (build, test) baseline'a göre değerlendirilmez.
+    let project_check = |id: &str| registry.get(id).is_some_and(|p| p.descriptor().category == crate::PROJECT_CHECK);
+    for r in outcomes.iter().filter(|o| project_check(&o.provider_id)).filter_map(|o| o.result.as_ref()) {
+        comparison.classified.extend(compare(&r.findings, &content, &BTreeMap::new(), &changes, policy).classified);
+    }
+    let analyzed: Vec<(&ProviderOutcome, Arc<dyn AnalyzerProvider>)> = outcomes
+        .iter()
+        .filter(|o| o.result.is_some() && !project_check(&o.provider_id))
+        .filter_map(|o| registry.get(&o.provider_id).map(|p| (o, p)))
+        .collect();
     if !analyzed.is_empty() {
         let baselines = baselines(root, &git, &base_commit, &changes, &required, &analyzed, timeout).await;
         for (o, _) in &analyzed {

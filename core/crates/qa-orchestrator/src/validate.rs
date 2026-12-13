@@ -61,6 +61,8 @@ impl Orchestrator {
         self.save(&s)?;
 
         let policy = self.policy_for(Path::new(&s.repo_root))?;
+        // Global doğrulayıcılar + deponun kendi doğrulayıcıları (build, test, harici araçlar).
+        let registry = self.providers_for(Path::new(&s.repo_root));
         let root = PathBuf::from(&s.candidate_root);
         let base_ref = s.snapshot_ref.clone().unwrap_or_else(|| s.base_commit.clone());
 
@@ -78,7 +80,7 @@ impl Orchestrator {
         let run = if required.is_empty() {
             ProviderRun { outcomes: vec![], timed_out: false }
         } else {
-            self.run_providers(&s, &policy, &root, &required, &before.id).await
+            self.run_providers(&registry, &s, &policy, &root, &required, &before.id).await
         };
 
         // 4. Snapshot (sonra): analiz sırasında dosya değiştiyse sonuç geçersiz (AT-12).
@@ -94,7 +96,12 @@ impl Orchestrator {
         let mut comparison = qa_findings::Comparison::default();
         let mut missing: BTreeSet<String> = BTreeSet::new();
         for o in &run.outcomes {
-            let (Some(r), Some(provider)) = (&o.result, self.providers().get(&o.provider_id)) else { continue };
+            let (Some(r), Some(provider)) = (&o.result, registry.get(&o.provider_id)) else { continue };
+            // Proje düzeyindeki kontroller (build, test) baseline'a göre değerlendirilmez.
+            if provider.descriptor().category == crate::PROJECT_CHECK {
+                comparison.classified.extend(compare(&r.findings, &content, &BTreeMap::new(), &changes, &policy).classified);
+                continue;
+            }
             let baselines = self.baselines_for(&s, provider, &changes, &required, &base_ref).await;
             let c = compare(&r.findings, &content, &baselines, &changes, &policy);
             comparison.classified.extend(c.classified);
@@ -230,6 +237,7 @@ impl Orchestrator {
 
     async fn run_providers(
         &self,
+        registry: &qa_provider::ProviderRegistry,
         s: &QualitySession,
         policy: &QualityPolicy,
         root: &Path,
@@ -246,7 +254,7 @@ impl Orchestrator {
         };
         // Zorunlu provider'lar paralel çalışır: toplam süre en yavaş provider'ınkine eşittir.
         // Sonuçlar policy'deki sırayla toplanır, böylece karar ve audit deterministik kalır.
-        let runs = policy.required_providers.iter().filter_map(|pid| self.providers().get(pid).map(|p| (pid.clone(), p))).map(|(pid, p)| {
+        let runs = policy.required_providers.iter().filter_map(|pid| registry.get(pid).map(|p| (pid.clone(), p))).map(|(pid, p)| {
             let req = &req;
             async move {
                 self.emit(Some(&s.id), EventType::AnalysisStarted, serde_json::json!({"provider": pid, "files": files.len()}));

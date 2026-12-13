@@ -1295,6 +1295,7 @@ dependencies = [
  "qa-orchestrator",
  "qa-policy",
  "qa-provider",
+ "qa-provider-command",
  "qa-provider-sast",
  "qa-provider-secrets",
  "qa-provider-sonar",
@@ -1406,6 +1407,7 @@ dependencies = [
  "qa-ipc",
  "qa-policy",
  "qa-provider",
+ "qa-provider-command",
  "qa-provider-sast",
  "qa-provider-secrets",
  "qa-remediation",
@@ -1447,6 +1449,22 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "qa-provider-command"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "qa-domain",
+ "qa-policy",
+ "qa-provider",
+ "schemars",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "tempfile",
  "tokio",
 ]
 

@@ -24,6 +24,7 @@ qa-llm-gateway.workspace = true
 qa-orchestrator.workspace = true
 qa-policy.workspace = true
 qa-provider.workspace = true
+qa-provider-command.workspace = true
 qa-provider-sast.workspace = true
 qa-provider-secrets.workspace = true
 qa-provider-sonar.workspace = true

@@ -1,0 +1,422 @@
+//! Komut tabanlı doğrulayıcılar ve provider SDK'sı (platform §6.3 Build/Unit Test agent'ları, §25 SDK).
+//!
+//! Deponun `.qualityagent/config.yaml` dosyasındaki `validators` listesinden oluşturulur:
+//!
+//! - **`exit-code`** (varsayılan): proje düzeyinde bir komut (`npm run build`, `cargo test`…).
+//!   Sıfır dışı çıkış, proje kapsamlı tek bir engelleyen bulgu üretir. Proje düzeyindeki bulgu
+//!   baseline'a göre değil, "şimdi geçmeli" kuralıyla değerlendirilir (bkz. `qa_findings`);
+//!   taban zaten kırıksa waiver ile kabul edilebilir.
+//! - **`qualityagent-v1`**: harici doğrulayıcı sözleşmesi. Komut stdin'den bir JSON istek alır,
+//!   stdout'a JSON sonuç yazar ([`Request`], [`Response`]). Herhangi bir dilde yazılabilir.
+//!
+//! Komutlar analiz edilen kökte (candidate) çalışır, kabuk kullanılmaz (`command` bir argüman
+//! listesidir); zaman sınırını orchestrator uygular ve zaman aşımında süreç öldürülür.
+
+use async_trait::async_trait;
+use qa_domain::*;
+use qa_provider::{AnalyzerProvider, ProviderDescriptor, ProviderError};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Proje kapsamlı bulguların yolu (dosyaya bağlı olmayan, ör. derleme hatası).
+pub use qa_domain::PROJECT_SCOPE;
+pub const PROTOCOL: &str = "qualityagent-provider/v1";
+
+pub use qa_policy::{ValidatorConfig, ValidatorProtocol as Protocol};
+
+/// `qualityagent-v1` isteği (stdin).
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Request {
+    pub protocol: String,
+    /// Analiz edilecek kök (mutlak yol); komut da burada çalışır.
+    pub root: String,
+    /// Köke göre değişen dosyalar.
+    pub files: Vec<String>,
+    pub snapshot_id: String,
+}
+
+/// `qualityagent-v1` yanıtı (stdout).
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Response {
+    /// `false`: analiz tamamlanmadı (gate UNKNOWN verir).
+    #[serde(default = "yes")]
+    pub completed: bool,
+    /// Analiz edilen dosyalar. Verilmezse istekteki bütün dosyalar analiz edilmiş sayılır.
+    #[serde(default)]
+    pub analyzed_files: Option<Vec<String>>,
+    #[serde(default)]
+    pub skipped_files: Vec<SkippedFile>,
+    #[serde(default)]
+    pub findings: Vec<ResponseFinding>,
+    #[serde(default)]
+    pub tool_version: Option<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ResponseFinding {
+    pub rule_id: String,
+    pub message: String,
+    /// Köke göre yol; proje kapsamlı bulgu için `.`.
+    pub path: String,
+    #[serde(default)]
+    pub line: Option<u32>,
+    #[serde(default)]
+    pub end_line: Option<u32>,
+    #[serde(default = "default_resp_severity")]
+    pub severity: Severity,
+    #[serde(default = "default_resp_category")]
+    pub category: FindingCategory,
+    /// Agent'a verilecek düzeltme ipucu.
+    #[serde(default)]
+    pub remediation: Option<String>,
+}
+
+fn default_resp_severity() -> Severity {
+    Severity::Major
+}
+fn default_resp_category() -> FindingCategory {
+    FindingCategory::CodeQuality
+}
+
+pub struct CommandProvider {
+    cfg: ValidatorConfig,
+    timeout: Option<Duration>,
+}
+
+impl CommandProvider {
+    pub fn new(cfg: ValidatorConfig) -> Self {
+        Self { cfg, timeout: None }
+    }
+
+    pub fn with_timeout(mut self, t: Duration) -> Self {
+        self.timeout = Some(t);
+        self
+    }
+
+    fn program(&self) -> Option<PathBuf> {
+        let p = self.cfg.command.first()?;
+        let path = Path::new(p);
+        if path.components().count() > 1 {
+            // Göreli yol (./tools/x) köke göre çözülür; analiz anında kontrol edilir.
+            return Some(path.to_owned());
+        }
+        std::env::var_os("PATH").and_then(|v| std::env::split_paths(&v).map(|d| d.join(p)).find(|c| c.is_file()))
+    }
+
+    fn applies_to(&self, files: &[String]) -> bool {
+        self.cfg.when_changed.is_empty()
+            || files.iter().any(|f| {
+                let ext = Path::new(f).extension().and_then(|e| e.to_str()).unwrap_or("");
+                self.cfg.when_changed.iter().any(|w| w.trim_start_matches('.').eq_ignore_ascii_case(ext))
+            })
+    }
+
+    fn finding(&self, req: &AnalysisRequest, rule: String, path: String, line: Option<u32>, end: Option<u32>) -> Finding {
+        Finding {
+            id: String::new(),
+            source: FindingSource { provider: self.cfg.id.clone(), tool: self.tool(), engine_version: None, rule_id: rule },
+            category: self.cfg.category.clone(),
+            severity: self.cfg.severity,
+            confidence: Confidence::High,
+            status: FindingStatus::Open,
+            is_new: false,
+            baseline_match: BaselineMatch::Unknown,
+            location: Location { path, start_line: line, end_line: end },
+            message: String::new(),
+            snapshot_id: Some(req.snapshot_id.clone()),
+            provider_issue_id: None,
+            remediation: RemediationHint { allowed: true, scope: "finding-location-and-required-dependencies".into(), guidance: None },
+            raw: None,
+        }
+    }
+
+    fn tool(&self) -> String {
+        self.cfg
+            .command
+            .first()
+            .map(|c| Path::new(c).file_name().map_or(c.clone(), |n| n.to_string_lossy().into_owned()))
+            .unwrap_or_default()
+    }
+
+    async fn exec(&self, root: &Path, stdin: Option<Vec<u8>>) -> Result<std::process::Output, ProviderError> {
+        use tokio::io::AsyncWriteExt;
+        let Some((prog, args)) = self.cfg.command.split_first() else {
+            return Err(ProviderError::Config(format!("validator {}: empty command", self.cfg.id)));
+        };
+        let prog =
+            if Path::new(prog).components().count() > 1 && Path::new(prog).is_relative() { root.join(prog) } else { PathBuf::from(prog) };
+        let mut cmd = tokio::process::Command::new(&prog);
+        cmd.args(args)
+            .current_dir(root)
+            .envs(&self.cfg.env)
+            .env("QUALITYAGENT_VALIDATOR", &self.cfg.id)
+            .stdin(if stdin.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() })
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        let mut child = cmd.spawn().map_err(|e| ProviderError::Unavailable(format!("{}: {e}", prog.display())))?;
+        if let (Some(input), Some(mut pipe)) = (stdin, child.stdin.take()) {
+            pipe.write_all(&input).await?;
+            drop(pipe);
+        }
+        let fut = child.wait_with_output();
+        match self.timeout {
+            Some(t) => tokio::time::timeout(t, fut).await.map_err(|_| ProviderError::Timeout(t.as_secs()))?.map_err(ProviderError::Io),
+            None => fut.await.map_err(ProviderError::Io),
+        }
+    }
+}
+
+/// Komut çıktısının son satırları (agent'a gösterilir).
+pub fn tail(out: &[u8], err: &[u8], lines: usize, max_chars: usize) -> String {
+    let text = format!("{}{}", String::from_utf8_lossy(out), String::from_utf8_lossy(err));
+    let all: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let mut t = all[all.len().saturating_sub(lines)..].join("\n");
+    if t.chars().count() > max_chars {
+        t = t.chars().rev().take(max_chars).collect::<Vec<_>>().into_iter().rev().collect();
+    }
+    t
+}
+
+#[async_trait]
+impl AnalyzerProvider for CommandProvider {
+    fn descriptor(&self) -> ProviderDescriptor {
+        ProviderDescriptor {
+            id: self.cfg.id.clone(),
+            display_name: self.cfg.name.clone().unwrap_or_else(|| self.cfg.id.clone()),
+            tool: self.tool(),
+            category: match self.cfg.protocol {
+                Protocol::ExitCode => "project-check".into(),
+                Protocol::QualityAgentV1 => "external".into(),
+            },
+        }
+    }
+
+    async fn health(&self) -> ProviderHealth {
+        match self.program() {
+            Some(_) => ProviderHealth::Healthy,
+            None => {
+                ProviderHealth::Unhealthy { reason: format!("command `{}` not found", self.cfg.command.first().map_or("", String::as_str)) }
+            }
+        }
+    }
+
+    async fn capabilities(&self) -> Result<ProviderCapabilities, ProviderError> {
+        Ok(ProviderCapabilities {
+            file_analysis: self.cfg.protocol == Protocol::QualityAgentV1,
+            project_analysis: true,
+            issue_details: false,
+            quality_gate: false,
+            supported_languages: vec!["*".into()],
+            assurance_level: AssuranceLevel::ServerAnalysis,
+            reads_disk_content: Tri::True,
+        })
+    }
+
+    async fn analyze(&self, req: &AnalysisRequest) -> Result<AnalysisResult, ProviderError> {
+        let started_at = Timestamp::now();
+        let root = Path::new(&req.root);
+        let mut result = AnalysisResult {
+            analysis_id: AnalysisId::generate(),
+            provider_id: self.cfg.id.clone(),
+            assurance_level: AssuranceLevel::ServerAnalysis,
+            snapshot_id: req.snapshot_id.clone(),
+            analyzed_files: req.files.clone(),
+            skipped_files: vec![],
+            findings: vec![],
+            completed: true,
+            started_at,
+            finished_at: Timestamp::now(),
+            raw: None,
+        };
+        if !self.applies_to(&req.files) {
+            // İlgili dosya türü değişmedi: doğrulayıcının kapsamı dışında.
+            result.analyzed_files.clear();
+            result.skipped_files = req
+                .files
+                .iter()
+                .map(|f| SkippedFile {
+                    path: f.clone(),
+                    reason: format!("{} runs only when {:?} files change", self.cfg.id, self.cfg.when_changed),
+                    not_applicable: true,
+                })
+                .collect();
+            return Ok(result);
+        }
+        match self.cfg.protocol {
+            Protocol::ExitCode => {
+                let out = self.exec(root, None).await?;
+                if !out.status.success() {
+                    let code = out.status.code().map_or("signal".into(), |c| c.to_string());
+                    let mut f = self.finding(req, format!("{}:failed", self.cfg.id), PROJECT_SCOPE.into(), None, None);
+                    f.message = format!(
+                        "`{}` failed (exit {code}). Fix the cause; do not skip, disable or delete the check.\n{}",
+                        self.cfg.command.join(" "),
+                        tail(&out.stdout, &out.stderr, 30, 3000)
+                    );
+                    result.findings.push(f);
+                }
+            }
+            Protocol::QualityAgentV1 => {
+                let input = serde_json::to_vec(&Request {
+                    protocol: PROTOCOL.into(),
+                    root: req.root.clone(),
+                    files: req.files.clone(),
+                    snapshot_id: req.snapshot_id.0.clone(),
+                })
+                .map_err(|e| ProviderError::Protocol(e.to_string()))?;
+                let out = self.exec(root, Some(input)).await?;
+                if !out.status.success() {
+                    return Err(ProviderError::Protocol(format!(
+                        "{} exited with {:?}: {}",
+                        self.cfg.id,
+                        out.status.code(),
+                        tail(&[], &out.stderr, 5, 500)
+                    )));
+                }
+                let resp: Response = serde_json::from_slice(&out.stdout)
+                    .map_err(|e| ProviderError::Protocol(format!("{}: invalid {PROTOCOL} response: {e}", self.cfg.id)))?;
+                result = normalize(self, req, resp, result);
+            }
+        }
+        result.finished_at = Timestamp::now();
+        Ok(result)
+    }
+}
+
+fn normalize(p: &CommandProvider, req: &AnalysisRequest, resp: Response, mut result: AnalysisResult) -> AnalysisResult {
+    result.completed = resp.completed;
+    if let Some(a) = resp.analyzed_files {
+        // Yalnızca istenen dosyalar sayılır: harici araç kapsamı genişletemez.
+        result.analyzed_files = a.into_iter().filter(|f| req.files.contains(f)).collect();
+    }
+    result.skipped_files = resp.skipped_files;
+    result.findings = resp
+        .findings
+        .into_iter()
+        .map(|rf| {
+            let mut f = p.finding(req, rf.rule_id, rf.path, rf.line, rf.end_line.or(rf.line));
+            f.source.engine_version = resp.tool_version.clone();
+            f.severity = rf.severity;
+            f.category = rf.category;
+            f.message = rf.message;
+            f.remediation.guidance = rf.remediation;
+            f
+        })
+        .collect();
+    result
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn cfg(id: &str, command: &[&str], protocol: Protocol) -> ValidatorConfig {
+        ValidatorConfig {
+            id: id.into(),
+            command: command.iter().map(|s| s.to_string()).collect(),
+            protocol,
+            name: None,
+            severity: Severity::Blocker,
+            category: FindingCategory::Bug,
+            when_changed: vec![],
+            env: Default::default(),
+        }
+    }
+
+    fn req(root: &Path, files: &[&str]) -> AnalysisRequest {
+        AnalysisRequest {
+            session_id: None,
+            snapshot_id: SnapshotId("s".into()),
+            root: root.to_string_lossy().into(),
+            files: files.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    #[tokio::test]
+    async fn exit_code_failure_is_one_project_finding_with_output_tail() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = CommandProvider::new(cfg(
+            "build",
+            &["sh", "-c", "echo compiling; echo 'error: x is undefined' >&2; exit 2"],
+            Protocol::ExitCode,
+        ));
+        assert_eq!(p.health().await, ProviderHealth::Healthy);
+        let r = p.analyze(&req(dir.path(), &["a.ts"])).await.unwrap();
+        assert!(r.completed);
+        assert_eq!(r.analyzed_files, vec!["a.ts".to_string()]);
+        assert_eq!(r.findings.len(), 1);
+        let f = &r.findings[0];
+        assert_eq!(f.source.rule_id, "build:failed");
+        assert_eq!(f.location.path, PROJECT_SCOPE);
+        assert!(f.message.contains("exit 2") && f.message.contains("x is undefined"), "{}", f.message);
+
+        let ok = CommandProvider::new(cfg("build", &["true"], Protocol::ExitCode));
+        assert!(ok.analyze(&req(dir.path(), &["a.ts"])).await.unwrap().findings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn when_changed_limits_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = cfg("tsc", &["false"], Protocol::ExitCode);
+        c.when_changed = vec!["ts".into()];
+        let r = CommandProvider::new(c).analyze(&req(dir.path(), &["README.md"])).await.unwrap();
+        assert!(r.findings.is_empty() && r.analyzed_files.is_empty());
+        assert!(r.skipped_files.iter().all(|s| s.not_applicable));
+    }
+
+    #[tokio::test]
+    async fn sdk_protocol_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        // Harici doğrulayıcı: isteği okur, her dosya için bir bulgu yazar.
+        let script = r#"
+import json, sys
+req = json.load(sys.stdin)
+assert req["protocol"] == "qualityagent-provider/v1"
+print(json.dumps({"toolVersion": "1.2", "findings": [
+  {"ruleId": "acme:no-print", "message": "print found", "path": f, "line": 3, "severity": "critical", "remediation": "use logging"}
+  for f in req["files"]]}))
+"#;
+        std::fs::write(dir.path().join("v.py"), script).unwrap();
+        let p = CommandProvider::new(cfg("acme", &["python3", "v.py"], Protocol::QualityAgentV1));
+        let r = p.analyze(&req(dir.path(), &["a.py", "b.py"])).await.unwrap();
+        assert!(r.completed);
+        assert_eq!(r.analyzed_files.len(), 2);
+        assert_eq!(r.findings.len(), 2);
+        let f = &r.findings[0];
+        assert_eq!((f.source.rule_id.as_str(), f.location.start_line, f.severity), ("acme:no-print", Some(3), Severity::Critical));
+        assert_eq!(f.source.engine_version.as_deref(), Some("1.2"));
+        assert_eq!(f.remediation.guidance.as_deref(), Some("use logging"));
+    }
+
+    #[tokio::test]
+    async fn sdk_errors_are_provider_errors_not_passes() {
+        let dir = tempfile::tempdir().unwrap();
+        let bad_json = CommandProvider::new(cfg("x", &["echo", "not json"], Protocol::QualityAgentV1));
+        assert!(bad_json.analyze(&req(dir.path(), &["a"])).await.is_err());
+        let crash = CommandProvider::new(cfg("x", &["sh", "-c", "exit 3"], Protocol::QualityAgentV1));
+        assert!(crash.analyze(&req(dir.path(), &["a"])).await.is_err());
+        let missing = CommandProvider::new(cfg("x", &["definitely-not-a-command-qa"], Protocol::ExitCode));
+        assert!(matches!(missing.health().await, ProviderHealth::Unhealthy { .. }));
+    }
+
+    #[test]
+    fn config_parses_from_yaml() {
+        let v: Vec<ValidatorConfig> = serde_yaml::from_str(
+            "- id: build\n  command: [npm, run, build]\n  whenChanged: [ts]\n- id: acme\n  protocol: qualityagent-v1\n  command: [./tools/acme]\n  severity: major\n",
+        )
+        .unwrap();
+        assert_eq!(v[0].protocol, Protocol::ExitCode);
+        assert_eq!(v[0].severity, Severity::Blocker);
+        assert_eq!(v[1].protocol, Protocol::QualityAgentV1);
+    }
+}
