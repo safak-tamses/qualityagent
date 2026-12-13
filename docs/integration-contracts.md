@@ -118,3 +118,22 @@ pub trait AnalyzerProvider: Send + Sync {
 
 Provider analiz edemediği dosyaları `skipped_files` içinde bildirmek zorundadır. Çıktısı
 tanınmazsa `completed=false` döner. Gate bu iki durumu kanıt eksikliği (UNKNOWN) sayar.
+
+## 5. Gate anahtarı (`.qualityagent/gate.json`)
+
+IDE panelinin seçimi depoda bir dosya olarak tutulur. Hem `qa-hook` (daemon'a bağlanmadan önce)
+hem de Core (`Orchestrator::handle_event`, gateway olayları dahil) bu dosyayı okur.
+
+```json
+{ "enabled": true, "agent": "copilot" }
+```
+
+| Alan | Tip | Anlamı |
+|---|---|---|
+| `enabled` | bool | `false` → olay gate'e girmez; hook `{}` döner, Core oturum açmadan `allow` döner |
+| `agent` | `copilot` \| `claude` \| `local-llm` (isteğe bağlı) | Yalnızca eşleşen adapter'lar gate'lenir: `copilot` → `copilot-*`, `claude` → `claude-code`, `local-llm` → `llm-gateway`. Bilinmeyen değer → tüm adapter'lar |
+
+Kurallar:
+- Dosya olayın `cwd`'sinden yukarı doğru aranır; candidate worktree'ler ana deponun dosyasını bulur.
+- Dosya yoksa ya da okunamıyorsa gate açıktır (geriye dönük uyumluluk).
+- Uygulama: `core/crates/qa-ipc/src/gate_switch.rs`.

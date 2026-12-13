@@ -1,0 +1,148 @@
+# Güvenlik modeli
+
+> QualityAgent bir güvenlik kontrolüdür; kendisi de bir saldırı yüzeyidir. Bu belge güven
+> sınırlarını, tehditleri ve bunlara karşı alınan önlemleri anlatır.
+
+**İçindekiler**
+
+1. [Güvenlik hedefleri](#1-güvenlik-hedefleri)
+2. [Güven sınırları](#2-güven-sınırları)
+3. [Tehdit modeli](#3-tehdit-modeli)
+4. [Gizli değer yönetimi](#4-gizli-değer-yönetimi)
+5. [Fail-closed tasarım](#5-fail-closed-tasarım)
+6. [Veri akışı ve gizlilik](#6-veri-akışı-ve-gizlilik)
+7. [Bilinen sınırlar](#7-bilinen-sınırlar)
+8. [Güvenlik açığı bildirimi](#8-güvenlik-açığı-bildirimi)
+
+---
+
+## 1. Güvenlik hedefleri
+
+| # | Hedef |
+|---|---|
+| G1 | Doğrulanmamış AI değişikliği, kullanıcının bilinçli ve kayıtlı bir override'ı olmadan ana kod tabanında kalıcı olmaz. |
+| G2 | Coding agent, kapının kararını etkileyemez: kural bastıramaz, analizi atlatamaz, kendi kodunu onaylayamaz. |
+| G3 | Aynı makinedeki başka kullanıcılar ya da tarayıcıdaki sayfalar Core API'sini kullanamaz. |
+| G4 | Token'lar ve API anahtarları diske, config dosyalarına ya da komut satırı argümanlarına yazılmaz. |
+| G5 | Kullanıcının kendi değişiklikleri hiçbir koşulda QualityAgent tarafından silinmez. |
+| G6 | Kaynak kod geliştirici makinesinden çıkmaz (Local mod). |
+
+## 2. Güven sınırları
+
+```mermaid
+flowchart TB
+    subgraph untrusted["Güvenilmeyen"]
+        agent["AI coding agent<br/>ve ürettiği kod"]
+        llm["LLM cevapları"]
+        web["Tarayıcı / diğer süreçler"]
+    end
+    subgraph semi["Kısmen güvenilen"]
+        hookbin["qa-hook<br/>(agent'ın başlattığı süreç)"]
+        ideext["IDE eklentileri"]
+    end
+    subgraph trusted["Güvenilen (Core)"]
+        api["/v1 API<br/>127.0.0.1 + token"]
+        orch["Orchestrator · Gate"]
+        db[("SQLite audit")]
+    end
+    subgraph analyzers["Bağımsız analiz"]
+        sonar["SonarQube for IDE"]
+    end
+
+    agent -- "hook JSON" --> hookbin
+    hookbin -- "token ile" --> api
+    ideext -- "token ile" --> api
+    web -. "token yok → 401" .-> api
+    llm -- "gateway üzerinden" --> orch
+    api --> orch --> db
+    orch --> sonar
+```
+
+- **Agent ve ürettiği kod güvenilmez.** Kararlar yalnızca bağımsız analiz çıktısına dayanır.
+  Agent'ın mesajları, açıklamaları ve "düzelttim" beyanı karar girdisi değildir.
+- **LLM cevapları güvenilmez.** Gateway cevapları yalnızca iletir ya da tutar; içeriklerine göre
+  karar vermez.
+- **Core API yalnızca token sahibi yerel istemcilere açıktır.**
+
+## 3. Tehdit modeli
+
+STRIDE sınıflarına göre başlıca tehditler:
+
+| # | Tehdit | Sınıf | Önlem |
+|---|---|---|---|
+| T1 | Agent `// NOSONAR` ya da kural kapatma ile bulguyu gizler | Tampering | Görev kısıtları bastırmayı yasaklar; analiz her turda baştan yapılır; kural seti agent'ın erişimi dışında (IDE / sunucu) |
+| T2 | Agent, analiz edilen dosyayı analizden sonra değiştirir | Tampering | Analiz öncesi/sonrası içerik hash'i; fark varsa `UNKNOWN` |
+| T3 | IDE kaydedilmemiş bir buffer'ı analiz eder, diskteki kod farklıdır | Tampering | Disk/buffer senkron onayı; onay yoksa `UNKNOWN` |
+| T4 | Strict modda agent candidate dışına yazar | Elevation | `PreToolUse` ile worktree dışına yazma reddedilir; Managed Runtime araçları sandbox'lı (`..`, mutlak yol, `.git`, symlink engelli) |
+| T5 | Yerel bir süreç ya da web sayfası Core API'sini çağırır | Spoofing | Yalnızca `127.0.0.1`; 256 bit rastgele token; sabit zamanlı karşılaştırma ([ADR-0002](adr/0002-loopback-http-token.md)) |
+| T6 | Token ya da API anahtarı sızar | Information disclosure | `runtime.json` 0600; anahtarlar OS anahtar zincirinde; stdin ile yazılır, argüman olarak verilmez |
+| T7 | Core çöker ve doğrulanmamış değişiklik PASS gibi kalır | Repudiation / Tampering | Yarım oturumlar `INTERRUPTED`; promote yok; `pending` işaretleri |
+| T8 | Analiz aracı erişilemez ve sistem "hata yok" sanır | Tampering | Fail-closed: sağlıksız provider, eksik analiz, tanınmayan çıktı → `UNKNOWN` |
+| T9 | Revert, kullanıcının elle yaptığı değişikliği siler | Tampering | Çakışan dosyalarda otomatik revert yok → `CONFLICTED`; snapshot kullanıcının önceki değişikliklerini içerir |
+| T10 | Agent, kapıyı sonsuz döngüye sokarak kaynak tüketir | Denial of service | `maxRepairLoops`, `noProgressThreshold`, sınırlı bekleme sayısı, analiz zaman aşımı |
+| T11 | Kim neyi override etti bilinmez | Repudiation | Override yalnızca policy izin verirse ve gerekçeyle; audit'e yazılır |
+| T12 | Kötü niyetli prompt, agent'a hook dosyalarını değiştirtir | Tampering | Hook dosyaları `info/exclude` ile promote diff'i dışında; kontrol Core tarafında da yapılır (gate anahtarı dahil) |
+
+## 4. Gizli değer yönetimi
+
+| Değer | Saklama | Okuma |
+|---|---|---|
+| Core API token'ı | `~/.qualityagent/runtime.json` (0600), her açılışta yeni | Yerel istemciler |
+| `SONARQUBE_TOKEN` (connected mode) | OS anahtar zinciri, servis `qualityagent` | `qa_ipc::secret`: önce ortam değişkeni, sonra anahtar zinciri |
+| LLM API anahtarı | OS anahtar zinciri (`QUALITYAGENT_LLM_API_KEY` ya da `--gateway-key-env`) | Gateway ve Managed Runtime |
+
+```bash
+qualityagent secret set SONARQUBE_TOKEN     # değer stdin'den okunur
+```
+
+- macOS: Keychain (`security`). Linux: Secret Service (`secret-tool`).
+- Config dosyaları değerin kendisini değil, yalnızca okunacağı değişkenin **adını** taşır.
+
+## 5. Fail-closed tasarım
+
+Bir kalite kapısının en tehlikeli hatası, kanıt yokken "geçti" demesidir. QualityAgent'ta bu
+durumların hepsi `UNKNOWN` üretir ve promotion'ı engeller:
+
+- Provider yok, sağlıksız ya da zaman aşımına uğradı
+- Analiz tamamlanmadı ya da çıktı tanınmadı
+- Bir dosya analiz edilmedi (`skipped_files`)
+- Analiz sırasında dosya değişti
+- Kaydedilmemiş ya da diskten farklı buffer var
+- Assurance seviyesi policy'nin istediğinin altında
+- Baseline alınamadı (`BLOCK_UNTIL_BASELINE`)
+
+Tek bilinçli fail-open noktası hook'un Core'a ulaşamadığı durumdur: agent'ı kilitlememek için
+durmasına izin verilir, ama oturum `INTERRUPTED` olarak işaretlenir ve promote edilmez.
+Gerekçe: [ADR-0004](adr/0004-fail-closed-gate-and-baseline.md).
+
+## 6. Veri akışı ve gizlilik
+
+```mermaid
+flowchart LR
+    code["Kaynak kod"] --> core["QualityAgent Core<br/>(yerel)"]
+    core --> sl["SonarQube for IDE<br/>(yerel)"]
+    sl -. "yalnızca connected mode:<br/>kural seti ve issue durumu" .-> sq["SonarQube Server / Cloud"]
+    core -- "yalnızca LLM Gateway / Managed Runtime" --> llm["Kurumun seçtiği LLM"]
+    core --> db[("Yerel SQLite")]
+```
+
+- QualityAgent kendi başına hiçbir veriyi dışarı göndermez; telemetri yoktur.
+- Kod, yalnızca kurumun zaten kullandığı LLM'e (gateway üzerinden) ve SonarQube'a (connected
+  mode seçildiyse) gider.
+- Audit veritabanı yereldir. Hook adapter'ları prompt'un tam metnini değil, SHA-256 hash'ini
+  kaydeder (`coding-agent.prompt-submitted` → `promptHash`). Managed Runtime ise kendi konuşma
+  dökümünü oturum dizinine (`transcript.json`) yazar.
+
+## 7. Bilinen sınırlar
+
+| Sınır | Etki | Plan |
+|---|---|---|
+| Gate yalnızca analiz aracının raporladığını görür | Yerel IDE analizi bazı taint/injection kurallarını (ör. JS SQL injection) raporlamayabilir; bu durumda gate PASS verir | Connected mode ve `SERVER_ANALYSIS` provider; ek SAST provider'ları (Faz 4–5) |
+| Assisted modda değişiklik geçici olarak ana çalışma alanındadır | Doğrulama sırasında kullanıcı kodu görür ve çalıştırabilir | Strict mod (worktree) desteklenen agent'larda tercih edilmeli |
+| Hook'lar agent'ın kendi yapılandırma dosyalarındadır | Kullanıcı ya da agent hook'u kaldırabilir | Enterprise policy ile zorunlu hook doğrulaması ve CI gate (Faz 7, 9) |
+| VS Code agent hooks Preview durumdadır | Copilot davranışı sürümler arasında değişebilir | Yetenek doğrulaması; `doctor` kontrolleri |
+
+## 8. Güvenlik açığı bildirimi
+
+Güvenlik açıklarını herkese açık issue olarak değil, depo sahibine GitHub üzerinden özel
+güvenlik bildirimi (**Security → Report a vulnerability**) ile iletin.

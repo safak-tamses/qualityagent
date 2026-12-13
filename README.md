@@ -1,229 +1,237 @@
-# QualityAgent — Sonar-First MVP
+<div align="center">
 
-AI coding agent'larının ürettiği kodu **deterministik bir quality gate** ile doğrular. Yeni Sonar
-bulgusu varsa bulgular **aynı agent oturumuna** geri gönderilir ve agent düzeltir. Döngü,
-kullanıcının belirlediği tur sayısına kadar devam eder. Doğrulama geçmeden AI değişikliği ana
-çalışma alanında kalıcı olmaz.
+# QualityAgent
 
-- **Agent'lar:** Claude Code, GitHub Copilot (VS Code agent hooks) ve şirketin
-  OpenAI-compatible LLM'ini kullanan **herhangi bir** istemci (Continue, Cline, Roo, Aider...;
-  LLM Gateway üzerinden)
-- **Analiz:** SonarQube for IDE. Bağlantı resmi SonarQube MCP Server'ın `analyze_file_list`
-  aracıyla kurulur.
-- **Core:** Rust. Yerel daemon, loopback HTTP üzerinden token ile konuşur.
+### AI coding agent'ları için deterministik kalite kapısı
 
-Tasarım belgeleri:
-- [`qualityagent-sonar-first-mvp-tasarimi.md`](qualityagent-sonar-first-mvp-tasarimi.md): MVP, v1.2
-- [`qualityagent-ultimate-platform-plan.md`](qualityagent-ultimate-platform-plan.md): ana ürün
-- [`docs/architecture.md`](docs/architecture.md): MVP → platform eşlemesi
-- [`docs/integration-contracts.md`](docs/integration-contracts.md): hook, API ve gateway sözleşmeleri
-- [`docs/adr/`](docs/adr): mimari kararlar
-- [`docs/phase0-results.md`](docs/phase0-results.md): Phase 0 doğrulama sonuçları
-- [`docs/qualityagent-mimari.html`](docs/qualityagent-mimari.html): görsel şema
+**AI'ın yazdığı her satır, bağımsız bir analizden geçmeden kod tabanına girmez.**
 
-## Nasıl çalışır
+[![CI](https://github.com/safak-tamses/qualityagent/actions/workflows/ci.yml/badge.svg)](https://github.com/safak-tamses/qualityagent/actions/workflows/ci.yml)
+![Version](https://img.shields.io/badge/version-0.1.0--mvp-blue)
+![Core](https://img.shields.io/badge/core-Rust%202024-orange)
+![Analyzer](https://img.shields.io/badge/analyzer-SonarQube%20for%20IDE-4E9BCD)
+![IDE](https://img.shields.io/badge/IDE-VS%20Code%20%7C%20IntelliJ-6f42c1)
+![License](https://img.shields.io/badge/license-proprietary-lightgrey)
+
+[Hızlı başlangıç](docs/getting-started.md) ·
+[Mimari](docs/architecture.md) ·
+[Kalite döngüsü](docs/quality-loop.md) ·
+[Entegrasyonlar](docs/integrations.md) ·
+[Güvenlik](docs/security.md) ·
+[Yol haritası](docs/roadmap.md)
+
+</div>
+
+---
+
+## Problem
+
+AI coding agent'ları (Claude Code, GitHub Copilot, şirket içi LLM'ler) kodu insanlardan çok daha
+hızlı üretir. Ancak bir agent'ın "bitti" demesi kodun doğru, güvenli ya da kurum standartlarına
+uygun olduğu anlamına gelmez. Bugün:
+
+- Agent `eval`, MD5 ya da sabit gizli anahtar içeren kodu kendinden emin bir şekilde teslim edebilir.
+- Statik analiz sonuçları ancak PR ya da CI aşamasında görülür. O noktada bağlam kaybolmuş ve
+  düzeltme maliyeti artmıştır.
+- Agent'ın kendi yazdığı kodu kendisinin onaylaması, bağımsız bir doğrulama sayılmaz.
+
+## Çözüm
+
+QualityAgent, coding agent ile kod tabanı arasına **bağımsız ve deterministik bir kalite kapısı**
+koyar. Analizi **SonarQube for IDE** yapar; kapı değişikliği **aynı agent oturumuna** geri
+gönderir ve agent sorunu düzeltir. Kapıdan geçemeyen değişiklik kod tabanında kalıcı olmaz.
+
+```mermaid
+flowchart LR
+    Dev([Geliştirici]) -- prompt --> Agent["AI coding agent<br/>Claude · Copilot · Local LLM"]
+    Agent -- "kod değişikliği" --> Cand["Aday çalışma alanı<br/>worktree · snapshot"]
+    Cand -- "tur bitti" --> Gate{"QualityAgent<br/>Quality Gate"}
+    Gate -- "analiz" --> Sonar[("SonarQube<br/>for IDE")]
+    Sonar -- bulgular --> Gate
+    Gate -- "FAIL: bulgular + görev" --> Agent
+    Gate -- "PASS" --> Repo[("Ana kod tabanı")]
+    Gate -- "limit / UNKNOWN" --> Block["BLOCK<br/>geri alındı + patch saklandı"]
+
+    classDef gate fill:#1f6feb,color:#fff,stroke:#1f6feb
+    classDef ok fill:#2da44e,color:#fff,stroke:#2da44e
+    classDef bad fill:#cf222e,color:#fff,stroke:#cf222e
+    class Gate gate
+    class Repo ok
+    class Block bad
+```
+
+Kapı yalnızca **yeni** sorunları engeller; kod tabanındaki eski teknik borç işi durdurmaz. Kanıt
+eksikse (Sonar ulaşılamıyor, dosya analiz edilmedi, buffer kaydedilmemiş) sonuç **PASS değil
+UNKNOWN** olur ve değişiklik içeri alınmaz.
+
+## Öne çıkanlar
+
+| | Yetenek | Açıklama |
+|---|---|---|
+| 🔁 | **Aynı oturumda düzeltme** | Bulgular kural kimliği, dosya, satır ve açıklamayla agent'a görev olarak döner. Agent düzeltir, kod yeniden analiz edilir. Döngü yapılandırılabilir bir tur sınırına kadar sürer. |
+| 🧱 | **Fail-closed kapı** | Kanıt eksikliği hiçbir zaman PASS sayılmaz. Provider yoksa, analiz eksikse ya da dosya analiz sırasında değiştiyse sonuç UNKNOWN olur. |
+| 🧬 | **Yalnızca yeni bulgular** | Lazy baseline ve satır kaymasına dayanıklı parmak izi karşılaştırması ile eski borç yeni değişikliği engellemez. |
+| 🪟 | **İzole aday çalışma alanı** | Strict modda agent ayrı bir git worktree'de çalışır; ana kod yalnızca PASS sonrası güncellenir. Assisted modda değişiklik snapshot ile geri alınabilir. |
+| 🧩 | **Agent'tan bağımsız** | Claude Code (chat + CLI), GitHub Copilot (chat + CLI), OpenAI-compatible her istemci (Continue, Cline, Roo…) ve yerleşik Managed Runtime. |
+| 🎛️ | **Tek tıkla kullanım** | VS Code panelinde agent'ı seç, Quality Gate'i aç. Hook'lar, daemon ve gateway otomatik kurulur. |
+| 🔐 | **Yerel ve güvenli** | Kod makineden çıkmaz. Daemon yalnızca loopback'e bağlanır; token'lar OS anahtar zincirinde tutulur. |
+| 🧾 | **Denetlenebilir** | Her olay, analiz, karar ve promotion SQLite audit kaydına yazılır. |
+
+## Desteklenen agent'lar
+
+| Agent | Yüzey | İzolasyon | Mod | Geri besleme kanalı |
+|---|---|---|---|---|
+| Claude Code | Chat paneli + CLI | Worktree / snapshot | **Strict** / Assisted | `Stop` hook → `decision: block` |
+| GitHub Copilot | VS Code agent modu | Snapshot | Assisted | VS Code agent hooks (`Stop`) |
+| GitHub Copilot CLI | Terminal | Snapshot | Assisted | `agentStop` hook |
+| Local / şirket LLM'i | OpenAI-compatible her istemci | Snapshot | Assisted | LLM Gateway final cevabı tutar, geri bildirimi enjekte eder |
+| QualityAgent Managed Runtime | VS Code / IntelliJ / CLI | Worktree | **Strict** | Yerleşik agent döngüsü |
+
+Ayrıntılar: [docs/integrations.md](docs/integrations.md)
+
+## Hızlı başlangıç
+
+**Gereksinimler:** macOS ya da Linux, Rust 1.88+, git, Java 21, VS Code ve
+[SonarQube for IDE](https://marketplace.visualstudio.com/items?itemName=SonarSource.sonarlint-vscode).
+
+```bash
+git clone https://github.com/safak-tamses/qualityagent.git && cd qualityagent
+./scripts/install.sh                                            # qualityagent, qa-hook, qa-spike
+code --install-extension extensions/vscode-qualityagent/dist/qualityagent-0.1.0.vsix
+qualityagent doctor                                             # kurulumu kontrol et
+```
+
+Ardından VS Code'da bir git projesi aç:
+
+1. Sol kenar çubuğundaki **QualityAgent** simgesine tıkla.
+2. **Copilot**, **Claude** ya da **Local LLM** seçeneklerinden birini seç.
+3. **Quality Gate** anahtarını **ON** yap.
+4. Agent'tan kod iste. Sonar bulgusu çıkarsa agent onu düzeltmeden işi bitiremez.
+
+Kurulum, Sonar MCP Server ayarı ve CLI kullanımı: [docs/getting-started.md](docs/getting-started.md)
+
+## Mimari özet
+
+```mermaid
+flowchart TB
+    subgraph IDE["Geliştirici ortamı"]
+        VSC["VS Code eklentisi<br/>panel · durum · buffer senkronu"]
+        IJ["IntelliJ eklentisi"]
+        CLI["qualityagent CLI"]
+    end
+    subgraph Agents["Coding agent'lar"]
+        CC["Claude Code"]
+        CP["GitHub Copilot"]
+        LLM["OpenAI-compatible istemciler"]
+    end
+    subgraph Core["QualityAgent Core — Rust daemon (127.0.0.1)"]
+        API["/v1 API · token"]
+        ORC["Orchestrator<br/>oturum · doğrulama · döngü · promotion"]
+        GW["LLM Gateway :8787"]
+        POL["Policy · Gate · Findings · Remediation"]
+        WS["Workspace<br/>worktree · snapshot-revert"]
+        AUD[("SQLite audit")]
+    end
+    subgraph Analyzers["Analiz"]
+        SP["Sonar provider<br/>MCP istemcisi"]
+        MCP["SonarQube MCP Server"]
+        SL["SonarQube for IDE<br/>yerel köprü :64120-64130"]
+    end
+
+    CC -- "qa-hook" --> API
+    CP -- "qa-hook" --> API
+    LLM --> GW --> ORC
+    VSC --> API
+    IJ --> API
+    CLI --> API
+    API --> ORC
+    ORC --> POL
+    ORC --> WS
+    ORC --> AUD
+    ORC --> SP --> MCP --> SL
+```
+
+Core, ana platform planındaki modül sınırlarına göre 13 crate'e bölünmüş bir **modüler
+monolittir**; yanında 2 adapter, 1 analiz provider'ı ve 2 IDE eklentisi bulunur. Yeni bir analiz
+aracı, agent ya da policy katmanı eklemek için Core'u yeniden yazmak gerekmez; yeni bir crate
+eklemek yeterlidir.
+
+→ [docs/architecture.md](docs/architecture.md) (C4 diyagramları, crate bağımlılık grafiği,
+veri akışı, dağıtım modelleri)
+
+## Proje durumu
+
+> **Sürüm 0.1 — Sonar-first MVP.** Phase 0 doğrulaması tamamlandı; MVP'nin Phase 1–4 kapsamı
+> çalışıyor; **Phase 5 (IDE ürünleştirme) devam ediyor.**
+
+| Faz | Kapsam | Durum |
+|---|---|---|
+| Phase 0 | Teknik doğrulama: gerçek Sonar, Claude Code, Copilot, Continue, Cline, IntelliJ | ✅ Tamamlandı |
+| Phase 1 | Sonar Core: provider SPI, MCP istemcisi, port keşfi, normalizer | ✅ Tamamlandı |
+| Phase 2 | Quality session ve git izolasyonu, baseline | ✅ Tamamlandı |
+| Phase 3 | Recursive feedback: hook'lar, LLM Gateway, Managed Runtime | ✅ Tamamlandı |
+| Phase 4 | Quality Gate, promotion, conflict tespiti, audit | ✅ Tamamlandı |
+| Phase 5 | IDE ürünleştirme: VS Code paneli, IntelliJ, kurulum sihirbazları | 🟡 Devam ediyor |
+| Platform Faz 4+ | Çoklu analiz aracı, güvenlik, enterprise control plane, SDK | ⚪ Planlandı |
+
+Tam yol haritası, kurumsal ürün vizyonu ve sonraki adımlar: [docs/roadmap.md](docs/roadmap.md)
+
+## Dokümantasyon
+
+| Belge | İçerik |
+|---|---|
+| [Başlangıç](docs/getting-started.md) | Kurulum, VS Code paneli, CLI, Sonar ayarı, sorun giderme |
+| [Mimari](docs/architecture.md) | Sistem bağlamı, bileşenler, crate'ler, veri akışı, dağıtım |
+| [Kalite döngüsü](docs/quality-loop.md) | Doğrulama hattı, gate kararı, baseline, repair loop, durum makinesi |
+| [Entegrasyonlar](docs/integrations.md) | Agent başına akış, izolasyon ve enforcement modları |
+| [Entegrasyon sözleşmeleri](docs/integration-contracts.md) | `/v1` API, hook sözleşmesi, gateway, provider SPI |
+| [Konfigürasyon](docs/configuration.md) | `config.yaml`, gate anahtarı, policy katmanları |
+| [Güvenlik](docs/security.md) | Tehdit modeli, güven sınırları, fail-closed tasarım |
+| [Geliştirme](docs/development.md) | Derleme, test, CI, yeni provider/agent ekleme |
+| [Yol haritası](docs/roadmap.md) | Mevcut faz, MVP sonrası, enterprise platform |
+| [ADR'ler](docs/adr/) | Mimari karar kayıtları |
+| [Phase 0 sonuçları](docs/phase0-results.md) | Gerçek araçlarla yapılan doğrulamaların kanıtları |
+| [MVP teknik tasarımı](qualityagent-sonar-first-mvp-tasarimi.md) | Sonar-first MVP tasarım belgesi (v1.2) |
+| [Platform planı](qualityagent-ultimate-platform-plan.md) | Nihai ürün vizyonu ve uçtan uca sistem planı |
+| [Görsel mimari şeması](docs/qualityagent-mimari.html) | Tarayıcıda açılan HTML şema |
+
+## Depo yapısı
 
 ```text
- prompt ─► coding agent ─► candidate (worktree | snapshot) ─► Stop / final cevap
-                                   │                              │
-                                   ▼                              ▼
-                        git change set + snapshot hash ─► Sonar (MCP → SonarQube for IDE)
-                                                                  │
-                           lazy baseline (base sürüm) ◄───────────┤
-                                                                  ▼
-                                             fingerprint karşılaştırma → Quality Gate
-                                                ┌───────────────┼────────────────┐
-                                              PASS            FAIL            UNKNOWN
-                                           promote      aynı oturuma        fail-closed
-                                                         feedback (N/max)    (kanıt yok)
-                                                         limit → BLOCK + revert/izolasyon
+core/
+  crates/qa-domain          Sözleşmeler: EventEnvelope, Finding, GateDecision, RemediationTask, AgentManifest
+  crates/qa-policy          Katmanlı policy, mod çözümleme, proje konfigürasyonu
+  crates/qa-session         Oturum durum makinesi (13 durum)
+  crates/qa-workspace       Git change set, içerik hash'i, worktree / snapshot-revert, promotion
+  crates/qa-findings        Parmak izi ve baseline karşılaştırması
+  crates/qa-provider        AnalyzerProvider SPI ve referans pattern provider
+  crates/qa-gate            PASS / FAIL / UNKNOWN / WAIVED kararı
+  crates/qa-remediation     Repair loop kararı ve geri bildirim üretimi
+  crates/qa-audit           SQLite audit ve oturum deposu
+  crates/qa-ipc             /v1 API DTO'ları, runtime.json, gizli değerler, gate anahtarı
+  crates/qa-orchestrator    Control plane: event → doğrulama → döngü → promote/revert
+  crates/qa-agent-runtime   Managed Runtime: OpenAI-compatible agent döngüsü, sandbox'lı araçlar
+  apps/qa-daemon            `qualityagent` daemon + CLI
+adapters/
+  hooks                     `qa-hook`: Claude Code, Copilot (VS Code + CLI) hook adapter'ı
+  llm-gateway               OpenAI-compatible LLM Gateway
+providers/
+  sonar-ide-bridge          SonarQube MCP istemcisi, köprü keşfi, toleranslı normalizer
+extensions/
+  vscode-qualityagent       VS Code eklentisi (TypeScript)
+  intellij-qualityagent     IntelliJ eklentisi (Kotlin)
+schemas/                    Rust tiplerinden üretilen JSON Schema'lar
+agents/manifests/           Kalite agent manifest'leri
+config/                     Örnek konfigürasyon
+tools/qa-spike/             Phase 0 doğrulama araçları ve uçtan uca senaryolar
+docs/                       Mimari, sözleşmeler, ADR'ler, yol haritası
 ```
 
-| Entegrasyon | İzolasyon | Varsayılan mod | Feedback kanalı |
-|---|---|---|---|
-| Claude Code | `WORKTREE` (agent candidate dizininde) | **Strict** | `Stop` hook → `decision: block` + `reason` |
-| Copilot (VS Code) | `SNAPSHOT_REVERT` | **Assisted** | VS Code `Stop` hook (aynı `qa-hook`) |
-| OpenAI-compatible istemciler | `SNAPSHOT_REVERT` | **Assisted** | LLM Gateway final cevabı tutar, feedback mesajı enjekte eder |
-| QualityAgent Managed Runtime | `WORKTREE` | **Strict** | Kendi agent döngüsü (şirket LLM'i); gate raporu aynı konuşmaya eklenir |
-| Elle (IDE) | `SNAPSHOT_REVERT` / `WORKTREE` | Advisory | VS Code / IntelliJ komutları, CLI |
+## Lisans
 
-Strict Mode için candidate workspace izolasyonu şarttır (platform Karar 4). Ana workspace'e yazan
-entegrasyonlar en fazla Assisted olur; repair loop bu entegrasyonlarda da çalışır. BLOCK
-durumunda değişiklik geri alınır ve `.qualityagent/sessions/<id>/candidate.patch` olarak
-saklanır.
+Telif hakkı © 2026 QualityAgent. Tüm hakları saklıdır. Bu yazılım tescillidir; yazılı izin
+olmadan kopyalanamaz, dağıtılamaz ve türev çalışmalarda kullanılamaz.
 
-## Depo yapısı (platform §19.3 ile hizalı)
-
-```text
-core/crates/qa-domain        sözleşmeler: EventEnvelope, Finding, GateDecision, RemediationTask, AgentManifest...
-core/crates/qa-policy        policy katmanları, mod çözümleme, proje config'i
-core/crates/qa-session       session durum makinesi
-core/crates/qa-workspace     git change set, snapshot hash, worktree / snapshot-revert izolasyonu, promotion
-core/crates/qa-findings      fingerprint + baseline karşılaştırma (ZERO_NEW_ISSUES / TOUCHED_FILES)
-core/crates/qa-provider      AnalyzerProvider SPI + deterministik pattern provider
-core/crates/qa-gate          PASS / FAIL / UNKNOWN / WAIVED kararı (fail-closed)
-core/crates/qa-remediation   repair loop kararı, feedback üretimi
-core/crates/qa-audit         SQLite audit + session store
-core/crates/qa-ipc           yerel API sözleşmeleri, runtime.json (0600), token
-core/crates/qa-orchestrator  control plane: event → doğrulama → loop → promote/revert, recovery
-core/crates/qa-agent-runtime Managed Runtime: OpenAI-compatible LLM + worktree'ye sınırlı dosya araçları
-core/apps/qa-daemon          `qualityagent` daemon + CLI
-adapters/hooks               `qa-hook`: Claude Code + VS Code Copilot hook adapter'ı
-adapters/llm-gateway         OpenAI-compatible LLM Gateway adapter'ı
-providers/sonar-ide-bridge   Sonar MCP istemcisi, port keşfi, toleranslı normalizer
-extensions/vscode-qualityagent  VS Code eklentisi (durum, bulgular, komutlar, dirty buffer)
-extensions/intellij-qualityagent IntelliJ eklentisi (tool window, durum çubuğu, Tools menüsü, dirty buffer)
-agents/manifests             sonar-quality agent manifest'i
-schemas/                     JSON Schema'lar (events, findings, manifests, policies, api)
-tools/qa-spike               Phase 0 go/no-go deney aracı
-config/                      örnek konfigürasyon
-```
-
-## Kurulum
-
-Gereksinimler:
-- Rust 1.88+ (stable) ve git
-- Sonar için:
-  - VS Code + SonarQube for IDE + **QualityAgent VS Code eklentisi**. Eklenti, Sonar'ın
-    henüz tanımadığı yeni ve candidate dosyalarını IDE'ye tanıtır.
-  - Docker ya da Java 21.
-  - `SONARQUBE_TOKEN`: ortam değişkeni ya da OS anahtar zinciri. Anahtar zincirine yazmak için
-    `qualityagent secret set SONARQUBE_TOKEN` (token stdin'den okunur) ya da IDE'de
-    "QualityAgent: Set Sonar Token" komutu.
-  - SonarQube Cloud kullanılıyorsa `sonar.mcpServer.env.SONARQUBE_ORG`.
-  - Repo `.gitignore`'u `.qualityagent/` dizinini **yok saymamalı**. SonarQube for IDE
-    `.gitignore`'lu dosyaları sessizce atlar; QualityAgent bu klasörü `.git/info/exclude` ile gizler.
-
-```bash
-./scripts/install.sh            # qualityagent, qa-hook ve qa-spike'ı ~/.cargo/bin'e kurar
-qualityagent doctor             # kurulumu kontrol et
-```
-
-VS Code eklentisi:
-
-```bash
-cd extensions/vscode-qualityagent && npm install && npm run compile   # F5 ile Extension Host'ta çalıştır
-```
-
-### Phase 0 (go/no-go), üretimden önce
-
-```bash
-qa-spike ports                                  # SonarQube for IDE köprüsü hangi portta?
-qa-spike tools                                  # analyze_file_list mevcut mu?
-qa-spike analyze src/app.js                     # ham çıktı → spike-out/
-qa-spike worktree-matrix . src/known-issue.js   # candidate worktree dosyaları analiz ediliyor mu?
-qa-spike buffer-test src/app.js                 # disk mi, IDE buffer'ı mı?
-```
-
-`spike-out/*.raw.json` dosyalarındaki gerçek çıktı, normalizer testlerine fixture olarak eklenmelidir.
-IDE olmadan MCP sunucusu ile hat denemesi için `tools/qa-spike/fake-ide-bridge.py 64120 ide.log`
-kullanılabilir. Bu, köprü sözleşmesini taklit eden sahte bir köprüdür; gerçek analiz yapmaz.
-Sonuçlar: [`docs/phase0-results.md`](docs/phase0-results.md).
-
-## Kullanım
-
-### Claude Code (Strict)
-
-```bash
-qa-hook install claude-code .        # .claude/settings.json'a hook'ları ekler (mevcutları korur)
-qualityagent serve &                 # ya da hook ilk çağrıda kendisi başlatır
-qualityagent session start . --adapter claude-code
-cd <yazdırılan candidate dizini> && claude
-```
-
-Agent turu bitirdiğinde `Stop` hook'u gate'i çalıştırır:
-- Yeni bulgu varsa `{"decision":"block","reason":"…"}` döner ve agent aynı oturumda düzeltir.
-- PASS olunca değişiklik ana workspace'e aktarılır.
-
-### GitHub Copilot (Assisted)
-
-```bash
-qa-hook install copilot .            # .github/hooks/qualityagent.json
-```
-
-Copilot açık workspace'e yazar. İlk olayda snapshot alınır; `Stop` olayında gate çalışır. BLOCK
-olursa değişiklik geri alınır ve patch olarak saklanır.
-
-### Şirket LLM'i (herhangi bir OpenAI-compatible istemci)
-
-```bash
-export COMPANY_LLM_API_KEY=...
-qualityagent serve --gateway-upstream https://llm.sirket.local/v1 \
-                   --gateway-key-env COMPANY_LLM_API_KEY --gateway-workspace "$PWD"
-# İstemcide baseURL: http://127.0.0.1:8787/v1   (isteğe bağlı başlık: x-qualityagent-cwd)
-```
-
-Gateway nasıl davranır:
-- Tool çağrısı içeren cevaplar istemciye aynen iletilir.
-- **Final** cevap (tool çağrısı yok ya da `attempt_completion`) tutulur ve gate çalıştırılır.
-  Bulgu varsa feedback aynı konuşmaya eklenip model yeniden çağrılır.
-- Streaming istemcilere beklerken SSE keep-alive gönderilir.
-- `tools` göndermeyen sohbet istekleri doğrudan geçer.
-
-### Managed Runtime (Strict, istemci gerekmez)
-
-```bash
-qualityagent serve --runtime-llm https://llm.sirket.local/v1 --runtime-model <model> --gateway-key-env COMPANY_LLM_API_KEY
-qualityagent run "fatura modülüne KDV hesaplaması ekle" --path .
-```
-
-QualityAgent kendi agent döngüsünü çalıştırır:
-- Araçlar: `read_file`, `write_file`, `edit_file`, `list_dir`, `search`. Yalnızca candidate
-  worktree'ye yazabilirler; `..`, mutlak yol, `.git` ve symlink kaçışı engellenir.
-- Tur bittiğinde gate çalışır; bulgular aynı konuşmaya eklenir.
-- PASS olunca değişiklik ana workspace'e aktarılır.
-- Konuşma dökümü `.qualityagent/sessions/<id>/transcript.json` dosyasına yazılır.
-- VS Code'da: "QualityAgent: Run Managed Agent". IntelliJ'de: Tools → QualityAgent →
-  Run Managed Agent.
-
-### IntelliJ
-
-```bash
-cd extensions/intellij-qualityagent && ./gradlew buildPlugin   # build/distributions/*.zip → Settings › Plugins › Install from Disk
-```
-
-### CLI
-
-```text
-qualityagent status | session list | session show <id>
-qualityagent validate <id>                     # elle doğrulama (döngü ilerlemez)
-qualityagent promote <id>                      # PASS almış worktree oturumu
-qualityagent promote <id> --override --justification "…"   # policy izin veriyorsa; audit'e yazılır
-qualityagent run "<görev>" [--path .]               # Managed Runtime
-qualityagent cancel <id> | cleanup <id> | stop
-qualityagent schema --out schemas
-```
-
-## Güvenlik ve dayanıklılık
-
-- Daemon yalnızca `127.0.0.1`'e bağlanır. Her istek `~/.qualityagent/runtime.json` dosyasındaki
-  (izin 0600) rastgele token ile yapılır. Token'lar asla config'e ya da argümanlara yazılmaz;
-  yalnızca ortam değişkenlerinden okunur.
-- Gate fail-closed çalışır:
-  - provider yok ya da sağlıksız, analiz eksik, çıktı tanınmıyor, analiz sırasında dosya
-    değişmiş, kaydedilmemiş buffer var veya baseline yok → `UNKNOWN`. Bu sonuç promotion'a
-    izin vermez.
-- Hook Core'a ulaşamazsa agent'ı bloklamaz (sonsuz döngü olmasın diye). Bunun yerine bir
-  "doğrulanmadı" işareti bırakır; Core açılınca oturum `INTERRUPTED` olur ve promote edilmez.
-- Agent'ın "düzelttim" beyanı kanıt sayılmaz; her tur yeniden analiz edilir. Kurallar bastırılamaz.
-- Kullanıcının oturum öncesindeki değişiklikleri snapshot'a dahildir ve geri alınmaz. Oturum
-  sırasında kullanıcının da düzenlediği dosyalar için otomatik revert yapılmaz; oturum
-  `CONFLICTED` olur.
-
-## Test
-
-```bash
-cargo test --workspace          # birim + uçtan uca kabul testleri (gerçek git repoları, pattern provider)
-cargo clippy --workspace --all-targets
-```
-
-Kabul testleri (MVP §18) `core/crates/qa-orchestrator/src/tests.rs` içindedir:
-- AT-03: provider yok → fail-closed
-- AT-04: temiz değişiklik → promote
-- AT-05/06: aynı oturumda düzeltme
-- AT-08: loop limiti
-- AT-09/10: baseline policy'leri
-- AT-12/22: dirty buffer ve tekrar eden event
-- AT-15/16: recovery
-- AT-17/18: Copilot snapshot-revert ve conflict
-- Bunlara ek olarak: override, iptal, aynı worktree'de sonraki prompt
+SonarQube, SonarQube for IDE ve SonarQube MCP Server, SonarSource SA'nın ürünleridir.
+QualityAgent bu ürünleri resmi arayüzleri üzerinden kullanır ve SonarSource ile bağlantılı
+değildir.
