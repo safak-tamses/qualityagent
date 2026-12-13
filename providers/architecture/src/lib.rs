@@ -74,11 +74,7 @@ fn resolve(dir: &Path, spec: &str) -> Option<String> {
     for c in dir.join(spec).components() {
         match c {
             Component::Normal(x) => out.push(x),
-            Component::ParentDir => {
-                if !out.pop() {
-                    return None;
-                }
-            }
+            Component::ParentDir if !out.pop() => return None,
             _ => {}
         }
     }
@@ -312,6 +308,38 @@ impl AnalyzerProvider for ArchitectureProvider {
     }
 }
 
+/// Konfigürasyon geçersizse analiz her seferinde hata verir: kural yazım hatası gate'i sessizce
+/// açmaz (fail-closed).
+struct Invalid(String);
+
+#[async_trait]
+impl AnalyzerProvider for Invalid {
+    fn descriptor(&self) -> ProviderDescriptor {
+        ProviderDescriptor {
+            id: PROVIDER_ID.into(),
+            display_name: "Architecture rules".into(),
+            tool: "qualityagent-architecture".into(),
+            category: "architecture".into(),
+        }
+    }
+    async fn health(&self) -> ProviderHealth {
+        ProviderHealth::Unhealthy { reason: self.0.clone() }
+    }
+    async fn capabilities(&self) -> Result<ProviderCapabilities, ProviderError> {
+        Err(ProviderError::Config(self.0.clone()))
+    }
+    async fn analyze(&self, _req: &AnalysisRequest) -> Result<AnalysisResult, ProviderError> {
+        Err(ProviderError::Config(self.0.clone()))
+    }
+}
+
+pub fn build(cfg: &ArchitectureConfig) -> std::sync::Arc<dyn AnalyzerProvider> {
+    match ArchitectureProvider::new(cfg) {
+        Ok(p) => std::sync::Arc::new(p),
+        Err(e) => std::sync::Arc::new(Invalid(e.to_string())),
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -386,37 +414,5 @@ mod tests {
         assert_eq!(r.findings[0].source.rule_id, "architecture:domain-is-pure");
         assert!(r.findings[0].message.contains("free of I/O"));
         assert!(r.skipped_files.iter().any(|s| s.path == "README.md" && s.not_applicable));
-    }
-}
-
-/// Konfigürasyon geçersizse analiz her seferinde hata verir: kural yazım hatası gate'i sessizce
-/// açmaz (fail-closed).
-struct Invalid(String);
-
-#[async_trait]
-impl AnalyzerProvider for Invalid {
-    fn descriptor(&self) -> ProviderDescriptor {
-        ProviderDescriptor {
-            id: PROVIDER_ID.into(),
-            display_name: "Architecture rules".into(),
-            tool: "qualityagent-architecture".into(),
-            category: "architecture".into(),
-        }
-    }
-    async fn health(&self) -> ProviderHealth {
-        ProviderHealth::Unhealthy { reason: self.0.clone() }
-    }
-    async fn capabilities(&self) -> Result<ProviderCapabilities, ProviderError> {
-        Err(ProviderError::Config(self.0.clone()))
-    }
-    async fn analyze(&self, _req: &AnalysisRequest) -> Result<AnalysisResult, ProviderError> {
-        Err(ProviderError::Config(self.0.clone()))
-    }
-}
-
-pub fn build(cfg: &ArchitectureConfig) -> std::sync::Arc<dyn AnalyzerProvider> {
-    match ArchitectureProvider::new(cfg) {
-        Ok(p) => std::sync::Arc::new(p),
-        Err(e) => std::sync::Arc::new(Invalid(e.to_string())),
     }
 }
