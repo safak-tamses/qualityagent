@@ -8,6 +8,8 @@
 //!   taban zaten kırıksa waiver ile kabul edilebilir.
 //! - **`qualityagent-v1`**: harici doğrulayıcı sözleşmesi. Komut stdin'den bir JSON istek alır,
 //!   stdout'a JSON sonuç yazar ([`Request`], [`Response`]). Herhangi bir dilde yazılabilir.
+//! - **`sarif`**: SARIF 2.1.0 üreten herhangi bir araç (Fortify, CodeQL, Checkmarx, Snyk, ZAP…).
+//!   Komut raporu stdout'a ya da `report` dosyasına yazar; sonuçlar değişen dosyalara süzülür.
 //! - **`mcp`**: harici MCP sunucusu. `command` sunucuyu stdio ile başlatır; `tool` aracı
 //!   [`Request`] alanlarıyla (ve `arguments` ile) çağrılır. Araç [`Response`]'u
 //!   `structuredContent` olarak ya da JSON metin içerik olarak döndürür.
@@ -232,6 +234,79 @@ impl CommandProvider {
     }
 }
 
+/// SARIF 2.1.0 → `qualityagent-v1` yanıtı. Yalnızca istenen dosyalardaki sonuçlar alınır.
+pub fn sarif_to_response(text: &str, root: &Path, files: &[String]) -> Result<Response, String> {
+    use serde_json::Value;
+    let v: Value = serde_json::from_str(text).map_err(|e| format!("invalid SARIF: {e}"))?;
+    let runs = v.get("runs").and_then(Value::as_array).ok_or("invalid SARIF: no runs")?;
+    let canon_root = root.canonicalize().unwrap_or_else(|_| root.to_owned());
+    let rel = |uri: &str| -> String {
+        let u = uri.strip_prefix("file://").unwrap_or(uri);
+        let u = u.replace("%20", " ");
+        let p = Path::new(&u);
+        p.strip_prefix(&canon_root)
+            .or_else(|_| p.strip_prefix(root))
+            .map(|x| x.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| u.trim_start_matches("./").to_owned())
+    };
+    let mut findings = vec![];
+    let mut version = None;
+    for run in runs {
+        let driver = &run["tool"]["driver"];
+        version = version.or_else(|| {
+            driver["semanticVersion"]
+                .as_str()
+                .or(driver["version"].as_str())
+                .map(|s| format!("{} {s}", driver["name"].as_str().unwrap_or("")))
+        });
+        let rules: std::collections::HashMap<&str, &Value> =
+            driver["rules"].as_array().into_iter().flatten().filter_map(|r| r["id"].as_str().map(|id| (id, r))).collect();
+        for r in run["results"].as_array().into_iter().flatten() {
+            if r["suppressions"].as_array().is_some_and(|s| !s.is_empty()) || r["baselineState"].as_str() == Some("absent") {
+                continue;
+            }
+            let rule_id = r["ruleId"].as_str().or(r["rule"]["id"].as_str()).unwrap_or("sarif").to_owned();
+            let rule = rules.get(rule_id.as_str());
+            let loc = &r["locations"][0]["physicalLocation"];
+            let Some(uri) = loc["artifactLocation"]["uri"].as_str() else { continue };
+            let path = rel(uri);
+            if !files.contains(&path) {
+                continue;
+            }
+            let sec = r["properties"]["security-severity"]
+                .as_str()
+                .or_else(|| rule.and_then(|x| x["properties"]["security-severity"].as_str()))
+                .and_then(|s| s.parse::<f64>().ok());
+            let level = r["level"].as_str().or_else(|| rule.and_then(|x| x["defaultConfiguration"]["level"].as_str())).unwrap_or("warning");
+            let severity = match sec {
+                Some(s) if s >= 9.0 => Severity::Blocker,
+                Some(s) if s >= 7.0 => Severity::Critical,
+                Some(s) if s >= 4.0 => Severity::Major,
+                Some(_) => Severity::Minor,
+                None => match level {
+                    "error" => Severity::Major,
+                    "warning" => Severity::Minor,
+                    _ => Severity::Info,
+                },
+            };
+            let category = if sec.is_some() { FindingCategory::Vulnerability } else { FindingCategory::CodeQuality };
+            let message = r["message"]["text"].as_str().or(r["message"]["markdown"].as_str()).unwrap_or(&rule_id).to_owned();
+            let line = loc["region"]["startLine"].as_u64().map(|l| l as u32);
+            findings.push(ResponseFinding {
+                rule_id,
+                message,
+                path,
+                line,
+                end_line: loc["region"]["endLine"].as_u64().map(|l| l as u32),
+                severity,
+                category,
+                remediation: rule.and_then(|x| x["help"]["text"].as_str().or(x["fullDescription"]["text"].as_str())).map(str::to_owned),
+            });
+        }
+    }
+    Ok(Response { completed: true, analyzed_files: None, skipped_files: vec![], findings, tool_version: version })
+}
+
 /// Komut çıktısının son satırları (agent'a gösterilir).
 pub fn tail(out: &[u8], err: &[u8], lines: usize, max_chars: usize) -> String {
     let text = format!("{}{}", String::from_utf8_lossy(out), String::from_utf8_lossy(err));
@@ -252,7 +327,7 @@ impl AnalyzerProvider for CommandProvider {
             tool: self.tool(),
             category: match self.cfg.protocol {
                 Protocol::ExitCode => "project-check".into(),
-                Protocol::QualityAgentV1 | Protocol::Mcp => "external".into(),
+                Protocol::QualityAgentV1 | Protocol::Mcp | Protocol::Sarif => "external".into(),
             },
         }
     }
@@ -347,6 +422,27 @@ impl AnalyzerProvider for CommandProvider {
                 let resp = self.call_mcp(root, req).await?;
                 result = normalize(self, req, resp, result);
             }
+            Protocol::Sarif => {
+                if let Some(r) = &self.cfg.report {
+                    // Eski rapor yeni sonuç sanılmasın.
+                    let _ = std::fs::remove_file(root.join(r));
+                }
+                let out = self.exec(root, None).await?;
+                let text = match &self.cfg.report {
+                    Some(r) => std::fs::read_to_string(root.join(r)).map_err(|e| {
+                        ProviderError::Protocol(format!(
+                            "{}: SARIF report {r} not written (exit {:?}): {e}. {}",
+                            self.cfg.id,
+                            out.status.code(),
+                            tail(&[], &out.stderr, 5, 500)
+                        ))
+                    })?,
+                    None => String::from_utf8_lossy(&out.stdout).into_owned(),
+                };
+                let resp =
+                    sarif_to_response(&text, root, &req.files).map_err(|e| ProviderError::Protocol(format!("{}: {e}", self.cfg.id)))?;
+                result = normalize(self, req, resp, result);
+            }
         }
         result.finished_at = Timestamp::now();
         Ok(result)
@@ -393,6 +489,7 @@ mod tests {
             env: Default::default(),
             tool: None,
             arguments: None,
+            report: None,
         }
     }
 
@@ -486,6 +583,33 @@ for line in sys.stdin:
         assert!(CommandProvider::new(c.clone()).analyze(&req(dir.path(), &["a.py"])).await.is_err(), "araç hatası PASS sayılmaz");
         c.tool = None;
         assert!(matches!(CommandProvider::new(c).analyze(&req(dir.path(), &["a.py"])).await, Err(ProviderError::Config(_))));
+    }
+
+    const SARIF: &str = r#"{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"Fortify","version":"23.2",
+      "rules":[{"id":"SQLi","properties":{"security-severity":"9.8"},"help":{"text":"Use bind parameters"}},{"id":"Style"}]}},
+      "results":[
+        {"ruleId":"SQLi","level":"error","message":{"text":"SQL injection"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/db.js"},"region":{"startLine":7}}}]},
+        {"ruleId":"Style","level":"note","message":{"text":"long line"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"file://ROOT/src/db.js"},"region":{"startLine":2}}}]},
+        {"ruleId":"SQLi","level":"error","message":{"text":"elsewhere"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/other.js"},"region":{"startLine":1}}}]},
+        {"ruleId":"SQLi","level":"error","message":{"text":"suppressed"},"suppressions":[{"kind":"inSource"}],"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/db.js"},"region":{"startLine":9}}}]}
+      ]}]}"#;
+
+    #[tokio::test]
+    async fn sarif_validator_reads_a_report_file_and_keeps_changed_files_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("out.sarif.tpl"), SARIF.replace("ROOT", &root.to_string_lossy())).unwrap();
+        let mut c = cfg("fortify", &["cp", "out.sarif.tpl", "out.sarif"], Protocol::Sarif);
+        c.report = Some("out.sarif".into());
+        let r = CommandProvider::new(c.clone()).analyze(&req(&root, &["src/db.js"])).await.unwrap();
+        let got: Vec<(&str, Option<u32>, Severity)> =
+            r.findings.iter().map(|f| (f.source.rule_id.as_str(), f.location.start_line, f.severity)).collect();
+        assert_eq!(got, vec![("SQLi", Some(7), Severity::Blocker), ("Style", Some(2), Severity::Info)]);
+        assert_eq!(r.findings[0].remediation.guidance.as_deref(), Some("Use bind parameters"));
+        assert_eq!(r.findings[0].source.engine_version.as_deref(), Some("Fortify 23.2"));
+        // Rapor yazılmazsa PASS değil.
+        c.command = vec!["true".into()];
+        assert!(CommandProvider::new(c).analyze(&req(&root, &["src/db.js"])).await.is_err());
     }
 
     #[tokio::test]

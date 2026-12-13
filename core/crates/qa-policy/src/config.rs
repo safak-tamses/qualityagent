@@ -94,6 +94,10 @@ pub enum ValidatorProtocol {
     /// çağrılır ve sonucu aynı yanıt biçiminde döner.
     #[serde(rename = "mcp")]
     Mcp,
+    /// SARIF 2.1.0 üreten araç (Fortify, CodeQL, Checkmarx, ZAP…): rapor stdout'a ya da `report`
+    /// dosyasına yazılır.
+    #[serde(rename = "sarif")]
+    Sarif,
 }
 
 /// `validators` girdisi: build, test ya da harici doğrulayıcı.
@@ -127,6 +131,9 @@ pub struct ValidatorConfig {
     /// `mcp`: araca istekle birleştirilerek gönderilen sabit argümanlar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arguments: Option<serde_json::Value>,
+    /// `sarif`: raporun yazıldığı dosya (köke göre). Verilmezse rapor stdout'tan okunur.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<String>,
 }
 
 fn default_protocol() -> ValidatorProtocol {

@@ -111,6 +111,33 @@ for f in req["files"]:
 print(json.dumps({"findings": findings}))
 ```
 
+### `sarif`: Fortify, CodeQL, Checkmarx, DAST (ZAP)…
+
+SARIF 2.1.0 üreten her araç doğrulayıcı olarak kullanılabilir. Komut raporu stdout'a ya da `report`
+dosyasına yazar; yalnızca değişen dosyalardaki sonuçlar alınır ve bulgular baseline'a göre
+değerlendirilir (tabanda zaten olan bulgu engellemez).
+
+```yaml
+validators:
+  # Fortify SCA (FPR yerine SARIF çıktısı)
+  - id: fortify
+    protocol: sarif
+    command: ["sh", "-c", "sourceanalyzer -b qa -clean && sourceanalyzer -b qa . && sourceanalyzer -b qa -scan -format sarif -f fortify.sarif"]
+    report: fortify.sarif
+  # DAST: OWASP ZAP baseline taraması (uygulama önce ayağa kaldırılır)
+  - id: zap
+    protocol: sarif
+    command: ["sh", "-c", "./scripts/start-test-server.sh && zap-baseline.py -t http://localhost:8080 -J zap.json; zap-to-sarif zap.json > zap.sarif"]
+    report: zap.sarif
+```
+
+- Önem derecesi `security-severity` özelliğinden (≥9 blocker, ≥7 critical, ≥4 major), yoksa
+  `level`'dan (error → major, warning → minor, note → info) alınır.
+- Bastırılmış (`suppressions`) ya da `baselineState: absent` sonuçlar alınmaz.
+- `report` verilmişse komuttan önce silinir; komut raporu yazmazsa sonuç UNKNOWN'dur.
+- DAST sonuçları bir URL'ye değil kaynak dosyaya bağlanabildiği ölçüde değişiklikle ilişkilendirilir;
+  dosyaya bağlanamayan DAST bulguları için aracın sonucunu `exit-code` doğrulayıcısıyla zorlayın.
+
 ### `mcp`: harici MCP aracı
 
 Bir MCP sunucusunun aracı da doğrulayıcı olarak kullanılabilir. `command` sunucuyu stdio ile

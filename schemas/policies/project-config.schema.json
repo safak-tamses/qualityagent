@@ -678,6 +678,13 @@
           "$ref": "#/$defs/ValidatorProtocol",
           "default": "exit-code"
         },
+        "report": {
+          "description": "`sarif`: raporun yazıldığı dosya (köke göre). Verilmezse rapor stdout'tan okunur.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "severity": {
           "description": "`exit-code` bulgusunun önem derecesi.",
           "$ref": "#/$defs/Severity",
@@ -722,6 +729,11 @@
           "description": "Harici MCP sunucusu: `command` sunucuyu başlatır, `tool` aracı `qualityagent-v1` isteğiyle\nçağrılır ve sonucu aynı yanıt biçiminde döner.",
           "type": "string",
           "const": "mcp"
+        },
+        {
+          "description": "SARIF 2.1.0 üreten araç (Fortify, CodeQL, Checkmarx, ZAP…): rapor stdout'a ya da `report`\ndosyasına yazılır.",
+          "type": "string",
+          "const": "sarif"
         }
       ]
     }
