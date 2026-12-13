@@ -163,7 +163,7 @@ function html(nonce: string): string {
     $('validators').innerHTML = vs.map((v) => '<div class="row"><span class="dot ' + (v.ok ? 'ok' : (v.idle ? 'idle' : 'bad')) + '"></span><span>' + esc(v.label) + ' <span class="muted">' + esc(v.text) + '</span></span></div>').join('');
     const l = state.last;
     if (!l) { $('last').innerHTML = '<div class="muted" style="margin-top:6px">No AI changes checked yet.</div>'; return; }
-    const icon = l.outcome === 'PASS' ? 'ok' : (l.outcome === 'FAIL' || l.outcome === 'UNKNOWN' ? 'bad' : 'idle');
+    const icon = (l.outcome === 'PASS' || l.outcome === 'WAIVED') ? 'ok' : (l.outcome === 'FAIL' || l.outcome === 'UNKNOWN' ? 'bad' : 'idle');
     let h = '<div class="row" style="margin-top:6px"><span class="dot ' + icon + '"></span><span>Last check (' + esc(l.agent) + '): <b>' + esc(l.outcome || l.state) + '</b> · ' + esc(l.state.toLowerCase()) + esc(l.repairs) + '</span></div>';
     for (const g of l.groups) {
       h += '<div class="group"><b>' + esc(g.label) + '</b> <span class="muted">' + g.total + ' blocking</span></div>';

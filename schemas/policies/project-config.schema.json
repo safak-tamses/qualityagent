@@ -7,12 +7,15 @@
       "$ref": "#/$defs/EnforcementConfig",
       "default": {
         "allowUnverifiedOverride": null,
+        "allowWaivers": null,
         "blockingSeverity": null,
         "maxRepairLoops": null,
         "mode": null,
         "noProgressThreshold": null,
         "policy": null,
-        "requiredProviders": null
+        "requireWaiverApprover": null,
+        "requiredProviders": null,
+        "waiverMaxDays": null
       }
     },
     "exclusions": {
@@ -91,6 +94,13 @@
             "null"
           ]
         },
+        "allowWaivers": {
+          "description": "Bulgu istisnalarına izin (`.qualityagent-waivers.yaml`).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "blockingSeverity": {
           "anyOf": [
             {
@@ -137,6 +147,13 @@
             }
           ]
         },
+        "requireWaiverApprover": {
+          "description": "Waiver'da `approvedBy` zorunlu.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "requiredProviders": {
           "description": "PASS için sonuç üretmesi zorunlu provider'lar (ör. `sonarqube-ide`, `secrets`).\nBoşsa profilin listesi, o da yoksa kayıtlı bütün provider'lar kullanılır.",
           "type": [
@@ -146,6 +163,15 @@
           "items": {
             "type": "string"
           }
+        },
+        "waiverMaxDays": {
+          "description": "Waiver'ın en uzun geçerlilik süresi (gün).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
         }
       },
       "additionalProperties": false

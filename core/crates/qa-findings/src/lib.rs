@@ -89,6 +89,8 @@ pub struct FileBaseline {
 #[derive(Clone, Debug, Default)]
 pub struct Comparison {
     pub classified: Vec<Classified>,
+    /// Waiver'la engellemesi kaldırılan bulgular: (bulgu kimliği, waiver kimliği).
+    pub waived: Vec<(String, String)>,
     /// Baseline üretilemeyen ve `BlockUntilBaseline` nedeniyle karar verilemeyen dosyalar.
     pub baseline_missing: Vec<String>,
 }
@@ -96,6 +98,20 @@ pub struct Comparison {
 impl Comparison {
     pub fn blocking(&self) -> impl Iterator<Item = &Classified> {
         self.classified.iter().filter(|c| c.blocking)
+    }
+
+    /// Etkin waiver'larla karşılanan engelleyen bulguların engelini kaldırır.
+    pub fn apply_waivers(&mut self, set: &qa_policy::waivers::WaiverSet) {
+        if set.is_empty() {
+            return;
+        }
+        for c in self.classified.iter_mut().filter(|c| c.blocking) {
+            if let Some(w) = set.find(&c.finding.source.rule_id, &c.finding.location.path) {
+                c.blocking = false;
+                c.reason = Some(format!("waived:{}", w.id));
+                self.waived.push((c.finding.id.clone(), w.id.clone()));
+            }
+        }
     }
 }
 

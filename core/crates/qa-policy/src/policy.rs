@@ -45,6 +45,23 @@ pub struct QualityPolicy {
     /// Ardışık aynı bulgu kümesi bu kadar tekrarlarsa döngü durur (platform §13.3).
     pub no_progress_threshold: u32,
     pub exclusions: Vec<String>,
+    /// Bulgu istisnalarına (waiver) izin verilir mi (bkz. `waivers`).
+    #[serde(default = "yes")]
+    pub allow_waivers: bool,
+    /// Bir waiver'ın en uzun geçerlilik süresi (gün).
+    #[serde(default = "ninety")]
+    pub waiver_max_days: u32,
+    /// Waiver'da `approvedBy` zorunlu mu.
+    #[serde(default)]
+    pub require_waiver_approver: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn ninety() -> u32 {
+    90
 }
 
 impl Default for QualityPolicy {
@@ -62,11 +79,22 @@ impl Default for QualityPolicy {
             gate_timeout_seconds: 300,
             no_progress_threshold: 2,
             exclusions: vec!["**/generated/**".into(), "**/build/**".into(), "**/dist/**".into(), "**/target/**".into()],
+            allow_waivers: true,
+            waiver_max_days: 90,
+            require_waiver_approver: false,
         }
     }
 }
 
 impl QualityPolicy {
+    pub fn waiver_rules(&self) -> crate::waivers::WaiverRules {
+        crate::waivers::WaiverRules {
+            allowed: self.allow_waivers,
+            max_days: self.waiver_max_days,
+            require_approver: self.require_waiver_approver,
+        }
+    }
+
     pub fn is_blocking_severity(&self, s: Severity) -> bool {
         self.blocking_severity.is_none_or(|min| s >= min)
     }
@@ -108,6 +136,9 @@ pub struct PolicyOverrides {
     pub gate_timeout_seconds: Option<u64>,
     pub no_progress_threshold: Option<u32>,
     pub exclusions: Option<Vec<String>>,
+    pub allow_waivers: Option<bool>,
+    pub waiver_max_days: Option<u32>,
+    pub require_waiver_approver: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -158,6 +189,9 @@ fn apply(p: &mut QualityPolicy, o: &PolicyOverrides, locks: &[(String, String)],
     set!(gate_timeout_seconds, "gateTimeoutSeconds");
     set!(no_progress_threshold, "noProgressThreshold");
     set!(exclusions, "exclusions");
+    set!(allow_waivers, "allowWaivers");
+    set!(waiver_max_days, "waiverMaxDays");
+    set!(require_waiver_approver, "requireWaiverApprover");
     Ok(())
 }
 

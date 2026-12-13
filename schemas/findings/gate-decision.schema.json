@@ -413,6 +413,32 @@
           "required": [
             "code"
           ]
+        },
+        {
+          "description": "Engelleyen bulguların tamamı etkin waiver'larla karşılandı.",
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "const": "waived"
+            },
+            "count": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "waivers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "code",
+            "count",
+            "waivers"
+          ]
         }
       ]
     },

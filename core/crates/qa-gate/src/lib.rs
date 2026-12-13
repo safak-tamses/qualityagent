@@ -129,6 +129,10 @@ pub fn evaluate(input: &GateInput<'_>) -> GateDecision {
         GateOutcome::Fail
     } else if reasons.iter().any(GateReason::is_evidence_gap) {
         GateOutcome::Unknown
+    } else if !input.comparison.waived.is_empty() {
+        let ids: std::collections::BTreeSet<String> = input.comparison.waived.iter().map(|(_, w)| w.clone()).collect();
+        reasons.push(GateReason::Waived { count: input.comparison.waived.len(), waivers: ids.into_iter().collect() });
+        GateOutcome::Waived
     } else {
         if input.required_files.is_empty() {
             reasons.push(GateReason::NoChanges);
@@ -296,7 +300,7 @@ mod tests {
 
     #[test]
     fn blocking_findings_fail() {
-        let cmp = Comparison { classified: vec![blocking_finding()], baseline_missing: vec![] };
+        let cmp = Comparison { classified: vec![blocking_finding()], ..Default::default() };
         let d = run(&ok(result("s1", &["a"], true, AssuranceLevel::IdeLocal)), &cmp, "s1", &[]);
         assert_eq!(d.outcome, GateOutcome::Fail);
         assert_eq!(d.blocking_findings.len(), 1);
@@ -340,5 +344,17 @@ mod tests {
         q.skipped_files.push(SkippedFile { path: "a".into(), reason: "binary".into(), not_applicable: true });
         let d = run_two(&[outcome("p", result("s1", &["a"], true, AssuranceLevel::IdeLocal)), outcome("q", q)]);
         assert_eq!(d.outcome, GateOutcome::Pass, "{:?}", d.reasons);
+    }
+
+    #[test]
+    fn fully_waived_findings_give_waived_but_never_hide_evidence_gaps() {
+        let mut waived = blocking_finding();
+        waived.blocking = false;
+        let cmp = Comparison { classified: vec![waived], waived: vec![("fp".into(), "W-1".into())], ..Default::default() };
+        let d = run(&ok(result("s1", &["a"], true, AssuranceLevel::IdeLocal)), &cmp, "s1", &[]);
+        assert_eq!(d.outcome, GateOutcome::Waived);
+        assert!(d.outcome.allows_promotion());
+        let d = run(&ok(result("s1", &[], true, AssuranceLevel::IdeLocal)), &cmp, "s1", &[]);
+        assert_eq!(d.outcome, GateOutcome::Unknown, "waiver kanıt eksikliğini kapatmaz");
     }
 }

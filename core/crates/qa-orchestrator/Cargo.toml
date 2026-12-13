@@ -28,6 +28,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+time.workspace = true
 async-trait.workspace = true
 qa-provider-sast.workspace = true
 qa-provider-secrets.workspace = true

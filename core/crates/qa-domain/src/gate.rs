@@ -29,22 +29,49 @@ impl GateOutcome {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case", tag = "code")]
 pub enum GateReason {
-    ProviderUnhealthy { provider: String, detail: String },
-    RequiredProviderMissing { provider: String },
-    AnalysisIncomplete { provider: String },
-    SnapshotMismatch { expected: String, actual: String },
-    AssuranceTooLow { provider: String, actual: String, required: String },
-    BaselineUnavailable { paths: Vec<String> },
-    UnanalyzedFiles { paths: Vec<String> },
-    BlockingFindings { count: usize },
-    DirtyBuffers { paths: Vec<String> },
+    ProviderUnhealthy {
+        provider: String,
+        detail: String,
+    },
+    RequiredProviderMissing {
+        provider: String,
+    },
+    AnalysisIncomplete {
+        provider: String,
+    },
+    SnapshotMismatch {
+        expected: String,
+        actual: String,
+    },
+    AssuranceTooLow {
+        provider: String,
+        actual: String,
+        required: String,
+    },
+    BaselineUnavailable {
+        paths: Vec<String>,
+    },
+    UnanalyzedFiles {
+        paths: Vec<String>,
+    },
+    BlockingFindings {
+        count: usize,
+    },
+    DirtyBuffers {
+        paths: Vec<String>,
+    },
     NoChanges,
+    /// Engelleyen bulguların tamamı etkin waiver'larla karşılandı.
+    Waived {
+        count: usize,
+        waivers: Vec<String>,
+    },
 }
 
 impl GateReason {
     /// Bu gerekçe kanıt eksikliğinden mi (UNKNOWN), ihlalden mi (FAIL) kaynaklanıyor?
     pub fn is_evidence_gap(&self) -> bool {
-        !matches!(self, GateReason::BlockingFindings { .. } | GateReason::NoChanges)
+        !matches!(self, GateReason::BlockingFindings { .. } | GateReason::NoChanges | GateReason::Waived { .. })
     }
 }
 

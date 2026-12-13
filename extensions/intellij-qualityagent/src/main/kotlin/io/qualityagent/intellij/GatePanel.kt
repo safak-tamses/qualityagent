@@ -261,7 +261,7 @@ class GatePanel(private val project: Project) : JPanel(BorderLayout()) {
         if (l == null) {
             last.add(left(JBLabel("No AI changes checked yet.").apply { foreground = UIUtil.getContextHelpForeground() }))
         } else {
-            val ok = l.outcome == "PASS"
+            val ok = l.outcome == "PASS" || l.outcome == "WAIVED"
             val bad = l.outcome == "FAIL" || l.outcome == "UNKNOWN"
             last.add(left(dot(ok, idle = !ok && !bad), JBLabel("<html>Last check (${esc(l.agent)}): <b>${esc(l.outcome ?: l.state)}</b> · ${esc(l.state.lowercase())}${esc(l.repairs)}</html>")))
             for (g in l.groups) {

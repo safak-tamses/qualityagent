@@ -24,6 +24,12 @@ pub struct EnforcementConfig {
     /// PASS için sonuç üretmesi zorunlu provider'lar (ör. `sonarqube-ide`, `secrets`).
     /// Boşsa profilin listesi, o da yoksa kayıtlı bütün provider'lar kullanılır.
     pub required_providers: Option<Vec<String>>,
+    /// Bulgu istisnalarına izin (`.qualityagent-waivers.yaml`).
+    pub allow_waivers: Option<bool>,
+    /// Waiver'ın en uzun geçerlilik süresi (gün).
+    pub waiver_max_days: Option<u32>,
+    /// Waiver'da `approvedBy` zorunlu.
+    pub require_waiver_approver: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -130,6 +136,9 @@ impl ProjectConfig {
             overrides: PolicyOverrides {
                 profile: self.profile.clone(),
                 required_providers: self.enforcement.required_providers.clone(),
+                allow_waivers: self.enforcement.allow_waivers,
+                waiver_max_days: self.enforcement.waiver_max_days,
+                require_waiver_approver: self.enforcement.require_waiver_approver,
                 new_issue_policy: self.enforcement.policy,
                 max_repair_loops: self.enforcement.max_repair_loops,
                 minimum_assurance: self.sonar.minimum_assurance,

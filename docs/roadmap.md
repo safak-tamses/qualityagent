@@ -114,7 +114,7 @@ Phase 5'in kalan işleri ve ilk ticari sürüm için gerekenler, öncelik sıras
 | 4 | **Windows desteği**: Credential Manager, yol ve süreç yönetimi | Kurumsal geliştirici tabanı | P5 |
 | 5 | **Copilot CLI uçtan uca doğrulaması** | Matristeki son açık hücre | P5 |
 | 6 | **Güvence seviyesi zorlaması**: connected mode'u zorunlu kılan kurumsal policy; SQL injection gibi yerel analizde görünmeyen kural sınıfları için uyarı | [Bilinen sınır](security.md#7-bilinen-sınırlar) | P5 → Faz 4 |
-| 7 | **Onay ve waiver akışı**: `NEEDS_APPROVAL` durumunun IDE'de onay ekranı | Kurumsal süreç | Faz 5 |
+| 7 | **Onay ve waiver akışı**: ✅ bulgu bazında waiver (taban commit'ten okunur, süreli, onaylayanlı, `WAIVED` kararı) | Kurumsal süreç | Faz 5 |
 | 8 | **Ölçüm paneli**: oturum başına tur sayısı, yakalanan kural dağılımı, PASS oranı | Ürünün değerini göstermek | Faz 7'ye hazırlık |
 
 ## 5. Platform fazları

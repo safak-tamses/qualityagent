@@ -677,3 +677,81 @@ async fn ci_gate_passes_clean_change_and_is_unknown_without_required_validator()
     assert_eq!(r.decision.outcome, GateOutcome::Unknown);
     assert_eq!(r.exit_code(), 2);
 }
+
+// ---------------------------------------------------------------- waivers
+
+fn waiver_yaml(rule: &str, path: &str, expires: &str) -> String {
+    format!(
+        "waivers:\n  - id: W-1\n    rule: '{rule}'\n    path: '{path}'\n    reason: legacy interop\n    approvedBy: security\n    expires: '{expires}'\n"
+    )
+}
+
+fn in_days(d: i64) -> String {
+    (qa_policy::waivers::today() + ::time::Duration::days(d)).to_string()
+}
+
+#[tokio::test]
+async fn committed_waiver_turns_block_into_waived_but_agent_written_waiver_does_not() {
+    // Taban commit'te onaylı waiver var: feature.js'deki eval kabul edilmiş.
+    let e = env();
+    fs::write(e.repo.path().join(qa_policy::waivers::WAIVERS_FILE), waiver_yaml("qa:no-eval", "feature.js", &in_days(30))).unwrap();
+    sh(e.repo.path(), &["add", "-A"]);
+    sh(e.repo.path(), &["commit", "-q", "-m", "waiver"]);
+    let s = worktree_session(&e, "wv1");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("feature.js"), "export function f(x) {\n  return eval(x);\n}\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "wv1", &cand).await;
+    let d = r.decision.unwrap();
+    assert_eq!(d.outcome, GateOutcome::Waived, "{:?}", d.reasons);
+    assert!(matches!(r.directive, Directive::Allow { message: Some(ref m) } if m.contains("WAIVED") && m.contains("W-1")));
+    assert!(e.repo.path().join("feature.js").exists(), "WAIVED aktarılır");
+
+    // Agent kendi waiver'ını yazarsa etkisizdir: waiver taban commit'ten okunur.
+    let e = env();
+    let s = worktree_session(&e, "wv2");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join(qa_policy::waivers::WAIVERS_FILE), waiver_yaml("qa:no-eval", "**", &in_days(30))).unwrap();
+    fs::write(cand.join("feature.js"), "export function f(x) {\n  return eval(x);\n}\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "wv2", &cand).await;
+    assert!(matches!(r.directive, Directive::Continue { .. }), "{:?}", r.directive);
+}
+
+#[tokio::test]
+async fn expired_or_disallowed_waiver_does_not_apply() {
+    for (cfg, expires) in [(None, in_days(-1)), (Some("enforcement:\n  allowWaivers: false\n"), in_days(30))] {
+        let e = env_with(cfg, true);
+        fs::write(e.repo.path().join(qa_policy::waivers::WAIVERS_FILE), waiver_yaml("qa:*", "**", &expires)).unwrap();
+        sh(e.repo.path(), &["add", "-A"]);
+        sh(e.repo.path(), &["commit", "-q", "-m", "waiver"]);
+        let s = worktree_session(&e, "wv3");
+        let cand = PathBuf::from(&s.candidate_root);
+        fs::write(cand.join("feature.js"), "export function f(x) {\n  return eval(x);\n}\n").unwrap();
+        let r = stop(&e, adapters::CLAUDE_CODE, "wv3", &cand).await;
+        assert!(matches!(r.directive, Directive::Continue { .. }), "{cfg:?}: {:?}", r.directive);
+    }
+}
+
+#[tokio::test]
+async fn ci_waiver_applies_only_after_it_is_merged() {
+    let repo = ci_repo();
+    let p = repo.path();
+    // PR hem waiver'ı hem de ihlali ekliyor: waiver birleşme tabanında yok, etkisiz.
+    fs::write(p.join(qa_policy::waivers::WAIVERS_FILE), waiver_yaml("secrets:*", "pay.js", &in_days(30))).unwrap();
+    fs::write(p.join("pay.js"), "export const STRIPE = \"sk_live_9f8a7b6c5d4e3f2a1b\";\n").unwrap();
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "feature"]);
+    let r = ci::run(p, "main", &ci_registry(), &QualityPolicy::default(), std::time::Duration::from_secs(30)).await.unwrap();
+    assert_eq!(r.decision.outcome, GateOutcome::Fail);
+
+    // Waiver önce ana dala birleşirse (review'dan geçti) sonraki PR WAIVED olur.
+    sh(p, &["checkout", "-q", "main"]);
+    sh(p, &["checkout", "-q", "feature", "--", qa_policy::waivers::WAIVERS_FILE]);
+    sh(p, &["commit", "-q", "-m", "approve waiver"]);
+    sh(p, &["checkout", "-q", "-b", "feature2"]);
+    fs::write(p.join("pay.js"), "export const STRIPE = \"sk_live_9f8a7b6c5d4e3f2a1b\";\n").unwrap();
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "feature2"]);
+    let r = ci::run(p, "main", &ci_registry(), &QualityPolicy::default(), std::time::Duration::from_secs(30)).await.unwrap();
+    assert_eq!(r.decision.outcome, GateOutcome::Waived, "{:?}", r.decision.reasons);
+    assert_eq!(r.exit_code(), 0);
+}

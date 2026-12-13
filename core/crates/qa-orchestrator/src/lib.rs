@@ -362,3 +362,22 @@ fn ensure_local_exclude(repo_root: &Path) -> Result<()> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests;
+
+/// `rev` sürümündeki waiver dosyasından etkin waiver'lar. Dosya yoksa, okunamıyor ya da
+/// ayrıştırılamıyorsa hiçbir waiver uygulanmaz (fail-closed).
+pub fn waivers_at(repo_root: &Path, rev: &str, policy: &QualityPolicy) -> qa_policy::waivers::WaiverSet {
+    use qa_policy::waivers::{self, WaiverSet};
+    if !policy.allow_waivers {
+        return WaiverSet::empty();
+    }
+    match qa_workspace::Git::new(repo_root).show_file(rev, waivers::WAIVERS_FILE) {
+        Ok(Some(bytes)) => match waivers::parse(&String::from_utf8_lossy(&bytes)) {
+            Ok(f) => WaiverSet::active(&f, &policy.waiver_rules(), waivers::today()),
+            Err(e) => {
+                tracing::warn!(%e, "waiver dosyası ayrıştırılamadı; waiver uygulanmadı");
+                WaiverSet::empty()
+            }
+        },
+        _ => WaiverSet::empty(),
+    }
+}

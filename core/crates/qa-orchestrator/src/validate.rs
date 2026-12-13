@@ -101,6 +101,8 @@ impl Orchestrator {
             missing.extend(c.baseline_missing);
         }
         comparison.baseline_missing = missing.into_iter().collect();
+        // Waiver'lar oturumun taban sürümünden okunur: agent'ın yazdığı waiver etkili olmaz.
+        comparison.apply_waivers(&crate::waivers_at(Path::new(&s.repo_root), &base_ref, &policy));
 
         // 6. Gate.
         let dirty: Vec<String> =
@@ -441,8 +443,17 @@ impl Orchestrator {
             AssuranceLevel::IdeConnected => "Connected IDE checks",
             AssuranceLevel::ServerAnalysis => "Server analysis",
         };
+        let waived = d.reasons.iter().find_map(|r| match r {
+            GateReason::Waived { count, waivers } => Some((*count, waivers.join(", "))),
+            _ => None,
+        });
         let mut m = if d.reasons.iter().any(|r| matches!(r, GateReason::NoChanges)) {
             "QualityAgent: no changed files to verify.".to_string()
+        } else if let Some((count, ids)) = waived {
+            format!(
+                "QualityAgent quality gate WAIVED: {label} ({provider}) found no new issues except {count} accepted by approved waiver(s) {ids} in {} file(s).",
+                files.len()
+            )
         } else {
             format!("QualityAgent quality gate PASSED: {label} ({provider}) found no new issues in {} file(s).", files.len())
         };
@@ -468,6 +479,7 @@ pub(crate) fn reasons_text(d: &GateDecision) -> String {
             GateReason::BlockingFindings { count } => format!("{count} blocking issue(s)"),
             GateReason::DirtyBuffers { paths } => format!("unsaved editor buffers: {}", paths.join(", ")),
             GateReason::NoChanges => "no changes".into(),
+            GateReason::Waived { count, waivers } => format!("{count} issue(s) accepted by waiver(s) {}", waivers.join(", ")),
         })
         .collect::<Vec<_>>()
         .join("; ")

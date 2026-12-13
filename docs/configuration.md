@@ -113,7 +113,43 @@ qualityagent:
 Analiz ve gate dışında tutulacak glob'lar. Varsayılan: `**/generated/**`, `**/build/**`,
 `**/dist/**`, `**/target/**`.
 
-## 4. Gate anahtarı (`gate.json`)
+## 4. Bulgu istisnaları (waiver)
+
+Bir kuralın belirli yollarda bilinçli olarak kabul edildiği durumlar depo kökündeki
+`.qualityagent-waivers.yaml` dosyasına yazılır:
+
+```yaml
+waivers:
+  - id: W-2026-001
+    rule: 'qa.weak-hash.*'          # kural kimliği ya da glob
+    path: 'legacy/**'               # yol glob'u (varsayılan: **)
+    reason: Checksum for a legacy protocol, not used for security
+    approvedBy: security-team       # strict-enterprise'da zorunlu
+    expires: '2027-01-31'           # o gün dahil; en fazla waiverMaxDays gün sonrası
+```
+
+```bash
+qualityagent waiver add --rule 'qa.weak-hash.*' --file 'legacy/**' \
+  --reason "..." --approved-by security-team --expires 2027-01-31
+qualityagent waiver list
+```
+
+- **Waiver'lar taban commit'ten okunur** (IDE'de oturumun başlangıcı, CI'da birleşme tabanı).
+  Agent'ın ya da PR'ın eklediği waiver kendi değişikliğini geçiremez; waiver code review'dan
+  geçip hedef dala birleştikten sonra etkili olur. Onay, birleştirmedir.
+- Engelleyen bulguların tamamı etkin waiver'larla karşılanıyorsa karar **`WAIVED`** olur:
+  değişiklik aktarılır, karar ve waiver kimlikleri audit'e ayrı yazılır. Waiver kanıt eksikliğini
+  (`UNKNOWN`) kapatmaz.
+- Süresi dolan, policy sınırını aşan ya da hatalı kayıtlar etkisizdir; bulgu yeniden engeller.
+  Dosya ayrıştırılamazsa hiçbir waiver uygulanmaz.
+
+| `enforcement` ayarı | Varsayılan | Açıklama |
+|---|---|---|
+| `allowWaivers` | `true` | `false`: hiçbir waiver uygulanmaz (kurum katmanında kilitlenebilir) |
+| `waiverMaxDays` | `90` (`strict-enterprise`: 30) | Bir waiver'ın en uzun geçerlilik süresi |
+| `requireWaiverApprover` | `false` (`strict-enterprise`: `true`) | `approvedBy` zorunlu |
+
+## 5. Gate anahtarı (`gate.json`)
 
 VS Code paneli tarafından yönetilir; elle de yazılabilir.
 
@@ -129,7 +165,7 @@ VS Code paneli tarafından yönetilir; elle de yazılabilir.
 Dosya yoksa gate tüm adapter'lar için açıktır. Ayrıntılar:
 [integrations.md §7](integrations.md#7-gate-anahtarı-agent-seçimi-ve-onoff).
 
-## 5. Daemon argümanları
+## 6. Daemon argümanları
 
 | Argüman | Açıklama |
 |---|---|
@@ -143,7 +179,7 @@ Dosya yoksa gate tüm adapter'lar için açıktır. Ayrıntılar:
 | `--final-signal PROFILE` | Final sinyali profili |
 | `--runtime-llm URL` / `--runtime-model NAME` | Managed Runtime'ın LLM'i |
 
-## 6. VS Code ayarları
+## 7. VS Code ayarları
 
 | Ayar | Varsayılan | Açıklama |
 |---|---|---|
@@ -156,7 +192,7 @@ Dosya yoksa gate tüm adapter'lar için açıktır. Ayrıntılar:
 | `qualityagent.announceFilesToSonar` | `true` | Sonar'ın tanımadığı dosyaları arka planda aç |
 | `qualityagent.showIntermediateFindings` | `true` | Düzeltme sırasında bulguları editörde göster |
 
-## 7. Ortam değişkenleri
+## 8. Ortam değişkenleri
 
 | Değişken | Açıklama |
 |---|---|

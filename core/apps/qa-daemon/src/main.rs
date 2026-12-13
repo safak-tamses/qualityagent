@@ -15,6 +15,7 @@ mod schema;
 mod serve;
 mod server;
 mod setup;
+mod waiver;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -115,6 +116,36 @@ enum Cmd {
     /// Gizli değerler (ör. SONARQUBE_TOKEN) için OS kimlik deposu.
     #[command(subcommand)]
     Secret(SecretCmd),
+    /// Bulgu istisnaları (`.qualityagent-waivers.yaml`): ekle ve listele.
+    #[command(subcommand)]
+    Waiver(WaiverCmd),
+}
+
+#[derive(Subcommand)]
+enum WaiverCmd {
+    /// Waiver ekler (çalışma ağacına). Hedef dala birleştikten sonra etkili olur.
+    Add {
+        /// Kural kimliği ya da glob, ör. `javascript:S4790` veya `qa.weak-hash.*`.
+        #[arg(long)]
+        rule: String,
+        /// Yol glob'u (depo köküne göre).
+        #[arg(long, default_value = "**")]
+        file: String,
+        #[arg(long)]
+        reason: String,
+        #[arg(long)]
+        approved_by: Option<String>,
+        /// Son geçerlilik günü (YYYY-MM-DD).
+        #[arg(long)]
+        expires: String,
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+    },
+    /// Waiver'ları durumlarıyla listeler.
+    List {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -345,6 +376,15 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        Cmd::Waiver(WaiverCmd::Add { rule, file, reason, approved_by, expires, path }) => waiver::add(waiver::AddArgs {
+            path: &path,
+            rule: &rule,
+            file_glob: &file,
+            reason: &reason,
+            approved_by: approved_by.as_deref(),
+            expires: &expires,
+        }),
+        Cmd::Waiver(WaiverCmd::List { path }) => waiver::list(&path, json),
         Cmd::Secret(SecretCmd::Set { name }) => {
             let mut line = String::new();
             std::io::stdin().read_line(&mut line)?;

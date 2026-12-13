@@ -51,6 +51,8 @@ pub fn preset(name: &str) -> Option<PolicyOverrides> {
             allow_unverified_override: Some(false),
             blocking_severity: Some(Severity::Info),
             max_repair_loops: Some(5),
+            require_waiver_approver: Some(true),
+            waiver_max_days: Some(30),
             ..Default::default()
         }),
         _ => None,

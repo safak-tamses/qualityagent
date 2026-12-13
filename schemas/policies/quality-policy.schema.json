@@ -6,6 +6,11 @@
     "allowUnverifiedOverride": {
       "type": "boolean"
     },
+    "allowWaivers": {
+      "description": "Bulgu istisnalarına (waiver) izin verilir mi (bkz. `waivers`).",
+      "type": "boolean",
+      "default": true
+    },
     "baselineUnavailable": {
       "$ref": "#/$defs/BaselineUnavailable"
     },
@@ -54,12 +59,24 @@
     "requestedMode": {
       "$ref": "#/$defs/EnforcementMode"
     },
+    "requireWaiverApprover": {
+      "description": "Waiver'da `approvedBy` zorunlu mu.",
+      "type": "boolean",
+      "default": false
+    },
     "requiredProviders": {
       "description": "Gate'in PASS verebilmesi için sonuç üretmesi gereken provider'lar.",
       "type": "array",
       "items": {
         "type": "string"
       }
+    },
+    "waiverMaxDays": {
+      "description": "Bir waiver'ın en uzun geçerlilik süresi (gün).",
+      "type": "integer",
+      "format": "uint32",
+      "default": 90,
+      "minimum": 0
     }
   },
   "required": [

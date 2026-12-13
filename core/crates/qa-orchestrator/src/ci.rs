@@ -112,6 +112,8 @@ pub async fn run(
         }
     }
     comparison.baseline_missing = missing.into_iter().collect();
+    // Waiver'lar birleşme tabanından okunur: PR'ın eklediği waiver kendisini geçiremez.
+    comparison.apply_waivers(&crate::waivers_at(root, &base_commit, policy));
 
     let decision = evaluate(&GateInput {
         session_id: SessionId::from("ci"),
