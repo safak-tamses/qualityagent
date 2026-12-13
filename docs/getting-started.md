@@ -203,7 +203,7 @@ qualityagent policy show | policy pull <URL>     # etkin policy, kurum policy'si
 qualityagent mcp                                 # agent'lar için MCP sunucusu (stdio)
 qualityagent schema [--out schemas]
 
-qa-hook install claude-code|copilot|copilot-cli <repo>
+qa-hook install claude-code|copilot|copilot-cli|cursor <repo>
 ```
 
 ### Claude Code ile Strict (worktree)

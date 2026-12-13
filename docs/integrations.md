@@ -42,17 +42,17 @@ flowchart LR
 
 Kaynak: `core/crates/qa-orchestrator/src/adapters.rs`
 
-| Yetenek | Claude Code | Copilot (VS Code) | Copilot CLI | LLM Gateway | Managed Runtime |
-|---|:-:|:-:|:-:|:-:|:-:|
-| Oturum olayları | ✅ | ✅ | ✅ | ✅ (heuristik) | ✅ |
-| Prompt olayları | ✅ | ✅ | — | — | ✅ |
-| Araç öncesi yakalama | ✅ | ✅ | — | — | ✅ |
-| Araç sonrası olaylar | ✅ | ✅ | — | — | ✅ |
-| **Stop yakalama** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Candidate worktree'ye yönlendirme** | ✅ | — | — | — | ✅ |
-| **Aynı oturuma geri bildirim** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Araç izin kontrolü | ✅ | ✅ | — | — | ✅ |
-| **Ulaşılabilir en yüksek mod** | **Strict** | Assisted | Assisted | Assisted | **Strict** |
+| Yetenek | Claude Code | Copilot (VS Code) | Copilot CLI | Cursor ⚠ | LLM Gateway | Managed Runtime |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| Oturum olayları | ✅ | ✅ | ✅ | ✅ | ✅ (heuristik) | ✅ |
+| Prompt olayları | ✅ | ✅ | — | ✅ | — | ✅ |
+| Araç öncesi yakalama | ✅ | ✅ | — | — | — | ✅ |
+| Araç sonrası olaylar | ✅ | ✅ | — | ✅ | — | ✅ |
+| **Stop yakalama** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Candidate worktree'ye yönlendirme** | ✅ | — | — | — | — | ✅ |
+| **Aynı oturuma geri bildirim** | ✅ | ✅ | ✅ | ✅ (`followup_message`) | ✅ | ✅ |
+| Araç izin kontrolü | ✅ | ✅ | — | — | — | ✅ |
+| **Ulaşılabilir en yüksek mod** | **Strict** | Assisted | Assisted | Assisted | Assisted | **Strict** |
 
 ## 3. Claude Code ve GitHub Copilot (hook'lar)
 
@@ -109,6 +109,23 @@ alır. Agent açık çalışma alanına yazar. BLOCK olursa değişiklik geri al
 **Güvenlik ağı:** Core'a ulaşılamazsa hook agent'ı kilitlemez (sonsuz döngü riskine karşı). Bunun
 yerine bir `pending` işareti bırakır ve kullanıcıya "doğrulanmadı" mesajı gösterir. Core açılınca
 oturum `INTERRUPTED` olur ve promote edilmez.
+
+### Cursor (⚠ doğrulanmadı)
+
+```bash
+qa-hook install cursor .        # .cursor/hooks.json: beforeSubmitPrompt, afterFileEdit, stop
+```
+
+Cursor açık çalışma alanına yazar; en fazla **Assisted** olur (snapshot-revert). `stop` hook'u
+engelleyemez: gate FAIL verirse bulgular `followup_message` ile aynı sohbete yeni bir mesaj olarak
+gönderilir ve agent düzeltme turuna girer; tur sınırı aşılırsa değişiklik geri alınır ve patch
+saklanır. Daemon'a ulaşılamazsa değişiklik doğrulanmamış kalır (`pending`).
+
+> Bu adapter, Cursor'ın resmî hook belgesine karşı doğrulanmadı: Cursor belge adresleri farklı bir alan
+> adına yönleniyor ve sözleşme (alan adları, `loop_count`, `followup_message`) topluluk kaynaklarından
+> alındı. Forum raporlarına göre `followup_message` bazı sürümlerde ve Windows'ta çalışmıyor. Gerçek
+> Cursor kurulumunda doğrulanana kadar [MCP aracı](#5a-mcp-sunucusu-bütün-agentlar-danışma) ve CI gate'i
+> ile birlikte kullanın.
 
 ## 4. Local / şirket LLM'i (LLM Gateway)
 

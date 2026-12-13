@@ -18,6 +18,7 @@ pub const SWITCH_FILE: &str = ".qualityagent/gate.json";
 pub const AGENT_COPILOT: &str = "copilot";
 pub const AGENT_CLAUDE: &str = "claude";
 pub const AGENT_LOCAL_LLM: &str = "local-llm";
+pub const AGENT_CURSOR: &str = "cursor";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +39,7 @@ impl GateSwitch {
             Some(AGENT_COPILOT) => adapter.starts_with("copilot"),
             Some(AGENT_CLAUDE) => adapter == "claude-code",
             Some(AGENT_LOCAL_LLM) => adapter == "llm-gateway",
+            Some(AGENT_CURSOR) => adapter == "cursor",
             // Bilinmeyen seçenek: güvenli taraf, gate açık.
             Some(_) => true,
         }

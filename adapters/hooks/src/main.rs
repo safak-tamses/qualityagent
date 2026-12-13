@@ -106,12 +106,16 @@ fn run_hook(adapter: &str, event_arg: Option<&str>) -> i32 {
         serde_json::from_str(&text).map_err(|e| e.to_string())
     });
     match resp {
-        Ok(r) => println!("{}", to_output(&event, &r.directive)),
+        Ok(r) => println!("{}", to_output_for(adapter, &event, &r.directive)),
         Err(e) => {
             eprintln!("qa-hook: {e}");
             if is_stop {
                 pending_marker(&home, &req);
-                println!("{}", json!({"systemMessage": UNAVAILABLE_MESSAGE}));
+                if adapter == CURSOR {
+                    println!("{{}}");
+                } else {
+                    println!("{}", json!({"systemMessage": UNAVAILABLE_MESSAGE}));
+                }
             } else {
                 println!("{{}}");
             }
@@ -212,6 +216,31 @@ fn install_copilot_cli(root: &Path) -> std::io::Result<PathBuf> {
     Ok(p)
 }
 
+/// Cursor hook biçimi (`.cursor/hooks.json`, `version: 1`). Mevcut hook'lar korunur, kurulum
+/// tekrarlanabilir.
+fn install_cursor(root: &Path) -> std::io::Result<PathBuf> {
+    let p = root.join(".cursor/hooks.json");
+    let mut cfg: Value = std::fs::read_to_string(&p).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| json!({}));
+    if !cfg.is_object() {
+        cfg = json!({});
+    }
+    cfg["version"] = json!(1);
+    if !cfg["hooks"].is_object() {
+        cfg["hooks"] = json!({});
+    }
+    let cmd = hook_cmd(CURSOR);
+    for event in ["beforeSubmitPrompt", "afterFileEdit", "stop"] {
+        let list = cfg["hooks"][event].as_array().cloned().unwrap_or_default();
+        let mut list: Vec<Value> = list.into_iter().filter(|h| !has_qa_hook(h)).collect();
+        list.push(json!({"command": cmd}));
+        cfg["hooks"][event] = Value::Array(list);
+    }
+    std::fs::create_dir_all(root.join(".cursor"))?;
+    std::fs::write(&p, serde_json::to_string_pretty(&cfg).unwrap_or_default() + "\n")?;
+    exclude_in_git(root, ".cursor/hooks.json");
+    Ok(p)
+}
+
 fn install_copilot(root: &Path) -> std::io::Result<PathBuf> {
     let p = root.join(".github/hooks/qualityagent.json");
     exclude_in_git(root, ".github/hooks/qualityagent.json");
@@ -238,8 +267,9 @@ fn main() {
                 "claude-code" | "claude" => install_claude(&root),
                 "copilot" | "copilot-vscode" | "vscode" => install_copilot(&root),
                 "copilot-cli" => install_copilot_cli(&root),
+                "cursor" => install_cursor(&root),
                 o => {
-                    eprintln!("unknown target {o} (claude-code | copilot | copilot-cli)");
+                    eprintln!("unknown target {o} (claude-code | copilot | copilot-cli | cursor)");
                     std::process::exit(2);
                 }
             };
@@ -258,7 +288,9 @@ fn main() {
         ["--adapter", a] => run_hook(a, None),
         [] => run_hook(CLAUDE_CODE, None),
         _ => {
-            eprintln!("usage: qa-hook [--adapter claude-code|copilot-vscode] | qa-hook install claude-code|copilot [PATH]");
+            eprintln!(
+                "usage: qa-hook [--adapter claude-code|copilot-vscode|copilot-cli|cursor] | qa-hook install claude-code|copilot|copilot-cli|cursor [PATH]"
+            );
             2
         }
     };
@@ -296,5 +328,23 @@ mod tests {
         let text = std::fs::read_to_string(p).unwrap();
         assert!(text.contains("--adapter copilot-cli --event agentStop"));
         assert!(!text.contains("copilot-vscode"));
+    }
+
+    #[test]
+    fn cursor_install_is_idempotent_and_keeps_other_hooks() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join(".cursor")).unwrap();
+        std::fs::write(d.path().join(".cursor/hooks.json"), r#"{"version":1,"hooks":{"stop":[{"command":"other"}]}}"#).unwrap();
+        install_cursor(d.path()).unwrap();
+        let p = install_cursor(d.path()).unwrap();
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+        assert_eq!(v["version"], 1);
+        let stop = v["hooks"]["stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 2);
+        assert_eq!(stop[0]["command"], "other");
+        assert!(stop[1]["command"].as_str().unwrap().contains("--adapter cursor"));
+        for e in ["beforeSubmitPrompt", "afterFileEdit"] {
+            assert_eq!(v["hooks"][e].as_array().unwrap().len(), 1, "{e}");
+        }
     }
 }

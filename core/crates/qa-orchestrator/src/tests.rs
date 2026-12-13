@@ -903,3 +903,20 @@ async fn agent_cannot_relax_the_gate_by_editing_config_during_a_snapshot_session
     assert_eq!(r.state, Some(SessionState::Blocked), "{:?}", r.directive);
     assert!(!e.orch.view(&sid).unwrap().policy.exclusions.contains(&"**".to_string()), "oturumun konfigürasyonu başta sabitlendi");
 }
+
+#[tokio::test]
+async fn cursor_session_is_assisted_and_asks_for_a_fix_then_passes() {
+    let e = env();
+    let p = e.repo.path();
+    let r = e.orch.handle_event(ev(adapters::CURSOR, "cur1", p, EventType::PromptSubmitted, serde_json::json!({}))).await.unwrap();
+    let view = e.orch.view(&r.session_id.unwrap()).unwrap();
+    assert_eq!(view.session.isolation, IsolationStrategy::SnapshotRevert);
+    assert_eq!(view.session.enforcement, EnforcementMode::Assisted);
+    fs::write(p.join("feature.js"), "export function f(x) {\n  return eval(x);\n}\n").unwrap();
+    let r = stop(&e, adapters::CURSOR, "cur1", p).await;
+    let Directive::Continue { reason } = &r.directive else { panic!("{:?}", r.directive) };
+    assert!(reason.contains("eval") || reason.contains("qa:"), "{reason}");
+    fs::write(p.join("feature.js"), "export function f(x) {\n  return Number(x);\n}\n").unwrap();
+    let r = stop(&e, adapters::CURSOR, "cur1", p).await;
+    assert_eq!(r.decision.unwrap().outcome, GateOutcome::Pass);
+}

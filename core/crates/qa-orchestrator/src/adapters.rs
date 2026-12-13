@@ -10,9 +10,12 @@ pub const COPILOT_CLI: &str = "copilot-cli";
 pub const LLM_GATEWAY: &str = "llm-gateway";
 pub const MANAGED_RUNTIME: &str = "managed-runtime";
 pub const IDE_MANUAL: &str = "ide-manual";
+/// Cursor agent hook'ları (`.cursor/hooks.json`). Sözleşme Cursor'ın resmî belgesine karşı
+/// doğrulanmadı; bkz. docs/integrations.md.
+pub const CURSOR: &str = "cursor";
 
 pub fn known_adapters() -> Vec<AdapterDescriptor> {
-    [CLAUDE_CODE, COPILOT_VSCODE, COPILOT_CLI, LLM_GATEWAY, MANAGED_RUNTIME, IDE_MANUAL].iter().map(|a| descriptor(a)).collect()
+    [CLAUDE_CODE, COPILOT_VSCODE, COPILOT_CLI, CURSOR, LLM_GATEWAY, MANAGED_RUNTIME, IDE_MANUAL].iter().map(|a| descriptor(a)).collect()
 }
 
 /// Adapter'ın yetenekleri. `candidate_workspace_routing`, agent'ın ayrı bir
@@ -38,6 +41,9 @@ pub fn descriptor(adapter: &str) -> AdapterDescriptor {
         COPILOT_VSCODE => ("vscode", caps(True, True, True, True, True, False, True, True)),
         // Copilot CLI hook'ları (agentStop, sessionStart): aynı Stop/block sözleşmesi, terminal yüzeyi.
         COPILOT_CLI => ("cli", caps(True, False, False, False, True, False, True, False)),
+        // Cursor hook'ları: beforeSubmitPrompt, afterFileEdit, stop (followup_message ile aynı sohbete
+        // geri bildirim). Açık workspace'e yazar ve araç izni verilemez: en fazla Assisted.
+        CURSOR => ("vscode", caps(True, True, False, True, True, False, True, False)),
         // OpenAI-compatible gateway: oturum heuristik, final cevap bekletilir, mesaj enjekte edilir.
         LLM_GATEWAY => ("any", caps(True, False, False, False, True, False, True, False)),
         MANAGED_RUNTIME => ("vscode", caps(True, True, True, True, True, True, True, True)),
