@@ -140,7 +140,7 @@ flowchart LR
 | Gate yalnızca doğrulayıcıların raporladığını görür | Yerel IDE analizi bazı taint/injection kurallarını (ör. JS SQL injection) raporlamaz. SAST provider'ı (OpenGrep/Semgrep) kuruluysa bu sınıf yakalanır; kurulu değilse ve policy `sast`'ı zorunlu tutmuyorsa gate yalnızca Sonar ve secret taramasına dayanır | `strict-enterprise` profili `sast`'ı zorunlu tutar (motor yoksa `UNKNOWN`); taint analizi için connected mode (Faz 4–5) |
 | Secret taraması biçim ve entropi tabanlıdır | Bilinen biçimler (AWS, GitHub, Stripe, Slack, özel anahtar, JWT…) yüksek güvenle, adı kimlik bilgisi çağrıştıran atamalar orta güvenle yakalanır; kodlanmış/parçalanmış değerler kaçabilir | Doğrulanmış (canlı) secret kontrolü ve geçmiş taraması (Faz 5) |
 | Assisted modda değişiklik geçici olarak ana çalışma alanındadır | Doğrulama sırasında kullanıcı kodu görür ve çalıştırabilir | Strict mod (worktree) desteklenen agent'larda tercih edilmeli |
-| Hook'lar agent'ın kendi yapılandırma dosyalarındadır | Kullanıcı ya da agent hook'u kaldırabilir | Enterprise policy ile zorunlu hook doğrulaması ve CI gate (Faz 7, 9) |
+| Hook'lar agent'ın kendi yapılandırma dosyalarındadır | Kullanıcı ya da agent hook'u kaldırabilir | CI/PR gate aynı doğrulamayı birleştirmeden önce tekrarlar ([ci.md](ci.md)); zorunlu hook doğrulaması enterprise policy ile (Faz 7) |
 | VS Code agent hooks Preview durumdadır | Copilot davranışı sürümler arasında değişebilir | Yetenek doğrulaması; `doctor` kontrolleri |
 
 ## 8. Güvenlik açığı bildirimi

@@ -1,0 +1,131 @@
+//! `qualityagent ci`: pipeline'da çalışan PR/merge gate'i (bkz. `qa_orchestrator::ci`).
+//!
+//! Çıkış kodları: 0 = PASS, 1 = FAIL (engelleyen bulgu), 2 = UNKNOWN (kanıt eksik), 3 = hata.
+
+use anyhow::{Context, Result};
+use qa_domain::GateOutcome;
+use qa_policy::{PolicyLayer, PolicyOverrides, ProjectConfig};
+use qa_provider::ProviderRegistry;
+use qa_provider::pattern::PatternProvider;
+use qa_provider_sast::{SastConfig, SastProvider};
+use qa_provider_secrets::SecretsProvider;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+pub struct CiArgs<'a> {
+    pub path: &'a Path,
+    pub base: &'a str,
+    pub provider: &'a str,
+    pub require: Option<&'a str>,
+    pub profile: Option<&'a str>,
+    pub sarif: Option<&'a Path>,
+    pub timeout_secs: u64,
+    pub json: bool,
+}
+
+/// CI provider'ları. `auto`: secret taraması + SAST (motor varsa). SonarQube for IDE bir IDE
+/// gerektirdiğinden CI'da çalışmaz; policy onu zorunlu tutuyorsa karar UNKNOWN olur.
+fn registry(spec: &str, home: &Path) -> ProviderRegistry {
+    let mut reg = ProviderRegistry::new();
+    let sast = || SastProvider::new(SastConfig { home: Some(home.to_owned()), ..Default::default() });
+    for p in spec.split(',').map(str::trim) {
+        match p {
+            "secrets" => reg.register(Arc::new(SecretsProvider::new())),
+            "sast" => reg.register(Arc::new(sast())),
+            "pattern" => reg.register(Arc::new(PatternProvider::demo())),
+            "auto" => {
+                reg.register(Arc::new(SecretsProvider::new()));
+                let s = sast();
+                if s.engine_available() {
+                    reg.register(Arc::new(s));
+                } else {
+                    eprintln!("! SAST engine (OpenGrep/Semgrep) not found: injection rules are not checked");
+                }
+            }
+            "" | "none" => {}
+            other => eprintln!("! unknown provider `{other}` ignored (ci supports auto, secrets, sast, pattern)"),
+        }
+    }
+    reg
+}
+
+pub fn run(home: &Path, a: CiArgs<'_>) -> Result<i32> {
+    let root = qa_workspace::Git::new(a.path).toplevel().context("not a git repository")?;
+    let cfg = ProjectConfig::load(&root)?;
+    let mut layers = vec![cfg.to_layer()];
+    // Komut satırı en son katmandır; repository katmanının kilitleri yoktur.
+    let cli = PolicyOverrides {
+        profile: a.profile.map(str::to_owned),
+        required_providers: a.require.map(|r| r.split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect()),
+        ..Default::default()
+    };
+    if cli.profile.is_some() || cli.required_providers.is_some() {
+        layers.push(PolicyLayer { name: "ci".into(), overrides: cli, locked: Default::default() });
+    }
+    let policy = qa_policy::resolve(&layers)?;
+    let reg = registry(a.provider, home);
+
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    let report = rt.block_on(qa_orchestrator::ci::run(&root, a.base, &reg, &policy, Duration::from_secs(a.timeout_secs)))?;
+
+    if let Some(path) = a.sarif {
+        std::fs::write(path, serde_json::to_vec_pretty(&qa_orchestrator::ci::sarif(&report))?)
+            .with_context(|| format!("write {}", path.display()))?;
+    }
+    if a.json {
+        let findings: Vec<_> =
+            report.findings.iter().map(|c| serde_json::json!({"finding": c.finding, "blocking": c.blocking, "reason": c.reason})).collect();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "baseCommit": report.base_commit,
+                "changedFiles": report.changed_files,
+                "decision": report.decision,
+                "findings": findings,
+                "providers": report.providers.iter().map(|o| serde_json::json!({"id": o.provider_id, "health": o.health, "error": o.error})).collect::<Vec<_>>(),
+            }))?
+        );
+    } else {
+        let required = if policy.required_providers.is_empty() { reg.ids() } else { policy.required_providers.clone() };
+        print_summary(&report, &policy.profile, &required);
+    }
+    Ok(report.exit_code())
+}
+
+fn print_summary(r: &qa_orchestrator::ci::CiReport, profile: &str, required: &[String]) {
+    let d = &r.decision;
+    let mark = match d.outcome {
+        GateOutcome::Pass | GateOutcome::Waived => "✔",
+        GateOutcome::Fail => "✘",
+        _ => "?",
+    };
+    println!("{mark} QualityAgent gate: {:?}", d.outcome);
+    println!("  base {} · {} changed file(s) · profile {profile}", &r.base_commit[..r.base_commit.len().min(12)], r.changed_files.len());
+    println!("  required validators: {}", if required.is_empty() { "none".to_owned() } else { required.join(", ") });
+    for o in &r.providers {
+        let state = match (&o.result, &o.error) {
+            (Some(x), _) => format!("{} file(s), {} finding(s)", x.analyzed_files.len(), x.findings.len()),
+            (None, Some(e)) => format!("not run: {e}"),
+            (None, None) => "not run".into(),
+        };
+        println!("  - {}: {state}", o.provider_id);
+    }
+    let mut blocking: Vec<_> = r.findings.iter().filter(|c| c.blocking).collect();
+    blocking.sort_by_key(|c| (c.finding.location.path.clone(), c.finding.location.start_line));
+    if !blocking.is_empty() {
+        println!("\nBlocking findings:");
+        for c in blocking {
+            let f = &c.finding;
+            let line = f.location.start_line.map(|l| format!(":{l}")).unwrap_or_default();
+            println!("  [{:?}] {}{line} {} ({})", f.severity, f.location.path, f.message, f.source.rule_id);
+        }
+    }
+    let gaps: Vec<_> = d.reasons.iter().filter(|x| x.is_evidence_gap()).collect();
+    if !gaps.is_empty() {
+        println!("\nMissing evidence (decision cannot be PASS):");
+        for g in gaps {
+            println!("  - {g:?}");
+        }
+    }
+}

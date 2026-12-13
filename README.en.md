@@ -281,7 +281,7 @@ flowchart LR
 | 6 | Test, architecture and operations intelligence | ⚪ |
 | 7 | Enterprise control plane: multi-tenant management, web console, policy rollout, private registry | ⚪ |
 | 8 | Agent SDK, Provider SDK, signed plugins, registry | ⚪ |
-| 9 | From prompt to production: PR/merge gate, release readiness, provenance | ⚪ |
+| 9 | From prompt to production: PR/merge gate ✅ ([ci.md](docs/ci.md)), release readiness, provenance | 🟡 |
 
 Details, near-term priorities and product tiers: [docs/roadmap.md](docs/roadmap.md).
 
@@ -296,6 +296,7 @@ Detailed documentation is currently in Turkish; English versions will follow.
 | [Architecture](docs/architecture.md) | System context, components, crates, data flow, deployment |
 | [Quality loop](docs/quality-loop.md) | Validation pipeline, gate decision, baseline, repair loop, state machine |
 | [Integrations](docs/integrations.md) | Per-agent flows, isolation, enforcement modes |
+| [CI/PR gate](docs/ci.md) | `qualityagent ci`, GitHub Action, SARIF, exit codes |
 | [Security](docs/security.md) | Threat model, trust boundaries, fail-closed design |
 | [Getting started](docs/getting-started.md) | Installation, VS Code panel, CLI, troubleshooting |
 | [Configuration](docs/configuration.md) | Policy layers and every setting |

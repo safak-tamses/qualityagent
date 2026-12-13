@@ -7,6 +7,7 @@
 //! "düzelttim" beyanı hiçbir yerde kanıt sayılmaz.
 
 pub mod adapters;
+pub mod ci;
 mod events;
 mod promote;
 mod validate;

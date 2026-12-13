@@ -278,7 +278,7 @@ flowchart LR
 | 6 | Test, mimari ve operasyon zekâsı | ⚪ |
 | 7 | Enterprise Control Plane: çok kiracılı yönetim, web console, policy rollout, private registry | ⚪ |
 | 8 | Agent SDK, Provider SDK, imzalı plugin'ler, registry | ⚪ |
-| 9 | Prompt'tan production'a: PR/merge gate, release readiness, provenance | ⚪ |
+| 9 | Prompt'tan production'a: PR/merge gate ✅ ([ci.md](docs/ci.md)), release readiness, provenance | 🟡 |
 
 Ayrıntılar, yakın vade öncelikleri ve ürün paketleri: [docs/roadmap.md](docs/roadmap.md).
 
@@ -291,6 +291,7 @@ Ayrıntılar, yakın vade öncelikleri ve ürün paketleri: [docs/roadmap.md](do
 | [Mimari](docs/architecture.md) | Sistem bağlamı, bileşenler, crate'ler, veri akışı, dağıtım |
 | [Kalite döngüsü](docs/quality-loop.md) | Doğrulama hattı, gate kararı, baseline, düzeltme döngüsü, durum makinesi |
 | [Entegrasyonlar](docs/integrations.md) | Agent başına akış, izolasyon, enforcement modları |
+| [CI/PR gate](docs/ci.md) | `qualityagent ci`, GitHub Action, SARIF, çıkış kodları |
 | [Güvenlik](docs/security.md) | Tehdit modeli, güven sınırları, fail-closed tasarım |
 | [Başlangıç](docs/getting-started.md) | Kurulum, VS Code paneli, CLI, sorun giderme |
 | [Konfigürasyon](docs/configuration.md) | Policy katmanları ve tüm ayarlar |

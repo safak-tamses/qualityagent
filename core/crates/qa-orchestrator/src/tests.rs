@@ -602,3 +602,78 @@ async fn wave1_demo_vulnerabilities_fail_then_fix_passes() {
     assert_eq!(r.state, Some(SessionState::Promoted));
     assert_eq!(fs::read_to_string(e.repo.path().join("service.js")).unwrap(), fixed);
 }
+
+// ---------------------------------------------------------------- CI/PR gate
+
+fn ci_registry() -> ProviderRegistry {
+    let mut reg = ProviderRegistry::new();
+    reg.register(Arc::new(PatternProvider::demo()));
+    reg.register(Arc::new(qa_provider_secrets::SecretsProvider::new()));
+    reg
+}
+
+/// Ana dalda `eval` içeren eski bir dosya; PR dalı yeni dosyalar ekler ve eski dosyayı değiştirir.
+fn ci_repo() -> tempfile::TempDir {
+    let repo = tempfile::tempdir().unwrap();
+    let p = repo.path();
+    sh(p, &["init", "-q", "-b", "main"]);
+    fs::write(p.join("legacy.js"), "export function old(x) {\n  return eval(x);\n}\n").unwrap();
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "base"]);
+    sh(p, &["checkout", "-q", "-b", "feature"]);
+    repo
+}
+
+#[tokio::test]
+async fn ci_gate_fails_on_new_issues_only_and_writes_sarif() {
+    let repo = ci_repo();
+    let p = repo.path();
+    // Eski dosyaya dokunulur ama mevcut eval satırı değişmez: baseline'da olduğu için engellemez.
+    fs::write(p.join("legacy.js"), "export function old(x) {\n  return eval(x);\n}\nexport const v = 2;\n").unwrap();
+    fs::write(p.join("pay.js"), "export const STRIPE = \"sk_live_9f8a7b6c5d4e3f2a1b\";\n").unwrap();
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "feature"]);
+
+    let policy = QualityPolicy::default();
+    let r = ci::run(p, "main", &ci_registry(), &policy, std::time::Duration::from_secs(30)).await.unwrap();
+    assert_eq!(r.decision.outcome, GateOutcome::Fail, "{:?}", r.decision.reasons);
+    assert_eq!(r.exit_code(), 1);
+    let blocking: Vec<&str> = r.findings.iter().filter(|c| c.blocking).map(|c| c.finding.source.rule_id.as_str()).collect();
+    assert_eq!(blocking, vec!["secrets:stripe-key"], "eski eval engellemez");
+    assert!(r.findings.iter().any(|c| c.finding.source.rule_id == "qa:no-eval" && !c.blocking));
+
+    let s = ci::sarif(&r);
+    assert_eq!(s["version"], "2.1.0");
+    let results = s["runs"][0]["results"].as_array().unwrap();
+    let stripe = results.iter().find(|x| x["ruleId"] == "secrets:stripe-key").unwrap();
+    assert_eq!(stripe["level"], "error");
+    assert_eq!(stripe["locations"][0]["physicalLocation"]["artifactLocation"]["uri"], "pay.js");
+    assert!(!s.to_string().contains("sk_live_9f8a"), "gizli değer rapora sızmaz");
+    // Baseline worktree'si temizlenir.
+    let wt = std::process::Command::new("git").arg("-C").arg(p).args(["worktree", "list"]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&wt.stdout).lines().count(), 1);
+}
+
+#[tokio::test]
+async fn ci_gate_passes_clean_change_and_is_unknown_without_required_validator() {
+    let repo = ci_repo();
+    let p = repo.path();
+    fs::write(p.join("util.js"), "export const add = (a, b) => a + b;\n").unwrap();
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "feature"]);
+
+    let r = ci::run(p, "main", &ci_registry(), &QualityPolicy::default(), std::time::Duration::from_secs(30)).await.unwrap();
+    assert_eq!(r.decision.outcome, GateOutcome::Pass, "{:?}", r.decision.reasons);
+    assert_eq!(r.exit_code(), 0);
+
+    // strict-enterprise Sonar ve SAST ister; CI'da yoklarsa karar fail-closed UNKNOWN olur.
+    let strict = qa_policy::resolve(&[qa_policy::PolicyLayer {
+        name: "repository".into(),
+        overrides: qa_policy::PolicyOverrides { profile: Some("strict-enterprise".into()), ..Default::default() },
+        locked: Default::default(),
+    }])
+    .unwrap();
+    let r = ci::run(p, "main", &ci_registry(), &strict, std::time::Duration::from_secs(30)).await.unwrap();
+    assert_eq!(r.decision.outcome, GateOutcome::Unknown);
+    assert_eq!(r.exit_code(), 2);
+}

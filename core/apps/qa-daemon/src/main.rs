@@ -3,10 +3,12 @@
 //! - `qualityagent serve` — daemon (API + opsiyonel LLM gateway)
 //! - `qualityagent session start|list|show`, `validate`, `promote`, `cancel`, `cleanup`
 //! - `qualityagent doctor` — kurulum kontrolü
+//! - `qualityagent ci --base origin/main` — pipeline'da PR/merge gate'i (0 PASS, 1 FAIL, 2 UNKNOWN)
 //! - `qualityagent setup` — SonarQube MCP Server jar'ını hash doğrulamalı kurar, SAST motorunu kontrol eder
 //! - `qualityagent secret set|status <NAME>` — token'ı OS kimlik deposuna yazar (stdin'den)
 //! - `qualityagent schema --out schemas/` — sözleşmelerin JSON Schema'ları
 
+mod ci;
 mod client;
 mod doctor;
 mod schema;
@@ -65,6 +67,29 @@ enum Cmd {
     Doctor {
         #[arg(default_value = ".")]
         path: PathBuf,
+    },
+    /// CI/PR gate: checkout'u hedef dala göre doğrular. Çıkış: 0 PASS, 1 FAIL, 2 UNKNOWN, 3 hata.
+    Ci {
+        /// Hedef dal ya da commit (ör. origin/main); birleşme tabanına göre karşılaştırılır.
+        #[arg(long)]
+        base: String,
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Doğrulayıcılar: auto | secrets | sast | pattern (virgülle birden fazla).
+        #[arg(long, default_value = "auto")]
+        provider: String,
+        /// Zorunlu doğrulayıcıları policy'nin yerine bu liste ile belirler (ör. secrets,sast).
+        #[arg(long)]
+        require: Option<String>,
+        /// Policy profili: fast-feedback | standard | strict-enterprise.
+        #[arg(long)]
+        profile: Option<String>,
+        /// SARIF 2.1.0 raporunun yazılacağı dosya (GitHub code scanning).
+        #[arg(long)]
+        sarif: Option<PathBuf>,
+        /// Doğrulayıcı başına zaman aşımı (sn).
+        #[arg(long, default_value_t = 600)]
+        timeout: u64,
     },
     /// Çalışma zamanı bağımlılıklarını kurar (SonarQube MCP Server jar'ı, SHA-256 doğrulamalı).
     Setup {
@@ -271,6 +296,28 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Doctor { path } => doctor::run(&home, &path, json),
+        Cmd::Ci { base, path, provider, require, profile, sarif, timeout } => {
+            let code = match ci::run(
+                &home,
+                ci::CiArgs {
+                    path: &path,
+                    base: &base,
+                    provider: &provider,
+                    require: require.as_deref(),
+                    profile: profile.as_deref(),
+                    sarif: sarif.as_deref(),
+                    timeout_secs: timeout,
+                    json,
+                },
+            ) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("error: {e:#}");
+                    3
+                }
+            };
+            std::process::exit(code);
+        }
         Cmd::Setup { sonar_mcp_version } => setup::run(&home, sonar_mcp_version.as_deref()),
         Cmd::Schema { out } => schema::write_all(&out),
         Cmd::Run { prompt, path, max_steps } => {

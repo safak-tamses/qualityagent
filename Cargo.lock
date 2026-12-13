@@ -1299,6 +1299,7 @@ dependencies = [
  "qa-provider-secrets",
  "qa-provider-sonar",
  "qa-remediation",
+ "qa-workspace",
  "schemars",
  "serde",
  "serde_json",

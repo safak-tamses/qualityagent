@@ -27,6 +27,7 @@ qa-provider.workspace = true
 qa-provider-sast.workspace = true
 qa-provider-secrets.workspace = true
 qa-provider-sonar.workspace = true
+qa-workspace.workspace = true
 qa-remediation.workspace = true
 schemars.workspace = true
 serde.workspace = true

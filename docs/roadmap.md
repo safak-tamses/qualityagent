@@ -151,7 +151,7 @@ flowchart TB
 | **6** | Statik kontrolün ötesi | Entegrasyon/sözleşme/E2E test agent'ları, regresyon seçimi, performans, DB/migration, SLO ve runbook agent'ları, değişiklik etki grafiği | ⚪ |
 | **7** | Çok takım ve çok repo yönetimi | Çok kiracılı control plane, PostgreSQL audit, web console, policy rollout, private agent registry, maliyet ve kalite trend dashboard'u | ⚪ |
 | **8** | Genişletilebilir platform | Stabil Agent SDK ve Provider SDK, plugin imzalama, registry, uyumluluk test seti, plugin izin sandbox'ı | ⚪ |
-| **9** | Prompt'tan production'a kalite kanıtı | CI/CD adapter'ları, PR/merge gate, release readiness, artifact provenance, production telemetrisiyle geri besleme | ⚪ |
+| **9** | Prompt'tan production'a kalite kanıtı | PR/merge gate ✅ (`qualityagent ci`, GitHub Action, SARIF; öne alındı); CI/CD adapter'ları, release readiness, artifact provenance, production telemetrisiyle geri besleme kaldı | 🟡 |
 
 ### Hedef mimari (Faz 7+)
 

@@ -1,0 +1,86 @@
+# QualityAgent PR gate — GitHub Action.
+#
+#   - uses: safak-tamses/qualityagent@main
+#     with:
+#       base: origin/${{ github.base_ref }}
+#
+# Checkout'u hedef dalın birleşme tabanına göre doğrular: değişen dosyalar IDE'dekiyle aynı
+# doğrulayıcılar (secret taraması, SAST), baseline karşılaştırması ve gate ile değerlendirilir.
+# Yalnızca bu değişikliğin getirdiği sorunlar engeller. Job, karar PASS değilse başarısız olur.
+name: QualityAgent gate
+description: "Deterministic quality gate for AI-written code: secrets and SAST, new issues only, fail-closed."
+branding:
+  icon: shield
+  color: green
+inputs:
+  base:
+    description: Target branch or commit to compare against (e.g. origin/main). Defaults to the PR base branch.
+    required: false
+    default: ""
+  path:
+    description: Repository path.
+    required: false
+    default: "."
+  profile:
+    description: Policy profile (fast-feedback | standard | strict-enterprise). Defaults to the repository config.
+    required: false
+    default: ""
+  require:
+    description: Comma-separated required validators, overriding the policy (e.g. secrets,sast).
+    required: false
+    default: ""
+  sast:
+    description: Install Semgrep so the SAST validator runs (true | false).
+    required: false
+    default: "true"
+  sarif:
+    description: Path of the SARIF report to write (empty = no report).
+    required: false
+    default: qualityagent.sarif
+outputs:
+  outcome:
+    description: PASS, FAIL or UNKNOWN.
+    value: ${{ steps.gate.outputs.outcome }}
+  sarif:
+    description: Path of the SARIF report.
+    value: ${{ inputs.sarif }}
+runs:
+  using: composite
+  steps:
+    - name: Install QualityAgent
+      shell: bash
+      run: cargo install --locked --quiet --path "$GITHUB_ACTION_PATH/core/apps/qa-daemon"
+    - name: Install Semgrep
+      if: inputs.sast == 'true'
+      shell: bash
+      run: pipx install semgrep >/dev/null && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+    - name: Fetch base
+      shell: bash
+      working-directory: ${{ inputs.path }}
+      env:
+        BASE: ${{ inputs.base || format('origin/{0}', github.base_ref || github.event.repository.default_branch) }}
+      run: |
+        # Birleşme tabanı için hedef dalın geçmişi gerekir (actions/checkout varsayılanı sığ klondur).
+        git fetch --no-tags --prune --unshallow origin 2>/dev/null || git fetch --no-tags origin "${BASE#origin/}"
+    - name: Gate
+      id: gate
+      shell: bash
+      working-directory: ${{ inputs.path }}
+      env:
+        BASE: ${{ inputs.base || format('origin/{0}', github.base_ref || github.event.repository.default_branch) }}
+        PROFILE: ${{ inputs.profile }}
+        REQUIRE: ${{ inputs.require }}
+        SARIF: ${{ inputs.sarif }}
+      run: |
+        args=(ci --base "$BASE")
+        [ -n "$PROFILE" ] && args+=(--profile "$PROFILE")
+        [ -n "$REQUIRE" ] && args+=(--require "$REQUIRE")
+        [ -n "$SARIF" ] && args+=(--sarif "$SARIF")
+        set +e
+        qualityagent "${args[@]}" | tee "$RUNNER_TEMP/qualityagent.txt"
+        code=${PIPESTATUS[0]}
+        set -e
+        case $code in 0) o=PASS;; 1) o=FAIL;; 2) o=UNKNOWN;; *) o=ERROR;; esac
+        echo "outcome=$o" >> "$GITHUB_OUTPUT"
+        { echo "### QualityAgent gate: $o"; echo '```'; cat "$RUNNER_TEMP/qualityagent.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        exit $code
