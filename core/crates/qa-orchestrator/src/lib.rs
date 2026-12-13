@@ -8,6 +8,7 @@
 
 pub mod adapters;
 pub mod ci;
+pub mod ci_formats;
 mod events;
 mod promote;
 mod validate;

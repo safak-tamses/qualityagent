@@ -22,6 +22,9 @@ pub struct CiArgs<'a> {
     pub require: Option<&'a str>,
     pub profile: Option<&'a str>,
     pub sarif: Option<&'a Path>,
+    pub gitlab_codequality: Option<&'a Path>,
+    pub junit: Option<&'a Path>,
+    pub summary: Option<&'a Path>,
     pub timeout_secs: u64,
     pub json: bool,
     /// Kurum policy dosyası (yol, file:// ya da https:// URL). Verilmezse makinedeki aranır.
@@ -72,6 +75,17 @@ pub fn registry(spec: &str, home: &Path) -> ProviderRegistry {
 
 pub fn run(home: &Path, a: CiArgs<'_>) -> Result<i32> {
     let root = qa_workspace::Git::new(a.path).toplevel().context("not a git repository")?;
+    let detected;
+    let a = if a.base == "auto" {
+        let Some((system, base)) = qa_orchestrator::ci_formats::detect_base(|k| std::env::var(k).ok()) else {
+            anyhow::bail!("--base auto: no pull/merge request target found in the CI environment; pass --base <branch>");
+        };
+        eprintln!("{system}: comparing with {base}");
+        detected = base;
+        CiArgs { base: &detected, ..a }
+    } else {
+        a
+    };
     let org = match a.org_policy {
         Some(src) => {
             let text = crate::policy_cmd::fetch(src)?;
@@ -104,6 +118,22 @@ pub fn run(home: &Path, a: CiArgs<'_>) -> Result<i32> {
     if let Some(path) = a.sarif {
         std::fs::write(path, serde_json::to_vec_pretty(&qa_orchestrator::ci::sarif(&report))?)
             .with_context(|| format!("write {}", path.display()))?;
+    }
+    let write = |path: &Path, bytes: &[u8]| std::fs::write(path, bytes).with_context(|| format!("write {}", path.display()));
+    if let Some(path) = a.gitlab_codequality {
+        write(path, &serde_json::to_vec_pretty(&qa_orchestrator::ci_formats::gitlab_code_quality(&report))?)?;
+    }
+    if let Some(path) = a.junit {
+        write(path, qa_orchestrator::ci_formats::junit(&report).as_bytes())?;
+    }
+    let md = qa_orchestrator::ci_formats::markdown(&report);
+    if let Some(path) = a.summary {
+        write(path, md.as_bytes())?;
+    } else if let Some(p) = std::env::var_os("GITHUB_STEP_SUMMARY").filter(|p| !p.is_empty()) {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(&p) {
+            let _ = writeln!(f, "{md}");
+        }
     }
     if a.json {
         let findings: Vec<_> =

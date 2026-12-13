@@ -649,6 +649,31 @@ async fn ci_gate_fails_on_new_issues_only_and_writes_sarif() {
     assert_eq!(stripe["level"], "error");
     assert_eq!(stripe["locations"][0]["physicalLocation"]["artifactLocation"]["uri"], "pay.js");
     assert!(!s.to_string().contains("sk_live_9f8a"), "gizli değer rapora sızmaz");
+
+    // GitLab Code Quality: yalnızca engelleyen bulgu.
+    let gl = crate::ci_formats::gitlab_code_quality(&r);
+    let gl = gl.as_array().unwrap();
+    assert_eq!(gl.len(), 1);
+    assert_eq!(gl[0]["check_name"], "secrets:stripe-key");
+    assert_eq!(gl[0]["location"]["path"], "pay.js");
+    assert_eq!(gl[0]["location"]["lines"]["begin"], 1);
+    // JUnit: doğrulayıcı başına test + gate testi; engelleyen bulgu ve FAIL karar başarısızlıktır.
+    let ju = crate::ci_formats::junit(&r);
+    assert!(ju.starts_with("<?xml"));
+    assert!(
+        ju.contains(
+            r#"<testcase classname="qualityagent" name="secrets"><failure message="1 blocking issue(s)">pay.js:1 [secrets:stripe-key]"#
+        ),
+        "{ju}"
+    );
+    assert!(ju.contains(r#"name="quality-gate"><failure message="FAIL">"#), "{ju}");
+    assert!(ju.contains(r#"failures="2""#), "{ju}");
+    let md = crate::ci_formats::markdown(&r);
+    assert!(md.starts_with("## ❌ QualityAgent: FAIL"), "{md}");
+    assert!(md.contains("| `pay.js:1` | `secrets:stripe-key` |"), "{md}");
+    for out in [serde_json::Value::from(gl.clone()).to_string(), ju, md] {
+        assert!(!out.contains("sk_live_9f8a"), "gizli değer rapora sızmaz");
+    }
     // Baseline worktree'si temizlenir.
     let wt = std::process::Command::new("git").arg("-C").arg(p).args(["worktree", "list"]).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&wt.stdout).lines().count(), 1);

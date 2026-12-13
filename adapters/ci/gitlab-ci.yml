@@ -1,0 +1,27 @@
+# QualityAgent merge request gate — GitLab CI.
+#
+#   include:
+#     - remote: https://raw.githubusercontent.com/safak-tamses/qualityagent/main/adapters/ci/gitlab-ci.yml
+#
+# Hedef dal `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`'den bulunur (`--base auto`). Bulgular MR
+# widget'ında (Code Quality) ve test raporunda (JUnit) görünür. Karar PASS değilse job başarısız olur.
+qualityagent:
+  stage: test
+  image: rust:1.89
+  variables:
+    GIT_DEPTH: "0"            # birleşme tabanı için tam geçmiş
+    QUALITYAGENT_PROFILE: ""  # boş: depo konfigürasyonu
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  before_script:
+    - cargo install --locked --quiet --git https://github.com/safak-tamses/qualityagent qa-daemon
+    - apt-get update -qq && apt-get install -y -qq pipx >/dev/null && pipx install semgrep >/dev/null && export PATH="$HOME/.local/bin:$PATH"
+    - git fetch --no-tags origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+  script:
+    - qualityagent ci ${QUALITYAGENT_PROFILE:+--profile "$QUALITYAGENT_PROFILE"} --gitlab-codequality gl-code-quality.json --junit qualityagent-junit.xml --summary qualityagent.md --sarif qualityagent.sarif
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality.json
+      junit: qualityagent-junit.xml
+    paths: [qualityagent.md, qualityagent.sarif]

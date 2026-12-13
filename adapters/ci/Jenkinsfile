@@ -1,0 +1,23 @@
+// QualityAgent pull request gate — Jenkins (Multibranch Pipeline).
+//
+// Hedef dal `CHANGE_TARGET`'tan bulunur (`--base auto`). Sonuçlar test raporunda (JUnit)
+// görünür. Karar PASS değilse aşama başarısız olur; UNKNOWN da başarısızdır (fail-closed).
+pipeline {
+  agent { docker { image 'rust:1.89' } }
+  stages {
+    stage('QualityAgent') {
+      when { changeRequest() }
+      steps {
+        sh 'cargo install --locked --quiet --git https://github.com/safak-tamses/qualityagent qa-daemon'
+        sh 'git fetch --no-tags origin "+refs/heads/${CHANGE_TARGET}:refs/remotes/origin/${CHANGE_TARGET}"'
+        sh 'qualityagent ci --junit qualityagent-junit.xml --summary qualityagent.md --sarif qualityagent.sarif'
+      }
+      post {
+        always {
+          junit allowEmptyResults: false, testResults: 'qualityagent-junit.xml'
+          archiveArtifacts artifacts: 'qualityagent.md,qualityagent.sarif', allowEmptyArchive: true
+        }
+      }
+    }
+  }
+}

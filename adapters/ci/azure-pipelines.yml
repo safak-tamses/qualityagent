@@ -1,0 +1,40 @@
+# QualityAgent pull request gate — Azure Pipelines (şablon olarak ekleyin):
+#
+#   resources:
+#     repositories:
+#       - repository: qualityagent
+#         type: github
+#         name: safak-tamses/qualityagent
+#         endpoint: <GitHub service connection>
+#   steps:
+#     - template: adapters/ci/azure-pipelines.yml@qualityagent
+#
+# Hedef dal `System.PullRequest.TargetBranch`'ten bulunur (`--base auto`). Sonuçlar "Tests"
+# sekmesinde (JUnit) ve derleme özetinde (Markdown) görünür. Karar PASS değilse adım başarısız olur.
+parameters:
+  - name: profile
+    type: string
+    default: ""
+steps:
+  - checkout: self
+    fetchDepth: 0
+  - bash: |
+      set -euo pipefail
+      cargo install --locked --quiet --git https://github.com/safak-tamses/qualityagent qa-daemon
+      pipx install semgrep >/dev/null || true
+    displayName: Install QualityAgent
+  - bash: |
+      set -uo pipefail
+      args=(ci --junit "$(Agent.TempDirectory)/qualityagent-junit.xml" --summary "$(Agent.TempDirectory)/qualityagent.md" --sarif "$(Build.ArtifactStagingDirectory)/qualityagent.sarif")
+      [ -n "${{ parameters.profile }}" ] && args+=(--profile "${{ parameters.profile }}")
+      export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+      qualityagent "${args[@]}"; code=$?
+      echo "##vso[task.uploadsummary]$(Agent.TempDirectory)/qualityagent.md"
+      exit $code
+    displayName: QualityAgent gate
+  - task: PublishTestResults@2
+    condition: always()
+    inputs:
+      testResultsFormat: JUnit
+      testResultsFiles: $(Agent.TempDirectory)/qualityagent-junit.xml
+      testRunTitle: QualityAgent

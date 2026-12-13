@@ -78,8 +78,9 @@ enum Cmd {
     },
     /// CI/PR gate: checkout'u hedef dala göre doğrular. Çıkış: 0 PASS, 1 FAIL, 2 UNKNOWN, 3 hata.
     Ci {
-        /// Hedef dal ya da commit (ör. origin/main); birleşme tabanına göre karşılaştırılır.
-        #[arg(long)]
+        /// Hedef dal ya da commit (ör. origin/main); birleşme tabanına göre karşılaştırılır. `auto`:
+        /// GitHub Actions, GitLab CI, Azure Pipelines, Jenkins ve Bitbucket ortamından bulunur.
+        #[arg(long, default_value = "auto")]
         base: String,
         #[arg(default_value = ".")]
         path: PathBuf,
@@ -95,6 +96,16 @@ enum Cmd {
         /// SARIF 2.1.0 raporunun yazılacağı dosya (GitHub code scanning).
         #[arg(long)]
         sarif: Option<PathBuf>,
+        /// GitLab Code Quality raporu (`artifacts:reports:codequality`).
+        #[arg(long)]
+        gitlab_codequality: Option<PathBuf>,
+        /// JUnit XML raporu (Jenkins, Azure DevOps, GitLab, Bitbucket test sonuçları).
+        #[arg(long)]
+        junit: Option<PathBuf>,
+        /// Markdown özeti (PR yorumu, step summary). GitHub Actions'ta verilmezse
+        /// `$GITHUB_STEP_SUMMARY`'ye eklenir.
+        #[arg(long)]
+        summary: Option<PathBuf>,
         /// Doğrulayıcı başına zaman aşımı (sn).
         #[arg(long, default_value_t = 600)]
         timeout: u64,
@@ -501,7 +512,7 @@ fn main() -> Result<()> {
         }
         Cmd::Policy(PolicyCmd::Show { path }) => policy_cmd::show(&home, &path, json),
         Cmd::Policy(PolicyCmd::Pull { url, sha256 }) => policy_cmd::pull(&home, &url, sha256.as_deref()),
-        Cmd::Ci { base, path, provider, require, profile, sarif, timeout, org_policy } => {
+        Cmd::Ci { base, path, provider, require, profile, sarif, gitlab_codequality, junit, summary, timeout, org_policy } => {
             let code = match ci::run(
                 &home,
                 ci::CiArgs {
@@ -511,6 +522,9 @@ fn main() -> Result<()> {
                     require: require.as_deref(),
                     profile: profile.as_deref(),
                     sarif: sarif.as_deref(),
+                    gitlab_codequality: gitlab_codequality.as_deref(),
+                    junit: junit.as_deref(),
+                    summary: summary.as_deref(),
                     timeout_secs: timeout,
                     json,
                     org_policy: org_policy.as_deref(),

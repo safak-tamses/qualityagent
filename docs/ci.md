@@ -24,17 +24,20 @@ flowchart LR
 ## 1. Komut
 
 ```bash
-qualityagent ci --base origin/main [--profile strict-enterprise] [--require secrets,sast] \
-                [--provider auto] [--sarif qualityagent.sarif] [--json] [PATH]
+qualityagent ci [--base origin/main|auto] [--profile strict-enterprise] [--require secrets,sast] \
+                [--provider auto] [--sarif F] [--gitlab-codequality F] [--junit F] [--summary F] [--json] [PATH]
 ```
 
 | Argüman | Varsayılan | Açıklama |
 |---|---|---|
-| `--base` | *(zorunlu)* | Hedef dal ya da commit. Karşılaştırma hedef dal ile HEAD'in birleşme tabanına göre yapılır |
+| `--base` | `auto` | Hedef dal ya da commit. Karşılaştırma hedef dal ile HEAD'in birleşme tabanına göre yapılır. `auto`, hedef dalı CI ortamından bulur (bkz. §3b); bulamazsa komut hata verir |
 | `--provider` | `auto` | `auto` = secret taraması + SAST (motor varsa). Ayrıca `secrets`, `sast`, `pattern` |
 | `--profile` | depo config'i | `fast-feedback` · `standard` · `strict-enterprise` |
 | `--require` | policy | Zorunlu doğrulayıcıları açıkça belirler (policy'nin listesini ezer) |
 | `--sarif` | — | GitHub code scanning için SARIF raporu |
+| `--gitlab-codequality` | — | GitLab Code Quality raporu (yalnızca engelleyen bulgular) |
+| `--junit` | — | JUnit XML: doğrulayıcı başına bir test ve `quality-gate` testi; engelleyen bulgu, çalışmayan doğrulayıcı ve PASS dışı karar `failure`'dır |
+| `--summary` | — | Markdown özeti (PR/MR yorumu). GitHub Actions'ta verilmezse `$GITHUB_STEP_SUMMARY`'ye eklenir |
 | `--json` | — | Karar, bulgular ve doğrulayıcı durumları JSON olarak |
 | `--timeout` | `600` | Doğrulayıcı başına süre sınırı (sn) |
 
@@ -104,8 +107,22 @@ jobs:
 
 Çıktılar: `outcome` (`PASS` · `FAIL` · `UNKNOWN` · `ERROR`) ve `sarif`.
 
-Diğer CI sistemlerinde aynı komut kullanılır: `cargo install --locked --path core/apps/qa-daemon`
-ve `qualityagent ci --base origin/main`; çıkış kodu job'un sonucunu belirler.
+## 3b. Diğer CI/CD sistemleri
+
+Hazır şablonlar [`adapters/ci/`](../adapters/ci/) altındadır. Hepsi `--base auto` kullanır ve
+sonuçları sistemin kendi rapor biçimiyle yayınlar:
+
+| Sistem | Şablon | Hedef dal | Sonuçlar |
+|---|---|---|---|
+| GitHub Actions | [`action.yml`](../action.yml) | `GITHUB_BASE_REF` | SARIF (code scanning), step summary |
+| GitLab CI | [`gitlab-ci.yml`](../adapters/ci/gitlab-ci.yml) | `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` (dal pipeline'ında `CI_COMMIT_BEFORE_SHA`) | MR widget'ı (Code Quality), test raporu (JUnit) |
+| Azure Pipelines | [`azure-pipelines.yml`](../adapters/ci/azure-pipelines.yml) | `System.PullRequest.TargetBranch` | Tests sekmesi (JUnit), derleme özeti |
+| Jenkins | [`Jenkinsfile`](../adapters/ci/Jenkinsfile) | `CHANGE_TARGET` (Multibranch) | JUnit raporu, arşivlenmiş özet |
+| Bitbucket Pipelines | [`bitbucket-pipelines.yml`](../adapters/ci/bitbucket-pipelines.yml) | `BITBUCKET_PR_DESTINATION_BRANCH` | `test-results/` (JUnit) |
+
+Birleşme tabanı için hedef dalın geçmişi gerekir: şablonlar tam klon (`GIT_DEPTH: 0`,
+`fetchDepth: 0`, `clone: depth: full`) ister ya da hedef dalı ayrıca çeker. Çıkış kodu job'un
+sonucunu belirler. UNKNOWN da başarısızlıktır (fail-closed).
 
 ## 4. Sınırlar
 

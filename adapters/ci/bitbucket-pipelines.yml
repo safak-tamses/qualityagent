@@ -1,0 +1,20 @@
+# QualityAgent pull request gate — Bitbucket Pipelines.
+#
+# Hedef dal `BITBUCKET_PR_DESTINATION_BRANCH`'ten bulunur (`--base auto`). Bitbucket
+# `test-results/` altındaki JUnit raporlarını otomatik okur.
+image: rust:1.89
+clone:
+  depth: full
+pipelines:
+  pull-requests:
+    '**':
+      - step:
+          name: QualityAgent gate
+          script:
+            - cargo install --locked --quiet --git https://github.com/safak-tamses/qualityagent qa-daemon
+            - git fetch --no-tags origin "$BITBUCKET_PR_DESTINATION_BRANCH"
+            - mkdir -p test-results
+            - qualityagent ci --junit test-results/qualityagent.xml --summary qualityagent.md --sarif qualityagent.sarif
+          artifacts:
+            - qualityagent.md
+            - qualityagent.sarif
