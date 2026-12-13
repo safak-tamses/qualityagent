@@ -60,6 +60,17 @@ pub struct QualityPolicy {
     /// Managed Runtime'ın agent'a verdiği araç izinleri.
     #[serde(default)]
     pub runtime_permissions: RuntimePermissions,
+    /// Oturum açabilecek agent adapter'ları (özel agent kaydı); `*` sonek joker. Boşsa hepsi.
+    #[serde(default)]
+    pub allowed_agents: Vec<String>,
+}
+
+impl QualityPolicy {
+    /// Adapter `allowedAgents` listesinde mi (liste boşsa her adapter).
+    pub fn agent_allowed(&self, adapter: &str) -> bool {
+        self.allowed_agents.is_empty()
+            || self.allowed_agents.iter().any(|p| p == adapter || p.strip_suffix('*').is_some_and(|pre| adapter.starts_with(pre)))
+    }
 }
 
 /// Managed Runtime araç izinleri (platform §6.5 "tool permission control"). Bütün blok tek alan
@@ -193,6 +204,7 @@ impl Default for QualityPolicy {
             require_waiver_approver: false,
             waiver_approvers: vec![],
             runtime_permissions: RuntimePermissions::default(),
+            allowed_agents: vec![],
         }
     }
 }
@@ -255,6 +267,7 @@ pub struct PolicyOverrides {
     pub require_waiver_approver: Option<bool>,
     pub waiver_approvers: Option<Vec<String>>,
     pub runtime_permissions: Option<RuntimePermissions>,
+    pub allowed_agents: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -288,6 +301,7 @@ pub const POLICY_FIELDS: &[&str] = &[
     "requireWaiverApprover",
     "waiverApprovers",
     "runtimePermissions",
+    "allowedAgents",
 ];
 
 /// Bir override kümesini policy'ye uygular. `strict` ise kilitli alanı değiştirmek hata
@@ -341,6 +355,7 @@ fn apply(p: &mut QualityPolicy, o: &PolicyOverrides, locks: &[(String, String)],
     set!(require_waiver_approver, "requireWaiverApprover");
     set!(waiver_approvers, "waiverApprovers");
     set!(runtime_permissions, "runtimePermissions");
+    set!(allowed_agents, "allowedAgents");
     Ok(())
 }
 

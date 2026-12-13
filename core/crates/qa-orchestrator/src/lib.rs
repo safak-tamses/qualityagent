@@ -198,6 +198,16 @@ impl Orchestrator {
     /// Yeni bir quality session açar (MVP §6.1).
     pub fn create_session(&self, req: &CreateSessionRequest) -> Result<SessionView> {
         let top = Git::new(&req.path).toplevel()?;
+        // Özel agent kaydı: policy'nin izin vermediği adapter oturum açamaz.
+        let cfg = ProjectConfig::load(&top).map_err(|e| OrchestratorError::Config(e.to_string()))?;
+        let policy = self.policy_with(&cfg)?;
+        if !policy.agent_allowed(&req.adapter) {
+            return Err(OrchestratorError::Forbidden(format!(
+                "agent adapter `{}` is not approved by the organization policy (allowedAgents: {})",
+                req.adapter,
+                policy.allowed_agents.join(", ")
+            )));
+        }
         // Önceki bir oturumun candidate worktree'sinde mi? O zaman aynı worktree'de yeni oturum.
         if let Some(prev) = self.store.find_by_candidate_root(&top.to_string_lossy())?
             && prev.isolation == IsolationStrategy::Worktree

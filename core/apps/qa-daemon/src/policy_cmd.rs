@@ -77,6 +77,11 @@ pub fn pull(home: &Path, url: &str, sha256: Option<&str>) -> Result<()> {
         bail!("organization policy must be fetched over https://");
     }
     let text = fetch(url)?;
+    install(home, &text, sha256)
+}
+
+/// Doğrulanmış policy metnini `~/.qualityagent/org-policy.yaml`'a atomik yazar.
+pub fn install(home: &Path, text: &str, sha256: Option<&str>) -> Result<()> {
     let digest = hex::encode(Sha256::digest(text.as_bytes()));
     if let Some(want) = sha256
         && !want.eq_ignore_ascii_case(&digest)
@@ -84,10 +89,10 @@ pub fn pull(home: &Path, url: &str, sha256: Option<&str>) -> Result<()> {
         bail!("sha256 mismatch: expected {want}, got {digest}");
     }
     let target = home.join(org::PULLED_FILE);
-    let parsed = org::parse(&text, &target)?;
+    let parsed = org::parse(text, &target)?;
     std::fs::create_dir_all(home)?;
     let tmp = target.with_extension("yaml.tmp");
-    std::fs::write(&tmp, &text)?;
+    std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, &target)?;
     println!("organization policy {} written to {}", describe(&parsed), target.display());
     if org::managed_path().exists() {

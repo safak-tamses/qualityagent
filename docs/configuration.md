@@ -200,6 +200,20 @@ Ayrıntılar: [validators.md §2h](validators.md#2h-operasyonel-hazırlık-opera
 Analiz ve gate dışında tutulacak glob'lar. Varsayılan: `**/generated/**`, `**/build/**`,
 `**/dist/**`, `**/target/**`.
 
+### `allowedAgents`
+
+Oturum açabilecek agent adapter'ları (özel agent kaydı); `*` soneki joker karakterdir. Boşsa her agent
+kabul edilir. Listede olmayan bir adapter için oturum açılmaz ve hook engeller.
+
+```yaml
+# kurum policy'si
+policy:
+  allowedAgents: [claude-code, "copilot-*", managed-runtime]
+locked: [allowedAgents]
+```
+
+Control plane kullanılıyorsa liste oradaki agent kaydından gelir ([control-plane.md](control-plane.md#özel-agent-kaydı)).
+
 ### `runtimePermissions`
 
 Managed Runtime'ın agent'a verdiği araç izinleri. Kurum policy'sinde `locked: [runtimePermissions]`

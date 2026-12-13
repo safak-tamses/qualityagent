@@ -1,0 +1,122 @@
+# Control plane
+
+`qualityagent-control-plane`, birden çok takım ve depo için QualityAgent'ı tek yerden yönetir:
+
+- **Kiracılar ve takımlar.** Kurum (kiracı) başına yönetici token'ı, takım başına takım token'ları.
+  Token'ların yalnızca SHA-256 özeti saklanır. Her sorgu kiracıyla sınırlıdır.
+- **Kanıt toplama.** Takımlar `qualityagent cp push` ile [kanıt belgelerini](security.md#compliance-kanıt-paketi)
+  gönderir. Özeti tutmayan belge reddedilir. Aynı belge tekrar gönderilirse kayıtlar çoğalmaz.
+- **Trend dashboard'u ve web console.** Takım başına oturumlar, yakalama ve otomatik düzeltme oranı,
+  ortalama düzeltme turu, haftalık karar dağılımı ve en sık engelleyen kurallar.
+- **Policy rollout.** Kurum policy'si sürümlenir. Kararlı sürüm, canary sürüm, canary takımlar ve
+  depo yüzdesi tanımlanır. Daemon `qualityagent cp pull-policy` ile kendi sürümünü alır.
+- **Özel agent kaydı.** Onaylı adapter listesi, servis edilen policy'ye kilitli `allowedAgents`
+  olarak girer. Listede olmayan agent oturum açamaz.
+- **Audit.** Token, policy, rollout, agent ve kanıt işlemleri control plane'in kendi kaydına yazılır.
+
+```mermaid
+flowchart LR
+  subgraph dev["Geliştirici makineleri ve CI"]
+    D1["qualityagent<br/>(takım A)"]
+    D2["qualityagent<br/>(takım B)"]
+  end
+  subgraph cp["qualityagent-control-plane"]
+    API["/v1 API"]
+    DB[("SQLite")]
+    UI["Web console"]
+  end
+  D1 -- "cp push (kanıt)" --> API
+  D2 -- "cp push (kanıt)" --> API
+  API -- "cp pull-policy<br/>(rollout + allowedAgents)" --> D1
+  API -- "cp pull-policy" --> D2
+  API --- DB
+  UI --> API
+```
+
+## Kurulum
+
+```bash
+cargo build --release -p qa-control-plane
+export QUALITYAGENT_CP_DB=/var/lib/qualityagent/cp.db
+
+qualityagent-control-plane create-tenant acme        # yönetici token'ını bir kez yazar
+qualityagent-control-plane serve --listen 127.0.0.1:8787
+```
+
+Sunucu yalnızca HTTP dinler. TLS'i önündeki ters vekil (nginx, Caddy, bulut yük dengeleyici)
+sonlandırmalıdır. İstemciler `https://` dışındaki adresleri reddeder; `http://` yalnızca
+`localhost` için kabul edilir.
+
+Web console kök adreste açılır (`https://cp.example.com/`). Token yalnızca o tarayıcı sekmesinde
+tutulur (`sessionStorage`).
+
+## Takımlar
+
+```bash
+# yönetici: takım token'ı ver
+curl -X POST -H "Authorization: Bearer $ADMIN" https://cp.example.com/v1/teams/payments/tokens
+
+# takım makinesinde ya da CI'da
+export QUALITYAGENT_CP_URL=https://cp.example.com
+export QUALITYAGENT_CP_TOKEN=qacp_...          # ya da anahtar zinciri / vault:secret/qa#cp-token
+qualityagent cp push --days 30                  # kanıtı gönder
+qualityagent cp pull-policy .                   # bu depo için policy'yi kur
+```
+
+Kanıt göndermeyi zamanlanmış bir işe bağlayın (ör. günlük cron ya da CI'da her merge'den sonra).
+Token iptali: `DELETE /v1/teams/{team}/tokens`.
+
+Gönderilen kanıtta depo yolunun yalnızca son parçası (depo adı) saklanır; makine yolları control
+plane'e taşınmaz. Kanıt belgesinde kaynak kod yoktur. Gönderilenler karar sonuçları, gerekçeler ve
+engelleyen bulguların kural, yol ve satır bilgisidir.
+
+## Policy rollout
+
+```bash
+curl -X POST -H "Authorization: Bearer $ADMIN" --data-binary @acme-policy.yaml https://cp.example.com/v1/policies   # → {"version": 3}
+curl -X PUT  -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' \
+     -d '{"stable": 2, "canary": 3, "percent": 10, "teams": ["platform"]}' https://cp.example.com/v1/rollout
+```
+
+- `platform` takımı ve depoların yaklaşık %10'u 3. sürümü, diğerleri 2. sürümü alır.
+- Kova, kiracı ve depo adının SHA-256'sından hesaplanır. Aynı depo her zaman aynı kovadadır;
+  yüzde artırıldığında daha önce canary alan depolar canary'de kalır.
+- Yükseltmek için `stable` değerini canary sürümüne eşitleyin ve `canary` alanını `null` yapın.
+- Policy metni [kurum policy'si](configuration.md) biçimindedir ve yüklenirken doğrulanır.
+  `pull-policy` indirilen metni `x-policy-sha256` başlığıyla doğrular.
+
+## Özel agent kaydı
+
+```bash
+curl -X PUT -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' \
+     -d '{"claude-code": "security review 2026-11", "copilot-*": null}' https://cp.example.com/v1/agents
+```
+
+Liste servis edilen policy'ye `policy.allowedAgents` olarak eklenir ve kilitlenir. Daemon, listede
+olmayan bir adapter için oturum açmaz. Bu durumda hook engeller (fail-closed). `*` soneki
+joker karakterdir. Liste boşsa her agent kabul edilir.
+
+`allowedAgents` kontrol planı olmadan da kullanılabilir: kurum policy dosyasına yazıp
+`locked` listesine ekleyin.
+
+## API
+
+| Yöntem ve yol | Token | Açıklama |
+|---|---|---|
+| `GET /v1/health` | — | Sürüm |
+| `GET /v1/me` | herhangi | Kiracı, takım, yönetici mi |
+| `POST /v1/evidence` | takım | `qualityagent evidence export` belgesi |
+| `GET /v1/policy?repo=` | herhangi | Rollout'un seçtiği policy (YAML); `x-policy-version`, `x-policy-sha256` |
+| `GET /v1/dashboard?days=` | herhangi | Takım trendleri (yönetici: bütün takımlar) |
+| `GET /v1/teams` | yönetici | Takımlar |
+| `POST`/`DELETE /v1/teams/{team}/tokens` | yönetici | Token ver / takımın token'larını iptal et |
+| `GET`/`POST /v1/policies` | yönetici | Sürümler / yeni sürüm (gövde: YAML) |
+| `GET`/`PUT /v1/rollout` | yönetici | `{stable, canary, percent, teams}` |
+| `GET`/`PUT /v1/agents` | yönetici (`GET`: herhangi) | `{adapter: not}` |
+| `GET /v1/audit` | yönetici | Son 200 yönetim kaydı |
+
+## Depolama
+
+Varsayılan depo SQLite'tır (WAL kipinde). Tek bir sunucu için yeterlidir: yedekleme
+`sqlite3 cp.db ".backup cp-backup.db"` ile yapılır. Birden çok sunucu ya da yüksek erişilebilirlik
+için PostgreSQL desteği bkz. [owner-actions.md](owner-actions.md).

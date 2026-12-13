@@ -1088,3 +1088,34 @@ async fn untested_change_and_undocumented_env_var_are_sent_back() {
     let d = r.decision.unwrap();
     assert_eq!(d.outcome, GateOutcome::Pass, "{:?}", d.reasons);
 }
+
+// ---------------------------------------------------------------- private agent registry
+
+#[test]
+fn only_approved_agents_can_open_sessions() {
+    let e = env();
+    let org = qa_policy::PolicyLayer {
+        name: "enterprise".into(),
+        overrides: qa_policy::PolicyOverrides {
+            allowed_agents: Some(vec!["claude-code".into(), "copilot-*".into()]),
+            ..Default::default()
+        },
+        locked: ["allowedAgents".to_string()].into(),
+    };
+    let orch = e.orch.with_org_layers(vec![org]);
+    let req = |adapter: &str| CreateSessionRequest {
+        path: e.repo.path().to_string_lossy().into(),
+        adapter: adapter.into(),
+        external_session_id: Some(format!("{adapter}-1")),
+        isolation: None,
+        prompt_hash: None,
+    };
+    assert!(orch.create_session(&req("claude-code")).is_ok());
+    assert!(orch.create_session(&req("copilot-vscode")).is_ok());
+    let err = orch.create_session(&req("cursor")).unwrap_err();
+    assert!(matches!(err, OrchestratorError::Forbidden(ref m) if m.contains("cursor")), "{err}");
+    // Depo konfigürasyonu kilitli listeyi genişletemez.
+    fs::create_dir_all(e.repo.path().join(".qualityagent")).unwrap();
+    fs::write(e.repo.path().join(".qualityagent/config.yaml"), "profile: balanced\n").unwrap();
+    assert!(orch.create_session(&req("cursor")).is_err());
+}

@@ -37,6 +37,7 @@ members = [
     "providers/performance",
     "providers/operations",
     "providers/test-required",
+    "core/apps/qa-control-plane",
     "core/crates/qa-impact",
     "tools/qa-spike",
 ]

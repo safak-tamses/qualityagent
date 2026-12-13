@@ -22,6 +22,7 @@
       "default": {
         "allowUnverifiedOverride": null,
         "allowWaivers": null,
+        "allowedAgents": null,
         "baselineUnavailable": null,
         "blockingSeverity": null,
         "exclusions": null,
@@ -102,6 +103,15 @@
             "boolean",
             "null"
           ]
+        },
+        "allowedAgents": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
         },
         "baselineUnavailable": {
           "anyOf": [

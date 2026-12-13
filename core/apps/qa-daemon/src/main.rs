@@ -11,6 +11,7 @@
 mod acp;
 mod ci;
 mod client;
+mod cp;
 mod doctor;
 mod evidence;
 mod mcp;
@@ -163,6 +164,9 @@ enum Cmd {
         #[arg(long)]
         tests_only: bool,
     },
+    /// Control plane: kanıt gönderme ve rollout'taki kurum policy'sini indirme.
+    #[command(subcommand)]
+    Cp(CpCmd),
     /// Compliance kanıt paketi: oturumlar, gate kararları, policy ve kontrol ifadeleri (SHA-256 / HMAC).
     #[command(subcommand)]
     Evidence(EvidenceCmd),
@@ -190,6 +194,27 @@ enum PolicyCmd {
         /// Beklenen SHA-256 (önerilir).
         #[arg(long)]
         sha256: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum CpCmd {
+    /// Kanıt belgesini takım token'ıyla gönderir (`QUALITYAGENT_CP_TOKEN`).
+    Push {
+        #[arg(long, env = "QUALITYAGENT_CP_URL")]
+        url: String,
+        /// Yalnızca bu deponun oturumları.
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        #[arg(long, default_value_t = 30)]
+        days: u32,
+    },
+    /// Rollout'un bu depo için seçtiği kurum policy'sini indirir ve kurar.
+    PullPolicy {
+        #[arg(long, env = "QUALITYAGENT_CP_URL")]
+        url: String,
+        #[arg(default_value = ".")]
+        path: PathBuf,
     },
 }
 
@@ -488,6 +513,8 @@ fn main() -> Result<()> {
         }),
         Cmd::Waiver(WaiverCmd::List { path }) => waiver::list(&home, &path, json),
         Cmd::Metrics { days } => metrics::run(&home, days, json),
+        Cmd::Cp(CpCmd::Push { url, repo, days }) => cp::push(&home, &url, repo.as_deref(), days),
+        Cmd::Cp(CpCmd::PullPolicy { url, path }) => cp::pull_policy(&home, &url, &path),
         Cmd::Impact { path, base, tests_only } => impact(&path, &base, tests_only, json),
         Cmd::Evidence(EvidenceCmd::Export { days, repo, out }) => evidence::export(&home, repo.as_deref(), days, out.as_deref()),
         Cmd::Evidence(EvidenceCmd::Verify { file }) => evidence::verify(&file),

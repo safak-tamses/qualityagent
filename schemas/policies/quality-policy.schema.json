@@ -11,6 +11,14 @@
       "type": "boolean",
       "default": true
     },
+    "allowedAgents": {
+      "description": "Oturum açabilecek agent adapter'ları (özel agent kaydı); `*` sonek joker. Boşsa hepsi.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
     "baselineUnavailable": {
       "$ref": "#/$defs/BaselineUnavailable"
     },

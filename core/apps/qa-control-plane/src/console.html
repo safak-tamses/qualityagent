@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QualityAgent control plane</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --bg: #fff; --card: #f6f8fa;
+          --pass: #1a7f37; --fail: #cf222e; --unknown: #9a6700; --waived: #8250df; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #f0f6fc; --muted: #9198a1; --line: #3d444d; --bg: #0d1117; --card: #151b23; } }
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); margin: 0; }
+  header { display: flex; gap: 12px; align-items: center; padding: 12px 24px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; flex: 1; }
+  main { padding: 16px 24px; max-width: 1200px; }
+  input, select, button, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+  button { cursor: pointer; background: var(--card); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
+  .card h3 { margin: 0 0 8px; font-size: 15px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 8px; }
+  .kpi b { display: block; font-size: 20px; }
+  .kpi span { color: var(--muted); font-size: 12px; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .muted { color: var(--muted); }
+  .err { color: var(--fail); }
+  section { margin-top: 24px; }
+  .legend span { margin-right: 12px; font-size: 12px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>QualityAgent control plane</h1>
+  <label>Days <select id="days"><option>7</option><option selected>30</option><option>90</option><option>365</option></select></label>
+  <input id="token" type="password" placeholder="Bearer token" size="40" autocomplete="off">
+  <button id="connect">Connect</button>
+</header>
+<main>
+  <p id="who" class="muted">Paste an admin or team token. It is kept only in this browser tab.</p>
+  <p id="error" class="err"></p>
+  <div class="legend" id="legend"></div>
+  <div class="grid" id="teams"></div>
+  <section id="admin" hidden>
+    <h2>Administration</h2>
+    <div class="grid">
+      <div class="card"><h3>Policy versions</h3><table id="policies"></table>
+        <p><textarea id="policyText" rows="6" cols="44" placeholder="organization policy YAML"></textarea><br><button id="uploadPolicy">Create version</button></p></div>
+      <div class="card"><h3>Rollout</h3>
+        <p>Stable <input id="stable" size="4"> Canary <input id="canary" size="4"> Percent <input id="percent" size="4"></p>
+        <p>Canary teams <input id="canaryTeams" size="30" placeholder="team-a, team-b"></p>
+        <button id="saveRollout">Save rollout</button></div>
+      <div class="card"><h3>Approved agents</h3>
+        <p class="muted">One adapter per line (e.g. claude-code, copilot-*). Empty: every agent is allowed.</p>
+        <textarea id="agents" rows="6" cols="44"></textarea><br><button id="saveAgents">Save agents</button></div>
+      <div class="card"><h3>Teams</h3><table id="teamList"></table>
+        <p><input id="newTeam" placeholder="team name"> <button id="issueToken">Issue token</button></p><p id="issued" class="muted"></p></div>
+      <div class="card" style="grid-column: 1 / -1"><h3>Audit log</h3><table id="audit"></table></div>
+    </div>
+  </section>
+</main>
+<script>
+const COLORS = { PASS: "var(--pass)", FAIL: "var(--fail)", UNKNOWN: "var(--unknown)", WAIVED: "var(--waived)" };
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, attrs = {}) => { const e = document.createElement(tag); if (text != null) e.textContent = text; for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+const pct = (x) => x == null ? "–" : Math.round(x * 100) + "%";
+let token = sessionStorage.getItem("qacp-token") || "";
+$("token").value = token;
+
+async function api(path, opts = {}) {
+  const r = await fetch("/v1" + path, { ...opts, headers: { Authorization: "Bearer " + token, ...(opts.headers || {}) } });
+  const text = await r.text();
+  let body; try { body = JSON.parse(text); } catch { body = text; }
+  if (!r.ok) throw new Error((body && body.error) || r.statusText);
+  return body;
+}
+
+function row(table, cells, head = false) {
+  const tr = el("tr"); for (const c of cells) tr.appendChild(el(head ? "th" : "td", String(c ?? ""))); table.appendChild(tr);
+}
+
+function chart(weekly) {
+  const ns = "http://www.w3.org/2000/svg", w = 320, h = 90, n = Math.max(weekly.length, 1), bw = Math.min(28, (w - 10) / n - 4);
+  const max = Math.max(1, ...weekly.map((x) => Object.values(x.outcomes).reduce((a, b) => a + b, 0)));
+  const svg = document.createElementNS(ns, "svg"); svg.setAttribute("viewBox", `0 0 ${w} ${h + 14}`); svg.setAttribute("width", "100%");
+  weekly.forEach((wk, i) => {
+    let y = h; const x = 5 + i * (bw + 4);
+    for (const k of ["PASS", "WAIVED", "UNKNOWN", "FAIL"]) {
+      const v = wk.outcomes[k] || 0; if (!v) continue;
+      const bh = (v / max) * (h - 4); y -= bh;
+      const r = document.createElementNS(ns, "rect");
+      Object.entries({ x, y, width: bw, height: bh, fill: COLORS[k] }).forEach(([a, b]) => r.setAttribute(a, b));
+      const t = document.createElementNS(ns, "title"); t.textContent = `${wk.week}: ${v} ${k}`; r.appendChild(t); svg.appendChild(r);
+    }
+    const lbl = document.createElementNS(ns, "text"); lbl.setAttribute("x", x); lbl.setAttribute("y", h + 12); lbl.setAttribute("font-size", "8"); lbl.setAttribute("fill", "currentColor");
+    lbl.textContent = wk.week.slice(5); svg.appendChild(lbl);
+  });
+  return svg;
+}
+
+async function load() {
+  $("error").textContent = "";
+  try {
+    const me = await api("/me");
+    $("who").textContent = me.admin ? "Signed in as administrator of tenant " + me.tenant : "Signed in as team " + me.team;
+    const d = await api("/dashboard?days=" + $("days").value);
+    const box = $("teams"); box.replaceChildren();
+    $("legend").replaceChildren(...Object.entries(COLORS).map(([k, c]) => { const s = el("span", k); const i = el("i"); i.style.background = c; s.prepend(i); return s; }));
+    for (const t of d.teams) {
+      const card = el("div", null, { class: "card" }); card.appendChild(el("h3", t.team));
+      const k = el("div", null, { class: "kpis" });
+      for (const [v, l] of [[t.sessions, "sessions"], [pct(t.catchRate), "caught"], [pct(t.autoFixRate), "auto-fixed"], [t.avgRepairRounds.toFixed(1), "repair rounds"]]) {
+        const c = el("div", null, { class: "kpi" }); c.appendChild(el("b", v)); c.appendChild(el("span", l)); k.appendChild(c);
+      }
+      card.appendChild(k); card.appendChild(chart(t.weekly));
+      if (t.topRules.length) { const tb = el("table"); row(tb, ["Top blocking rule", "count"], true); t.topRules.forEach((r) => row(tb, [r.rule, r.count])); card.appendChild(tb); }
+      box.appendChild(card);
+    }
+    if (!d.teams.length) box.appendChild(el("p", "No teams yet.", { class: "muted" }));
+    $("admin").hidden = !me.admin;
+    if (me.admin) await loadAdmin();
+  } catch (e) { $("error").textContent = e.message; }
+}
+
+async function loadAdmin() {
+  const [pol, ro, ag, teams, au] = await Promise.all([api("/policies"), api("/rollout"), api("/agents"), api("/teams"), api("/audit")]);
+  const pt = $("policies"); pt.replaceChildren(); row(pt, ["version", "sha256", "by", "at"], true);
+  pol.forEach((p) => row(pt, [p.version, p.sha256.slice(0, 12), p.createdBy, p.createdAt]));
+  $("stable").value = ro.stable ?? ""; $("canary").value = ro.canary ?? ""; $("percent").value = ro.percent; $("canaryTeams").value = ro.teams.join(", ");
+  $("agents").value = Object.keys(ag).join("\n");
+  const tl = $("teamList"); tl.replaceChildren(); teams.forEach((t) => row(tl, [t]));
+  const at = $("audit"); at.replaceChildren(); row(at, ["at", "actor", "action", "detail"], true);
+  au.forEach((a) => row(at, [a.at, a.actor, a.action, JSON.stringify(a.detail)]));
+}
+
+const act = (fn) => async () => { $("error").textContent = ""; try { await fn(); await load(); } catch (e) { $("error").textContent = e.message; } };
+$("connect").onclick = () => { token = $("token").value.trim(); sessionStorage.setItem("qacp-token", token); load(); };
+$("days").onchange = load;
+$("uploadPolicy").onclick = act(() => api("/policies", { method: "POST", body: $("policyText").value }));
+$("saveRollout").onclick = act(() => api("/rollout", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+  stable: $("stable").value ? Number($("stable").value) : null, canary: $("canary").value ? Number($("canary").value) : null,
+  percent: Number($("percent").value || 0), teams: $("canaryTeams").value.split(",").map((s) => s.trim()).filter(Boolean) }) }));
+$("saveAgents").onclick = act(() => api("/agents", { method: "PUT", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(Object.fromEntries($("agents").value.split("\n").map((s) => s.trim()).filter(Boolean).map((a) => [a, null]))) }));
+$("issueToken").onclick = act(async () => { const r = await api("/teams/" + encodeURIComponent($("newTeam").value.trim()) + "/tokens", { method: "POST" });
+  $("issued").textContent = "Token for " + r.team + " (shown once): " + r.token; });
+if (token) load();
+</script>
+</body>
+</html>

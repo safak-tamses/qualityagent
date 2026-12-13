@@ -262,7 +262,7 @@ Cline. Bu testlerde bulunan üç fail-open açığı kapatıldı. Kanıtlar:
 
 ```mermaid
 flowchart LR
-    F0["Faz 0<br/>Sözleşmeler ve<br/>doğrulama"]:::done --> F1["Faz 1<br/>Core<br/>Foundation"]:::done --> F2["Faz 2<br/>Sonar-first<br/>MVP"]:::done --> F3["Faz 3<br/>Agent ve IDE<br/>adapter'ları"]:::done --> F4["Faz 4<br/>Quality<br/>Agents"]:::done --> F5["Faz 5<br/>Security &<br/>Enterprise"]:::done --> F6["Faz 6<br/>Test, mimari,<br/>operasyon"]:::done --> F7["Faz 7<br/>Enterprise<br/>Control Plane"]:::todo --> F8["Faz 8<br/>Agent SDK ve<br/>ekosistem"]:::todo --> F9["Faz 9<br/>Lifecycle<br/>governance"]:::todo
+    F0["Faz 0<br/>Sözleşmeler ve<br/>doğrulama"]:::done --> F1["Faz 1<br/>Core<br/>Foundation"]:::done --> F2["Faz 2<br/>Sonar-first<br/>MVP"]:::done --> F3["Faz 3<br/>Agent ve IDE<br/>adapter'ları"]:::done --> F4["Faz 4<br/>Quality<br/>Agents"]:::done --> F5["Faz 5<br/>Security &<br/>Enterprise"]:::done --> F6["Faz 6<br/>Test, mimari,<br/>operasyon"]:::done --> F7["Faz 7<br/>Enterprise<br/>Control Plane"]:::active --> F8["Faz 8<br/>Agent SDK ve<br/>ekosistem"]:::todo --> F9["Faz 9<br/>Lifecycle<br/>governance"]:::todo
 
     classDef done fill:#2da44e,color:#fff,stroke:#2da44e
     classDef active fill:#bf8700,color:#fff,stroke:#bf8700
@@ -276,7 +276,7 @@ flowchart LR
 | 4 | Çoklu doğrulama: secret taraması ✅, SAST ✅, paralel doğrulayıcılar ✅, bulgu korelasyonu ✅, profiller ✅, build/lint/test ✅, değişen satır coverage'ı ✅, SCA + SBOM ✅, mimari kurallar ✅, API uyumluluğu ✅ | ✅ Tamamlandı |
 | 5 | Güvenlik ve kurum: SAST ✅, Fortify/DAST (SARIF) ✅, container/IaC (Trivy) ✅, SBOM ✅, threat model gate'i ✅, waiver onaylayıcı RBAC'ı ✅, Vault ✅, compliance kanıtı ✅ | ✅ Tamamlandı |
 | 6 | Test, mimari ve operasyon: test zorunluluğu, regresyon seçimi, etki grafiği, performans, migration, SLO/runbook | ✅ Tamamlandı |
-| 7 | Enterprise Control Plane: çok kiracılı yönetim, web console, policy rollout, private registry | ⚪ |
+| 7 | Kurum control plane'i: çok kiracılı sunucu, web console, policy rollout, özel agent kaydı, trend dashboard'u ✅; PostgreSQL deposu | 🔵 Sürüyor |
 | 8 | Agent SDK, Provider SDK, imzalı plugin'ler, registry | ⚪ |
 | 9 | Prompt'tan production'a: PR/merge gate ✅ ([ci.md](docs/ci.md)), release readiness, provenance | 🟡 |
 
