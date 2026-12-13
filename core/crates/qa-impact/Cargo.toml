@@ -1,0 +1,19 @@
+[package]
+name = "qa-impact"
+description = "Import ayrıştırma, depo bağımlılık grafiği, değişiklik etkisi ve etkilenen testlerin seçimi."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+globset = "0.4"
+regex.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

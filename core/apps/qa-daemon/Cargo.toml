@@ -18,6 +18,7 @@ axum.workspace = true
 clap.workspace = true
 qa-agent-runtime.workspace = true
 qa-audit.workspace = true
+qa-impact.workspace = true
 time.workspace = true
 qa-domain.workspace = true
 qa-ipc.workspace = true

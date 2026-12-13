@@ -1263,6 +1263,7 @@ dependencies = [
  "qa-agent-runtime",
  "qa-audit",
  "qa-domain",
+ "qa-impact",
  "qa-ipc",
  "qa-llm-gateway",
  "qa-orchestrator",
@@ -1335,6 +1336,16 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "ureq",
+]
+
+[[package]]
+name = "qa-impact"
+version = "0.1.0"
+dependencies = [
+ "globset",
+ "regex",
+ "serde",
+ "tempfile",
 ]
 
 [[package]]
@@ -1460,9 +1471,9 @@ dependencies = [
  "async-trait",
  "globset",
  "qa-domain",
+ "qa-impact",
  "qa-policy",
  "qa-provider",
- "regex",
  "tempfile",
  "tokio",
 ]
@@ -1473,6 +1484,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "qa-domain",
+ "qa-impact",
  "qa-policy",
  "qa-provider",
  "rmcp",

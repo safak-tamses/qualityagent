@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 qa-domain.workspace = true
+qa-impact.workspace = true
 qa-policy.workspace = true
 qa-provider.workspace = true
 rmcp.workspace = true

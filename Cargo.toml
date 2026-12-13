@@ -33,6 +33,7 @@ members = [
     "providers/api-compat",
     "providers/iac",
     "providers/threat-model",
+    "core/crates/qa-impact",
     "tools/qa-spike",
 ]
 
@@ -67,6 +68,7 @@ qa-provider-architecture = { path = "providers/architecture" }
 qa-provider-api-compat = { path = "providers/api-compat" }
 qa-provider-iac = { path = "providers/iac" }
 qa-provider-threat-model = { path = "providers/threat-model" }
+qa-impact = { path = "core/crates/qa-impact" }
 qa-llm-gateway = { path = "adapters/llm-gateway" }
 
 # dış bağımlılıklar

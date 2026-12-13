@@ -13,7 +13,7 @@ globset = "0.4"
 qa-domain.workspace = true
 qa-policy.workspace = true
 qa-provider.workspace = true
-regex.workspace = true
+qa-impact.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

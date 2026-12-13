@@ -12,10 +12,10 @@
 use async_trait::async_trait;
 use globset::{Glob, GlobMatcher, GlobSet, GlobSetBuilder};
 use qa_domain::*;
+use qa_impact::{Import, Parser, lang_of};
 use qa_policy::{ArchitectureConfig, ArchitectureRule};
 use qa_provider::{AnalyzerProvider, ProviderDescriptor, ProviderError};
-use regex::Regex;
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
 pub const PROVIDER_ID: &str = "architecture";
 
@@ -30,30 +30,7 @@ struct Compiled {
 
 pub struct ArchitectureProvider {
     rules: Vec<Compiled>,
-    patterns: Vec<(Lang, Regex)>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Lang {
-    Js,
-    Python,
-    Jvm,
-    Go,
-    Rust,
-    CSharp,
-}
-
-fn lang_of(path: &str) -> Option<Lang> {
-    let ext = Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
-    Some(match ext.as_str() {
-        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "vue" | "svelte" => Lang::Js,
-        "py" => Lang::Python,
-        "java" | "kt" | "kts" | "scala" | "groovy" => Lang::Jvm,
-        "go" => Lang::Go,
-        "rs" => Lang::Rust,
-        "cs" => Lang::CSharp,
-        _ => return None,
-    })
+    parser: Parser,
 }
 
 fn glob(g: &str) -> Result<GlobMatcher, ProviderError> {
@@ -66,27 +43,6 @@ fn set(gs: &[&str]) -> Result<GlobSet, ProviderError> {
         b.add(Glob::new(g).map_err(|e| ProviderError::Config(format!("architecture glob {g}: {e}")))?);
     }
     b.build().map_err(|e| ProviderError::Config(e.to_string()))
-}
-
-/// `dir` + göreli yol → normalize depo yolu (`..` kökten çıkarsa `None`).
-fn resolve(dir: &Path, spec: &str) -> Option<String> {
-    let mut out = PathBuf::new();
-    for c in dir.join(spec).components() {
-        match c {
-            Component::Normal(x) => out.push(x),
-            Component::ParentDir if !out.pop() => return None,
-            _ => {}
-        }
-    }
-    Some(out.to_string_lossy().replace('\\', "/"))
-}
-
-/// Bir import: satır, yazıldığı biçim, depo yolu (göreli ise).
-#[derive(Debug, PartialEq, Eq)]
-pub struct Import {
-    pub line: u32,
-    pub spec: String,
-    pub path: Option<String>,
 }
 
 impl ArchitectureProvider {
@@ -108,75 +64,12 @@ impl ArchitectureProvider {
                 rule: r.clone(),
             });
         }
-        let re = |s: &str| Regex::new(s).map_err(|e| ProviderError::Config(e.to_string()));
-        let patterns = vec![
-            (Lang::Js, re(r#"(?:^|[^\w$.])(?:import|export)\s[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]"#)?),
-            (Lang::Js, re(r#"(?:^|[^\w$.])import\s*['"]([^'"]+)['"]"#)?),
-            (Lang::Js, re(r#"(?:^|[^\w$.])(?:require|import)\s*\(\s*['"]([^'"]+)['"]\s*\)"#)?),
-            (Lang::Python, re(r"^\s*from\s+([.\w]+)\s+import\b")?),
-            (Lang::Python, re(r"^\s*import\s+([\w.]+(?:\s*,\s*[\w.]+)*)")?),
-            (Lang::Jvm, re(r"^\s*import\s+(?:static\s+)?([\w.]+(?:\.\*)?)")?),
-            (Lang::Go, re(r#"^\s*(?:import\s+)?(?:[\w.]+\s+)?"([^"]+)"\s*$"#)?),
-            (Lang::Rust, re(r"^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+([\w:]+)")?),
-            (Lang::CSharp, re(r"^\s*(?:global\s+)?using\s+(?:static\s+)?([\w.]+)\s*;")?),
-        ];
-        Ok(Self { rules, patterns })
+        Ok(Self { rules, parser: Parser::new() })
     }
 
     /// Bir dosyanın import'ları.
     pub fn imports(&self, path: &str, text: &str) -> Vec<Import> {
-        let Some(lang) = lang_of(path) else { return vec![] };
-        let dir = Path::new(path).parent().unwrap_or(Path::new(""));
-        let mut out = vec![];
-        let mut in_go_block = false;
-        for (i, raw) in text.lines().enumerate() {
-            let line = (i + 1) as u32;
-            let l = raw.trim_end();
-            if lang == Lang::Go {
-                // Go: `import (` … `)` bloğu dışında tek başına bir dize import değildir.
-                let t = l.trim();
-                if t.starts_with("import (") {
-                    in_go_block = true;
-                    continue;
-                }
-                if in_go_block && t == ")" {
-                    in_go_block = false;
-                    continue;
-                }
-                if !in_go_block && !t.starts_with("import ") {
-                    continue;
-                }
-            }
-            for (pl, re) in &self.patterns {
-                if *pl != lang {
-                    continue;
-                }
-                for c in re.captures_iter(l) {
-                    let specs: Vec<String> = if lang == Lang::Python && !c[0].trim_start().starts_with("from") {
-                        c[1].split(',').map(|s| s.trim().to_owned()).collect()
-                    } else {
-                        vec![c[1].to_owned()]
-                    };
-                    for spec in specs {
-                        let path = match lang {
-                            Lang::Js if spec.starts_with('.') => resolve(dir, &spec),
-                            Lang::Python if spec.starts_with('.') => {
-                                // from ..a.b import c → üst dizin sayısı nokta sayısı - 1.
-                                let dots = spec.chars().take_while(|c| *c == '.').count();
-                                let rest = spec[dots..].replace('.', "/");
-                                let up = "../".repeat(dots.saturating_sub(1));
-                                resolve(dir, &format!("./{up}{rest}"))
-                            }
-                            _ => None,
-                        };
-                        out.push(Import { line, spec, path });
-                    }
-                }
-            }
-        }
-        out.sort_by(|a, b| (a.line, &a.spec).cmp(&(b.line, &b.spec)));
-        out.dedup();
-        out
+        self.parser.imports(path, text)
     }
 
     /// İhlaller: (kural, ihlal edilen hedef, import).

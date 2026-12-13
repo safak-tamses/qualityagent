@@ -27,7 +27,7 @@ use clap::{Parser, Subcommand};
 use client::Client;
 use qa_domain::{IsolationStrategy, QualitySession};
 use qa_ipc::*;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Parser)]
 #[command(name = "qualityagent", version, about = "QualityAgent — deterministic quality gate for AI coding agents")]
@@ -151,6 +151,17 @@ enum Cmd {
         /// Son N gün (varsayılan 30; 0 = bütün kayıtlar).
         #[arg(long, default_value_t = 30)]
         days: u32,
+    },
+    /// Değişiklik etki grafiği: değişen dosyalara bağımlı dosyalar ve seçilen regresyon testleri.
+    Impact {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Karşılaştırma tabanı (varsayılan HEAD; CI'da ör. `origin/main`).
+        #[arg(long, default_value = "HEAD")]
+        base: String,
+        /// Yalnızca test dosyalarını satır satır yazar (test aracına argüman olarak vermek için).
+        #[arg(long)]
+        tests_only: bool,
     },
     /// Compliance kanıt paketi: oturumlar, gate kararları, policy ve kontrol ifadeleri (SHA-256 / HMAC).
     #[command(subcommand)]
@@ -477,6 +488,7 @@ fn main() -> Result<()> {
         }),
         Cmd::Waiver(WaiverCmd::List { path }) => waiver::list(&home, &path, json),
         Cmd::Metrics { days } => metrics::run(&home, days, json),
+        Cmd::Impact { path, base, tests_only } => impact(&path, &base, tests_only, json),
         Cmd::Evidence(EvidenceCmd::Export { days, repo, out }) => evidence::export(&home, repo.as_deref(), days, out.as_deref()),
         Cmd::Evidence(EvidenceCmd::Verify { file }) => evidence::verify(&file),
         Cmd::Sbom { path, out } => {
@@ -518,4 +530,36 @@ fn main() -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// `qualityagent impact`: `base` ile çalışma ağacı arasındaki değişikliğin etkisi.
+fn impact(path: &Path, base: &str, tests_only: bool, json: bool) -> Result<()> {
+    let root = qa_workspace::Git::new(path).toplevel()?;
+    let git = qa_workspace::Git::new(&root);
+    let mut changed: std::collections::BTreeSet<String> =
+        git.run(&["diff", "--name-only", "--no-renames", base, "--"])?.lines().map(str::to_owned).collect();
+    changed.extend(git.run(&["ls-files", "--others", "--exclude-standard"])?.lines().map(str::to_owned));
+    let changed: Vec<String> = changed.into_iter().collect();
+    let i = qa_impact::graph_of(&root).impact(&changed, &qa_impact::test_set(&[]));
+    if json {
+        println!("{}", serde_json::to_string_pretty(&i)?);
+    } else if tests_only {
+        for t in &i.tests {
+            println!("{t}");
+        }
+    } else {
+        println!("changed ({}):", i.changed.len());
+        for c in &i.changed {
+            println!("  {c}");
+        }
+        println!("affected ({}):", i.affected.len());
+        for (f, d) in &i.affected {
+            println!("  {f}  (distance {d})");
+        }
+        println!("regression tests ({}):", i.tests.len());
+        for t in &i.tests {
+            println!("  {t}");
+        }
+    }
+    Ok(())
 }

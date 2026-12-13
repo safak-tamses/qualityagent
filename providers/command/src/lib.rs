@@ -151,9 +151,10 @@ impl CommandProvider {
             .unwrap_or_default()
     }
 
-    async fn exec(&self, root: &Path, stdin: Option<Vec<u8>>) -> Result<std::process::Output, ProviderError> {
+    async fn exec(&self, root: &Path, files: &[String], stdin: Option<Vec<u8>>) -> Result<std::process::Output, ProviderError> {
         use tokio::io::AsyncWriteExt;
-        let Some((prog, args)) = self.cfg.command.split_first() else {
+        let argv = expand(&self.cfg.command, root, files);
+        let Some((prog, args)) = argv.split_first() else {
             return Err(ProviderError::Config(format!("validator {}: empty command", self.cfg.id)));
         };
         let prog =
@@ -307,6 +308,30 @@ pub fn sarif_to_response(text: &str, root: &Path, files: &[String]) -> Result<Re
     Ok(Response { completed: true, analyzed_files: None, skipped_files: vec![], findings, tool_version: version })
 }
 
+/// Argüman yer tutucuları (yalnızca argümanın tamamıysa):
+/// - `{changedFiles}`: değişen dosyalar;
+/// - `{affectedTests}`: değişen ya da değişikliğin etkilediği test dosyaları (bkz. `qa_impact`).
+///
+/// Liste boşsa yer tutucu kaldırılır: çoğu test aracı o zaman bütün testleri çalıştırır (güvenli taraf).
+pub fn expand(command: &[String], root: &Path, files: &[String]) -> Vec<String> {
+    if !command.iter().any(|a| a == "{affectedTests}" || a == "{changedFiles}") {
+        return command.to_vec();
+    }
+    let tests = if command.iter().any(|a| a == "{affectedTests}") {
+        qa_impact::graph_of(root).impact(files, &qa_impact::test_set(&[])).tests
+    } else {
+        vec![]
+    };
+    command
+        .iter()
+        .flat_map(|a| match a.as_str() {
+            "{affectedTests}" => tests.clone(),
+            "{changedFiles}" => files.to_vec(),
+            _ => vec![a.clone()],
+        })
+        .collect()
+}
+
 /// Komut çıktısının son satırları (agent'a gösterilir).
 pub fn tail(out: &[u8], err: &[u8], lines: usize, max_chars: usize) -> String {
     let text = format!("{}{}", String::from_utf8_lossy(out), String::from_utf8_lossy(err));
@@ -385,7 +410,7 @@ impl AnalyzerProvider for CommandProvider {
         }
         match self.cfg.protocol {
             Protocol::ExitCode => {
-                let out = self.exec(root, None).await?;
+                let out = self.exec(root, &req.files, None).await?;
                 if !out.status.success() {
                     let code = out.status.code().map_or("signal".into(), |c| c.to_string());
                     let mut f = self.finding(req, format!("{}:failed", self.cfg.id), PROJECT_SCOPE.into(), None, None);
@@ -405,7 +430,7 @@ impl AnalyzerProvider for CommandProvider {
                     snapshot_id: req.snapshot_id.0.clone(),
                 })
                 .map_err(|e| ProviderError::Protocol(e.to_string()))?;
-                let out = self.exec(root, Some(input)).await?;
+                let out = self.exec(root, &req.files, Some(input)).await?;
                 if !out.status.success() {
                     return Err(ProviderError::Protocol(format!(
                         "{} exited with {:?}: {}",
@@ -427,7 +452,7 @@ impl AnalyzerProvider for CommandProvider {
                     // Eski rapor yeni sonuç sanılmasın.
                     let _ = std::fs::remove_file(root.join(r));
                 }
-                let out = self.exec(root, None).await?;
+                let out = self.exec(root, &req.files, None).await?;
                 let text = match &self.cfg.report {
                     Some(r) => std::fs::read_to_string(root.join(r)).map_err(|e| {
                         ProviderError::Protocol(format!(
@@ -610,6 +635,23 @@ for line in sys.stdin:
         // Rapor yazılmazsa PASS değil.
         c.command = vec!["true".into()];
         assert!(CommandProvider::new(c).analyze(&req(&root, &["src/db.js"])).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn affected_tests_placeholder_selects_regression_tests() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        assert!(std::process::Command::new("git").arg("-C").arg(r).args(["init", "-q"]).status().unwrap().success());
+        std::fs::create_dir_all(r.join("src")).unwrap();
+        std::fs::write(r.join("src/price.ts"), "export const p = 1;\n").unwrap();
+        std::fs::write(r.join("src/price.test.ts"), "import { p } from './price';\n").unwrap();
+        std::fs::write(r.join("src/other.test.ts"), "import { o } from './other';\n").unwrap();
+        std::fs::write(r.join("src/other.ts"), "export const o = 1;\n").unwrap();
+        let cmd: Vec<String> = ["vitest", "run", "{affectedTests}"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(expand(&cmd, r, &["src/price.ts".into()]), ["vitest", "run", "src/price.test.ts"]);
+        assert_eq!(expand(&cmd, r, &["README.md".into()]), ["vitest", "run"], "etkilenen test yoksa hepsi çalışır");
+        let c2: Vec<String> = ["lint", "{changedFiles}"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(expand(&c2, r, &["a.ts".into(), "b.ts".into()]), ["lint", "a.ts", "b.ts"]);
     }
 
     #[tokio::test]

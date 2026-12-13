@@ -59,6 +59,33 @@ Proje kapsamlı bulgular baseline'a göre değil, **"değişiklik sonrası geçm
 değerlendirilir: build ya da test kırıksa değişiklik aktarılmaz. Taban dal zaten kırıksa,
 `rule: build:failed` için süreli bir waiver eklenebilir ([configuration.md](configuration.md#4-bulgu-istisnaları-waiver)).
 
+### Regresyon seçimi: `{affectedTests}` ve `{changedFiles}`
+
+Komut argümanlarında iki yer tutucu kullanılabilir (argümanın tamamı olmalı):
+
+| Yer tutucu | Değer |
+|---|---|
+| `{changedFiles}` | Değişikliğin dokunduğu dosyalar |
+| `{affectedTests}` | Değişen ya da değişikliğe doğrudan veya dolaylı bağımlı test dosyaları |
+
+```yaml
+validators:
+  - id: test
+    command: ["npx", "vitest", "run", "{affectedTests}"]
+    timeoutSeconds: 300
+  - id: lint
+    command: ["npx", "eslint", "{changedFiles}"]
+```
+
+`{affectedTests}` depo içi import grafiğinden hesaplanır (`qa-impact`): JS/TS göreli import'ları
+(uzantı ve `index` dosyaları), Python modülleri (göreli, mutlak, `src/` kökü), Java/Kotlin sınıfları ve
+`go.mod` modül yolundaki Go paketleri. Etkilenen test yoksa yer tutucu kaldırılır ve araç bütün
+testleri çalıştırır. Grafik paket dışı ve dinamik import'ları görmez; seçim bir hızlandırmadır, CI'da
+tam test seti yine çalışmalıdır.
+
+`qualityagent impact [--base origin/main] [--tests-only] [--json]` aynı hesabı gösterir: değişen
+dosyalar, mesafeleriyle etkilenen dosyalar ve seçilen testler.
+
 ## 2. Harici doğrulayıcı sözleşmesi (`qualityagent-v1`)
 
 Herhangi bir dilde yazılmış bir araç, stdin'den bir JSON istek okuyup stdout'a bir JSON yanıt
