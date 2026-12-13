@@ -115,6 +115,7 @@ Phase 5'in kalan işleri ve ilk ticari sürüm için gerekenler, öncelik sıras
 | 5 | **Copilot CLI uçtan uca doğrulaması** | Matristeki son açık hücre | P5 |
 | 6 | **Güvence seviyesi zorlaması**: connected mode'u zorunlu kılan kurumsal policy; SQL injection gibi yerel analizde görünmeyen kural sınıfları için uyarı | [Bilinen sınır](security.md#7-bilinen-sınırlar) | P5 → Faz 4 |
 | 7 | **Onay ve waiver akışı**: ✅ bulgu bazında waiver (taban commit'ten okunur, süreli, onaylayanlı, `WAIVED` kararı) | Kurumsal süreç | Faz 5 |
+| 8a | **Kurum policy dağıtımı**: ✅ kilitli alanlı kurum policy dosyası (MDM sistem yolu, `policy pull`, CI `--org-policy`), `policy show`; depo konfigürasyonu agent'tan korunur | Kurumsal yönetişim | Faz 7'den öne alındı |
 | 8 | **Ölçüm paneli**: ✅ `qualityagent metrics`, `/v1/metrics`, iki IDE panelinde 30 günlük özet (yakalama ve otomatik düzeltme oranı, düzeltme turu, en sık kurallar, doğrulayıcı süreleri) | Ürünün değerini göstermek | Faz 7'ye hazırlık |
 
 ## 5. Platform fazları

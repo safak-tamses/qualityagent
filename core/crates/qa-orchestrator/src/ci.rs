@@ -12,7 +12,7 @@ use futures_util::future::join_all;
 use qa_domain::*;
 use qa_findings::{Classified, Comparison, FileBaseline, compare};
 use qa_gate::{GateInput, ProviderOutcome, evaluate};
-use qa_policy::QualityPolicy;
+use qa_policy::{PolicyLayer, QualityPolicy};
 use qa_provider::{AnalyzerProvider, ProviderRegistry};
 use qa_workspace::{Git, changed_files, snapshot_of};
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,6 +28,33 @@ pub enum CiError {
     Policy(#[from] qa_policy::PolicyError),
     #[error("I/O: {0}")]
     Io(#[from] std::io::Error),
+    #[error("config: {0}")]
+    Config(String),
+}
+
+/// Hedef dal ile HEAD'in birleşme tabanı (yoksa `base`'in kendisi).
+pub fn merge_base(root: &Path, base: &str) -> Result<String, CiError> {
+    let git = Git::new(root);
+    Ok(git
+        .run(&["merge-base", base, "HEAD"])
+        .map(|s| s.trim().to_owned())
+        .or_else(|_| git.run(&["rev-parse", base]).map(|s| s.trim().to_owned()))?)
+}
+
+/// CI'da depo konfigürasyonu birleşme tabanından okunur: PR'ın kendisi `.qualityagent/config.yaml`'ı
+/// değiştirerek (zorunlu doğrulayıcıyı kaldırarak, profili gevşeterek) kendi gate'ini gevşetemez.
+/// Konfigürasyon değişikliği ancak birleştikten sonra etkili olur.
+pub fn repo_config(root: &Path, base: &str) -> Result<qa_policy::ProjectConfig, CiError> {
+    let rev = merge_base(root, base)?;
+    crate::config_at(root, &rev).map_err(|e| CiError::Config(e.to_string()))
+}
+
+/// Kurum katmanları + birleşme tabanındaki depo konfigürasyonu + (varsa) komut satırı katmanı.
+pub fn policy(root: &Path, base: &str, org: &[PolicyLayer], cli: Option<PolicyLayer>) -> Result<QualityPolicy, CiError> {
+    let mut layers = org.to_vec();
+    layers.push(repo_config(root, base)?.to_layer());
+    layers.extend(cli);
+    Ok(qa_policy::resolve(&layers)?)
 }
 
 pub struct CiReport {
@@ -60,15 +87,9 @@ pub async fn run(
     policy: &QualityPolicy,
     timeout: Duration,
 ) -> Result<CiReport, CiError> {
-    // Deponun kendi doğrulayıcıları (build, test, harici araçlar) da çalışır.
-    let mut reg = registry.clone();
-    if let Ok(cfg) = qa_policy::ProjectConfig::load(root) {
-        for v in cfg.validators {
-            if reg.get(&v.id).is_none() {
-                reg.register(Arc::new(qa_provider_command::CommandProvider::new(v).with_timeout(timeout)));
-            }
-        }
-    }
+    // Deponun kendi doğrulayıcıları (build, test, harici araçlar) da çalışır; liste birleşme
+    // tabanındaki konfigürasyondan gelir.
+    let reg = crate::with_validators(registry, &repo_config(root, base)?, timeout);
     let registry = &reg;
     let mut effective = policy.clone();
     if effective.required_providers.is_empty() {
@@ -76,10 +97,7 @@ pub async fn run(
     }
     let policy = &effective;
     let git = Git::new(root);
-    let base_commit = git
-        .run(&["merge-base", base, "HEAD"])
-        .map(|s| s.trim().to_owned())
-        .or_else(|_| git.run(&["rev-parse", base]).map(|s| s.trim().to_owned()))?;
+    let base_commit = merge_base(root, base)?;
 
     let changes = changed_files(root, &base_commit)?;
     let excl = policy.exclusion_set()?;

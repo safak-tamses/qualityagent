@@ -20,6 +20,8 @@
 
 | Dosya | Kapsam | Kim yazar |
 |---|---|---|
+| Sistem policy dosyası (bkz. 2.1) | Kurum | Kurum yöneticisi (MDM) |
+| `~/.qualityagent/org-policy.yaml` | Kurum (indirilmiş kopya) | `qualityagent policy pull` |
 | `~/.qualityagent/config.yaml` | Kullanıcı | Kullanıcı |
 | `<repo>/.qualityagent/config.yaml` | Depo | Takım (commit edilebilir) |
 | `<repo>/.qualityagent/gate.json` | Depo, yerel | VS Code paneli (git'ten gizlenir) |
@@ -36,19 +38,55 @@ flowchart LR
     S --> Q(["Etkin QualityPolicy"])
 ```
 
+Kilit kuralları:
+
+- Kilitli alana **aynı değeri** yazmak değişiklik sayılmaz.
+- Kilitli `requiredProviders` yalnızca **genişletilebilir**: depo kendi doğrulayıcısını (ör. `build`)
+  ekleyebilir, kurumun zorunlu tuttuğunu çıkaramaz.
+- Profil varsayılanları kilitli alanları atlar; yalnızca açıkça yazılan değer hata verir.
+- Bilinmeyen bir alanı kilitlemek hatadır (yazım hatası sessizce kilitsiz kalmaz).
+
+### 2.1 Kurum policy'si
+
+Kurum bütün geliştirici makinelerine ve CI'a tek bir dosya dağıtır:
+
 ```yaml
-# Örnek: kurum, policy ve minimum güvenceyi kilitler; depo bunları gevşetemez.
-name: enterprise
-overrides:
-  newIssuePolicy: ZERO_NEW_ISSUES
+name: acme-secure-coding           # zorunlu; doctor ve audit'te görünür
+version: "2026.12"
+policy:                            # 3. bölümdeki alanlar (camelCase)
+  profile: standard
+  requiredProviders: [secrets, sast, sca]
   minimumAssurance: IDE_CONNECTED
   allowUnverifiedOverride: false
-locked: [newIssuePolicy, minimumAssurance, allowUnverifiedOverride]
+  requireWaiverApprover: true
+  waiverMaxDays: 30
+locked: [requiredProviders, minimumAssurance, allowUnverifiedOverride, requireWaiverApprover, waiverMaxDays]
 ```
 
-MVP'de `user` ve `repository` katmanları dosyalardan okunur. `enterprise` ve `team` katmanları
-için çözümleme ve kilit mekanizması hazırdır (`Orchestrator::with_org_layers`); merkezi dağıtımı
-Faz 7'de gelecek.
+Arama sırası (ilk bulunan kullanılır; şema: `schemas/policies/org-policy.schema.json`):
+
+| # | Konum | Not |
+|---|---|---|
+| 1 | `QUALITYAGENT_ORG_POLICY` ortam değişkenindeki yol | CI ve test için |
+| 2 | macOS `/Library/Application Support/QualityAgent/policy.yaml` · Linux `/etc/qualityagent/policy.yaml` · Windows `%ProgramData%\QualityAgent\policy.yaml` | **Önerilen.** MDM (Jamf, Intune…) ile dağıtılır; yalnızca yönetici yazabilir, agent ve kullanıcı değiştiremez |
+| 3 | `~/.qualityagent/org-policy.yaml` | `qualityagent policy pull https://… --sha256 …` ile indirilen kopya; kullanıcı dizininde olduğu için kurcalamaya karşı korumalı değildir |
+
+- Dosya bulunur ama okunamaz ya da geçersizse daemon **başlamaz** ve `qualityagent doctor` nedeni
+  gösterir: kurum policy'si sessizce yok sayılmaz.
+- `qualityagent policy show` etkin policy'yi, kurum policy'sinin kaynağını, SHA-256'sını ve kilitli
+  alanlarını gösterir.
+- CI'da: `qualityagent ci --org-policy <yol|https URL>` ya da Action'ın `org-policy` girdisi.
+  Komut satırı (`--profile`, `--require`) da kurumun kilitlerini değiştiremez.
+
+### 2.2 Depo konfigürasyonu agent'tan korunur
+
+Depo katmanı (`.qualityagent/config.yaml`) agent'ın değiştirebileceği bir dosyadır. Bu yüzden:
+
+- **IDE oturumunda** konfigürasyon oturum açılırken, agent çalışmadan önce okunur ve oturum boyunca
+  bu kopya kullanılır. Agent oturum sırasında dosyayı değiştirse de (snapshot-revert'te depo kökünde
+  çalışır) kendi gate'ini gevşetemez; değişiklik sonraki oturumda etkili olur.
+- **CI'da** konfigürasyon birleşme tabanından okunur: bir PR'ın konfigürasyon değişikliği (doğrulayıcı
+  kaldırmak, `exclusions` eklemek) kendi kontrolünü etkilemez, ancak birleştikten sonra etkili olur.
 
 ## 3. Ayar başvurusu
 
@@ -197,6 +235,8 @@ Dosya yoksa gate tüm adapter'lar için açıktır. Ayrıntılar:
 | Değişken | Açıklama |
 |---|---|
 | `QUALITYAGENT_HOME` | `~/.qualityagent` yerine kullanılacak durum dizini |
+| `QUALITYAGENT_ORG_POLICY` | Kurum policy dosyasının yolu (sistem yolundan önce gelir) |
+| `QA_SAST_BIN`, `QA_OSV_BIN`, `QA_OSV_ARGS` | SAST ve SCA motorlarının yolu; OSV-Scanner ek argümanları |
 | `QUALITYAGENT_NO_AUTOSTART` | `qa-hook`'un daemon'ı otomatik başlatmasını kapatır |
 | `SONARQUBE_TOKEN` | Connected mode token'ı (anahtar zincirinden de okunur) |
 | `QUALITYAGENT_LLM_API_KEY` | Panelden girilen LLM API anahtarının adı |

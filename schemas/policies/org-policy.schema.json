@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OrgPolicyFile",
+  "description": "Kurum policy dosyası.",
+  "type": "object",
+  "properties": {
+    "locked": {
+      "description": "Depo ve kullanıcı katmanlarının değiştiremeyeceği alanlar.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "name": {
+      "description": "Policy'nin adı (audit ve `doctor` çıktısında görünür), ör. `acme-secure-coding`.",
+      "type": "string"
+    },
+    "policy": {
+      "$ref": "#/$defs/PolicyOverrides",
+      "default": {
+        "allowUnverifiedOverride": null,
+        "allowWaivers": null,
+        "baselineUnavailable": null,
+        "blockingSeverity": null,
+        "exclusions": null,
+        "gateTimeoutSeconds": null,
+        "maxRepairLoops": null,
+        "minimumAssurance": null,
+        "newIssuePolicy": null,
+        "noProgressThreshold": null,
+        "profile": null,
+        "requestedMode": null,
+        "requireWaiverApprover": null,
+        "requiredProviders": null,
+        "waiverMaxDays": null
+      }
+    },
+    "version": {
+      "description": "Sürüm etiketi, ör. `2026.12`.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "name"
+  ],
+  "$defs": {
+    "AssuranceLevel": {
+      "description": "Analizin kapsamı/güvence seviyesi (MVP §4.3). Sıralama anlamlıdır.",
+      "type": "string",
+      "enum": [
+        "IDE_LOCAL",
+        "IDE_CONNECTED",
+        "SERVER_ANALYSIS"
+      ]
+    },
+    "BaselineUnavailable": {
+      "description": "Baseline üretilemediğinde davranış (MVP §7.4).",
+      "type": "string",
+      "enum": [
+        "BLOCK_UNTIL_BASELINE",
+        "FALLBACK_TO_TOUCHED_FILES"
+      ]
+    },
+    "EnforcementMode": {
+      "description": "Platform §9: sistemin gerçekte ne kadar kontrol uyguladığı. Sıralama anlamlıdır.",
+      "type": "string",
+      "enum": [
+        "advisory",
+        "assisted",
+        "strict"
+      ]
+    },
+    "NewIssuePolicy": {
+      "description": "Hangi bulgular engelleyicidir (MVP §7.1–7.2).",
+      "type": "string",
+      "enum": [
+        "ZERO_NEW_ISSUES",
+        "ZERO_ISSUES_IN_TOUCHED_FILES"
+      ]
+    },
+    "PolicyOverrides": {
+      "description": "Bir policy katmanının yaptığı değişiklikler. `None` = değiştirme.",
+      "type": "object",
+      "properties": {
+        "allowUnverifiedOverride": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "allowWaivers": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "baselineUnavailable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BaselineUnavailable"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "blockingSeverity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Severity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "exclusions": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "gateTimeoutSeconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "maxRepairLoops": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "minimumAssurance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssuranceLevel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "newIssuePolicy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NewIssuePolicy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "noProgressThreshold": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "profile": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requestedMode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnforcementMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requireWaiverApprover": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "requiredProviders": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "waiverMaxDays": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      }
+    },
+    "Severity": {
+      "description": "Araçtan bağımsız önem derecesi. Sıralama anlamlıdır (Info < ... < Blocker).",
+      "type": "string",
+      "enum": [
+        "info",
+        "minor",
+        "major",
+        "critical",
+        "blocker"
+      ]
+    }
+  }
+}

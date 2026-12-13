@@ -29,6 +29,10 @@ inputs:
     description: Comma-separated required validators, overriding the policy (e.g. secrets,sast).
     required: false
     default: ""
+  org-policy:
+    description: "Organization policy: path or https:// URL. Its locked fields cannot be changed by the repository or the inputs above."
+    required: false
+    default: ""
   sast:
     description: Install Semgrep so the SAST validator runs (true | false).
     required: false
@@ -71,8 +75,10 @@ runs:
         PROFILE: ${{ inputs.profile }}
         REQUIRE: ${{ inputs.require }}
         SARIF: ${{ inputs.sarif }}
+        ORG_POLICY: ${{ inputs.org-policy }}
       run: |
         args=(ci --base "$BASE")
+        [ -n "$ORG_POLICY" ] && args+=(--org-policy "$ORG_POLICY")
         [ -n "$PROFILE" ] && args+=(--profile "$PROFILE")
         [ -n "$REQUIRE" ] && args+=(--require "$REQUIRE")
         [ -n "$SARIF" ] && args+=(--sarif "$SARIF")

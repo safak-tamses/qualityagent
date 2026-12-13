@@ -70,12 +70,14 @@ pub fn run(home: &Path, path: &Path, json: bool) -> Result<()> {
         Err(e) => c.push(fail("project config", e.to_string())),
     }
     // Etkin policy: profil ve zorunlu doğrulayıcılar. Bilinmeyen profil ya da kilit ihlali burada görünür.
-    let user_layer = crate::serve::user_config(home).ok().map(|u| {
-        let mut l = u.to_layer();
-        l.name = "user".into();
-        l
-    });
-    let layers: Vec<_> = user_layer.into_iter().chain(ProjectConfig::load(root).ok().map(|p| p.to_layer())).collect();
+    let base = crate::policy_cmd::base_layers(home);
+    match &base {
+        Ok((Some(o), _)) => c.push(ok("organization policy", crate::policy_cmd::describe(o))),
+        Ok((None, _)) => c.push(ok("organization policy", "none")),
+        Err(e) => c.push(fail("organization policy", format!("{e:#}: the daemon will not start until it is fixed"))),
+    }
+    let layers: Vec<_> =
+        base.map(|(_, l)| l).unwrap_or_default().into_iter().chain(ProjectConfig::load(root).ok().map(|p| p.to_layer())).collect();
     let required = match qa_policy::resolve(&layers) {
         Ok(p) => {
             let req = if p.required_providers.is_empty() { "all registered".to_owned() } else { p.required_providers.join(", ") };

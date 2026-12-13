@@ -57,6 +57,11 @@ bir sorun, PR o dosyaya dokunsa bile engellemez. `ZERO_ISSUES_IN_TOUCHED_FILES` 
 `strict-enterprise` profili) dokunulan dosyalardaki bütün sorunları engeller. Geçici worktree
 analizden sonra silinir.
 
+Depo konfigürasyonu (`.qualityagent/config.yaml`) ve waiver'lar da birleşme tabanından okunur: PR
+kendi kontrolünü gevşetemez; bu dosyalardaki değişiklik birleştikten sonra etkili olur. Kurum
+policy'si `--org-policy` (ya da Action'ın `org-policy` girdisi) ile verilir; kilitli alanları ne depo
+ne de komut satırı değiştirebilir ([configuration.md](configuration.md#21-kurum-policysi)).
+
 ## 3. GitHub Actions
 
 Depodaki `action.yml`, QualityAgent'ı derler, isteğe bağlı olarak Semgrep'i kurar, hedef dalın

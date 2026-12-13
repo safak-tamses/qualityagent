@@ -166,9 +166,13 @@ pub async fn serve(home: PathBuf, args: ServeArgs) -> Result<()> {
     }
     let cfg = user_config(&home)?;
     let store = Arc::new(Store::open(&home.join("qualityagent.db")).context("audit store")?);
-    let mut layer = cfg.to_layer();
-    layer.name = "user".into();
-    let mut orch = Orchestrator::new(store, providers(&args.provider, &cfg, &args), home.clone()).with_org_layers(vec![layer]);
+    // Kurum policy'si (MDM ile dağıtılan sistem dosyası ya da indirilen kopya) en üst katmandır;
+    // geçersizse daemon başlamaz (fail-closed).
+    let (org, layers) = crate::policy_cmd::base_layers(&home).context("organization policy")?;
+    if let Some(o) = &org {
+        tracing::info!(policy = %crate::policy_cmd::describe(o), "kurum policy'si uygulanıyor");
+    }
+    let mut orch = Orchestrator::new(store, providers(&args.provider, &cfg, &args), home.clone()).with_org_layers(layers);
     if let Some(t) = args.analysis_timeout.or(cfg.sonar.analysis_timeout_seconds) {
         orch = orch.with_analysis_timeout(Duration::from_secs(t));
     }

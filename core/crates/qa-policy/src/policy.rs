@@ -118,6 +118,8 @@ pub enum PolicyError {
     LoopRange(u32),
     #[error("bilinmeyen profil '{0}' (geçerli: fast-feedback, standard, strict-enterprise)")]
     UnknownProfile(String),
+    #[error("'{layer}' katmanı bilinmeyen alanı kilitliyor: '{field}'")]
+    UnknownLockField { field: String, layer: String },
 }
 
 /// Bir policy katmanının yaptığı değişiklikler. `None` = değiştirme.
@@ -153,8 +155,29 @@ pub struct PolicyLayer {
     pub locked: BTreeSet<String>,
 }
 
-/// Bir override kümesini policy'ye uygular. `strict` ise kilitli alana dokunmak hata
-/// verir; değilse (profil varsayılanları) kilitli alan sessizce atlanır.
+/// Katmanların ayarlayıp kilitleyebileceği alanlar (camelCase).
+pub const POLICY_FIELDS: &[&str] = &[
+    "profile",
+    "newIssuePolicy",
+    "maxRepairLoops",
+    "minimumAssurance",
+    "baselineUnavailable",
+    "blockingSeverity",
+    "requiredProviders",
+    "requestedMode",
+    "allowUnverifiedOverride",
+    "gateTimeoutSeconds",
+    "noProgressThreshold",
+    "exclusions",
+    "allowWaivers",
+    "waiverMaxDays",
+    "requireWaiverApprover",
+];
+
+/// Bir override kümesini policy'ye uygular. `strict` ise kilitli alanı değiştirmek hata
+/// verir; değilse (profil varsayılanları) kilitli alan sessizce atlanır. Kilitli alana aynı
+/// değeri yazmak değişiklik değildir. Kilitli `requiredProviders` yalnızca genişletilebilir:
+/// depo kendi doğrulayıcısını ekleyebilir, kurumun zorunlu tuttuğunu çıkaramaz.
 fn apply(p: &mut QualityPolicy, o: &PolicyOverrides, locks: &[(String, String)], layer: &str, strict: bool) -> Result<(), PolicyError> {
     // `Ok(true)` = alan değiştirilebilir.
     let may = |field: &str| -> Result<bool, PolicyError> {
@@ -167,7 +190,7 @@ fn apply(p: &mut QualityPolicy, o: &PolicyOverrides, locks: &[(String, String)],
     macro_rules! set {
         ($field:ident, $name:literal) => {
             if let Some(v) = &o.$field {
-                if may($name)? {
+                if *v != p.$field && may($name)? {
                     p.$field = v.clone();
                 }
             }
@@ -179,11 +202,19 @@ fn apply(p: &mut QualityPolicy, o: &PolicyOverrides, locks: &[(String, String)],
     set!(minimum_assurance, "minimumAssurance");
     set!(baseline_unavailable, "baselineUnavailable");
     if let Some(v) = o.blocking_severity
+        && p.blocking_severity != Some(v)
         && may("blockingSeverity")?
     {
         p.blocking_severity = Some(v);
     }
-    set!(required_providers, "requiredProviders");
+    if let Some(v) = &o.required_providers
+        && *v != p.required_providers
+    {
+        let widens = !p.required_providers.is_empty() && p.required_providers.iter().all(|r| v.contains(r));
+        if widens || may("requiredProviders")? {
+            p.required_providers = v.clone();
+        }
+    }
     set!(requested_mode, "requestedMode");
     set!(allow_unverified_override, "allowUnverifiedOverride");
     set!(gate_timeout_seconds, "gateTimeoutSeconds");
@@ -209,6 +240,9 @@ pub fn resolve(layers: &[PolicyLayer]) -> Result<QualityPolicy, PolicyError> {
         }
         apply(&mut p, &layer.overrides, &locks, &layer.name, true)?;
         for f in &layer.locked {
+            if !POLICY_FIELDS.contains(&f.as_str()) {
+                return Err(PolicyError::UnknownLockField { field: f.clone(), layer: layer.name.clone() });
+            }
             locks.push((f.clone(), layer.name.clone()));
         }
     }
@@ -256,6 +290,37 @@ mod tests {
         ])
         .unwrap_err();
         assert!(matches!(err, PolicyError::Locked { .. }));
+    }
+
+    #[test]
+    fn locked_field_accepts_same_value_and_wider_required_providers() {
+        let org = layer(
+            "enterprise",
+            PolicyOverrides {
+                required_providers: Some(vec!["secrets".into(), "sast".into()]),
+                allow_waivers: Some(false),
+                ..Default::default()
+            },
+            &["requiredProviders", "allowWaivers"],
+        );
+        let repo = |rp: &[&str]| {
+            layer(
+                "repository",
+                PolicyOverrides {
+                    required_providers: Some(rp.iter().map(|s| s.to_string()).collect()),
+                    allow_waivers: Some(false),
+                    ..Default::default()
+                },
+                &[],
+            )
+        };
+        let p = resolve(&[org.clone(), repo(&["secrets", "sast", "build"])]).unwrap();
+        assert_eq!(p.required_providers, ["secrets", "sast", "build"]);
+        assert!(!p.allow_waivers);
+        // Kurumun zorunlu tuttuğu doğrulayıcı çıkarılamaz.
+        assert!(matches!(resolve(&[org.clone(), repo(&["secrets", "build"])]).unwrap_err(), PolicyError::Locked { .. }));
+        let typo = layer("enterprise", PolicyOverrides::default(), &["requiredProvider"]);
+        assert!(matches!(resolve(&[typo]).unwrap_err(), PolicyError::UnknownLockField { .. }));
     }
 
     #[test]

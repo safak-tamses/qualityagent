@@ -12,6 +12,7 @@ mod ci;
 mod client;
 mod doctor;
 mod metrics;
+mod policy_cmd;
 mod schema;
 mod serve;
 mod server;
@@ -92,7 +93,13 @@ enum Cmd {
         /// Doğrulayıcı başına zaman aşımı (sn).
         #[arg(long, default_value_t = 600)]
         timeout: u64,
+        /// Kurum policy dosyası: yol, file:// ya da https:// URL.
+        #[arg(long, env = "QUALITYAGENT_ORG_POLICY")]
+        org_policy: Option<String>,
     },
+    /// Etkin policy ve kurum policy'si.
+    #[command(subcommand)]
+    Policy(PolicyCmd),
     /// Çalışma zamanı bağımlılıklarını kurar (SonarQube MCP Server jar'ı, SHA-256 doğrulamalı).
     Setup {
         /// Sabitlenmiş sürüm yerine başka bir MCP Server sürümü (SonarSource'un .sha256'sı ile doğrulanır).
@@ -133,6 +140,23 @@ enum Cmd {
         /// Çıktı dosyası; verilmezse stdout.
         #[arg(long, short)]
         out: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum PolicyCmd {
+    /// Etkin policy'yi, katmanları ve kurumun kilitlediği alanları gösterir.
+    Show {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+    },
+    /// Kurum policy'sini indirir (`~/.qualityagent/org-policy.yaml`). Yönetilen sistem dosyası önce gelir.
+    Pull {
+        /// https:// URL
+        url: String,
+        /// Beklenen SHA-256 (önerilir).
+        #[arg(long)]
+        sha256: Option<String>,
     },
 }
 
@@ -342,7 +366,9 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Doctor { path } => doctor::run(&home, &path, json),
-        Cmd::Ci { base, path, provider, require, profile, sarif, timeout } => {
+        Cmd::Policy(PolicyCmd::Show { path }) => policy_cmd::show(&home, &path, json),
+        Cmd::Policy(PolicyCmd::Pull { url, sha256 }) => policy_cmd::pull(&home, &url, sha256.as_deref()),
+        Cmd::Ci { base, path, provider, require, profile, sarif, timeout, org_policy } => {
             let code = match ci::run(
                 &home,
                 ci::CiArgs {
@@ -354,6 +380,7 @@ fn main() -> Result<()> {
                     sarif: sarif.as_deref(),
                     timeout_secs: timeout,
                     json,
+                    org_policy: org_policy.as_deref(),
                 },
             ) {
                 Ok(c) => c,
@@ -392,6 +419,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Waiver(WaiverCmd::Add { rule, file, reason, approved_by, expires, path }) => waiver::add(waiver::AddArgs {
+            home: &home,
             path: &path,
             rule: &rule,
             file_glob: &file,
@@ -399,7 +427,7 @@ fn main() -> Result<()> {
             approved_by: approved_by.as_deref(),
             expires: &expires,
         }),
-        Cmd::Waiver(WaiverCmd::List { path }) => waiver::list(&path, json),
+        Cmd::Waiver(WaiverCmd::List { path }) => waiver::list(&home, &path, json),
         Cmd::Metrics { days } => metrics::run(&home, days, json),
         Cmd::Sbom { path, out } => {
             let root = qa_provider_sca::sbom::root_of(&path);

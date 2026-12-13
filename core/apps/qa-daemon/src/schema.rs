@@ -28,6 +28,7 @@ pub fn write_all(out: &Path) -> Result<()> {
         ("providers/validator-request", schema_for!(qa_provider_command::Request)),
         ("providers/validator-response", schema_for!(qa_provider_command::Response)),
         ("policies/waivers", schema_for!(qa_policy::waivers::WaiverFile)),
+        ("policies/org-policy", schema_for!(qa_policy::org::OrgPolicyFile)),
     ];
     for (name, s) in schemas {
         let p = out.join(format!("{name}.schema.json"));

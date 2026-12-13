@@ -98,19 +98,24 @@ impl Orchestrator {
     }
 
     /// Global doğrulayıcılar ile deponun `validators` listesi. Depo doğrulayıcıları yerleşik
-    /// bir kimliği (ör. `secrets`) ezemez. Konfigürasyon ana depodan okunur, candidate'tan değil.
-    pub fn providers_for(&self, repo_root: &Path) -> ProviderRegistry {
-        let mut reg = self.providers.clone();
-        if let Ok(cfg) = ProjectConfig::load(repo_root) {
-            for v in cfg.validators {
-                if reg.get(&v.id).is_some() {
-                    tracing::warn!(id = %v.id, "doğrulayıcı kimliği yerleşik bir provider'la çakışıyor; atlandı");
-                    continue;
-                }
-                reg.register(Arc::new(qa_provider_command::CommandProvider::new(v).with_timeout(self.analysis_timeout)));
-            }
+    /// bir kimliği (ör. `secrets`) ezemez.
+    pub fn providers_with(&self, cfg: &ProjectConfig) -> ProviderRegistry {
+        with_validators(&self.providers, cfg, self.analysis_timeout)
+    }
+
+    /// Oturumun depo konfigürasyonu: oturum açılırken, agent çalışmadan önce sabitlenen kopya.
+    /// Agent oturum sırasında `.qualityagent/config.yaml`'ı değiştirse de (snapshot-revert'te
+    /// doğrudan depo kökünde çalışır) kendi gate'ini gevşetemez.
+    pub fn session_config(&self, s: &QualitySession) -> Result<ProjectConfig> {
+        if let Some(c) = self.store.get_kv::<ProjectConfig>(&s.id, SESSION_CONFIG_KEY)? {
+            return Ok(c);
         }
-        reg
+        ProjectConfig::load(Path::new(&s.repo_root)).map_err(|e| OrchestratorError::Config(e.to_string()))
+    }
+
+    pub fn session_policy(&self, s: &QualitySession) -> Result<QualityPolicy> {
+        let cfg = self.session_config(s)?;
+        self.policy_with(&cfg)
     }
 
     pub fn home(&self) -> &Path {
@@ -123,15 +128,20 @@ impl Orchestrator {
         m.entry(id.0.clone()).or_default().clone()
     }
 
-    pub fn policy_for(&self, repo_root: &Path) -> Result<QualityPolicy> {
-        let cfg = ProjectConfig::load(repo_root).map_err(|e| OrchestratorError::Config(e.to_string()))?;
+    /// Kurum ve kullanıcı katmanları + verilen depo konfigürasyonu.
+    pub fn policy_with(&self, cfg: &ProjectConfig) -> Result<QualityPolicy> {
         let mut layers = self.org_layers.clone();
         layers.push(cfg.to_layer());
         let mut p = resolve(&layers)?;
         if p.required_providers.is_empty() {
-            p.required_providers = self.providers_for(repo_root).ids();
+            p.required_providers = self.providers_with(cfg).ids();
         }
         Ok(p)
+    }
+
+    pub fn policy_for(&self, repo_root: &Path) -> Result<QualityPolicy> {
+        let cfg = ProjectConfig::load(repo_root).map_err(|e| OrchestratorError::Config(e.to_string()))?;
+        self.policy_with(&cfg)
     }
 
     pub fn mode_for(&self, s: &QualitySession, policy: &QualityPolicy) -> ModeResolution {
@@ -169,7 +179,7 @@ impl Orchestrator {
 
     pub fn view(&self, id: &SessionId) -> Result<SessionView> {
         let s = self.get(id)?;
-        let policy = self.policy_for(Path::new(&s.repo_root))?;
+        let policy = self.session_policy(&s)?;
         let patch = Self::session_dir(&s).join(CANDIDATE_PATCH);
         Ok(SessionView {
             mode: self.mode_for(&s, &policy),
@@ -236,7 +246,8 @@ impl Orchestrator {
         isolation: IsolationStrategy,
         req: &CreateSessionRequest,
     ) -> Result<SessionView> {
-        let policy = self.policy_for(repo_root)?;
+        let cfg = ProjectConfig::load(repo_root).map_err(|e| OrchestratorError::Config(e.to_string()))?;
+        let policy = self.policy_with(&cfg)?;
         let now = Timestamp::now();
         let mut s = QualitySession {
             id,
@@ -262,6 +273,7 @@ impl Orchestrator {
         let mode = self.mode_for(&s, &policy);
         s.enforcement = mode.effective;
         self.save(&s)?;
+        self.store.put_kv(&s.id, SESSION_CONFIG_KEY, &cfg)?;
         self.emit(
             Some(&s.id),
             EventType::SessionCreated,
@@ -400,3 +412,30 @@ pub fn waivers_at(repo_root: &Path, rev: &str, policy: &QualityPolicy) -> qa_pol
 
 /// Proje düzeyindeki kontrollerin (build, test) provider kategorisi.
 pub const PROJECT_CHECK: &str = "project-check";
+
+const SESSION_CONFIG_KEY: &str = "project-config";
+
+/// `base` provider'larına konfigürasyondaki depo doğrulayıcılarını ekler.
+pub fn with_validators(base: &ProviderRegistry, cfg: &ProjectConfig, timeout: std::time::Duration) -> ProviderRegistry {
+    let mut reg = base.clone();
+    for v in &cfg.validators {
+        if reg.get(&v.id).is_some() {
+            tracing::warn!(id = %v.id, "doğrulayıcı kimliği yerleşik bir provider'la çakışıyor; atlandı");
+            continue;
+        }
+        reg.register(Arc::new(qa_provider_command::CommandProvider::new(v.clone()).with_timeout(timeout)));
+    }
+    reg
+}
+
+/// `rev` sürümündeki depo konfigürasyonu (dosya yoksa varsayılan). CI, PR'ın kendisinin
+/// değiştiremeyeceği birleşme tabanındaki konfigürasyonu bununla okur.
+pub fn config_at(repo_root: &Path, rev: &str) -> Result<ProjectConfig> {
+    let path = format!("{}/{}", qa_policy::CONFIG_DIR, qa_policy::CONFIG_FILE);
+    match Git::new(repo_root).show_file(rev, &path)? {
+        Some(bytes) => {
+            ProjectConfig::parse(&String::from_utf8_lossy(&bytes)).map_err(|e| OrchestratorError::Config(format!("{path}@{rev}: {e}")))
+        }
+        None => Ok(ProjectConfig::default()),
+    }
+}

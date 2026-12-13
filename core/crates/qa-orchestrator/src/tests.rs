@@ -781,8 +781,13 @@ async fn repository_build_validator_blocks_until_the_build_passes() {
 async fn ci_runs_repository_validators_and_requires_them() {
     let repo = ci_repo();
     let p = repo.path();
+    // Doğrulayıcı listesi birleşme tabanından okunur: önce ana dala girer.
+    sh(p, &["checkout", "-q", "main"]);
     fs::create_dir_all(p.join(".qualityagent")).unwrap();
     fs::write(p.join(".qualityagent/config.yaml"), BUILD_VALIDATOR).unwrap();
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "build validator"]);
+    sh(p, &["checkout", "-q", "-B", "feature"]);
     fs::write(p.join("x.js"), "export const x = BROKEN;\n").unwrap();
     sh(p, &["add", "-A"]);
     sh(p, &["commit", "-q", "-m", "feature"]);
@@ -857,4 +862,44 @@ async fn sca_blocks_newly_added_vulnerable_dependency_but_not_existing_ones() {
     sh(p, &["commit", "-q", "-am", "upgrade lodash"]);
     let r = ci::run(p, "main", &reg, &QualityPolicy::default(), std::time::Duration::from_secs(30)).await.unwrap();
     assert_eq!(r.decision.outcome, GateOutcome::Pass, "{:?}", r.decision.reasons);
+}
+
+// ---------------------------------------------------------------- konfigürasyon kurcalama
+
+#[tokio::test]
+async fn pr_cannot_relax_its_own_gate_by_editing_the_repository_config() {
+    let repo = ci_repo();
+    let p = repo.path();
+    sh(p, &["checkout", "-q", "main"]);
+    fs::create_dir_all(p.join(".qualityagent")).unwrap();
+    fs::write(p.join(".qualityagent/config.yaml"), BUILD_VALIDATOR).unwrap();
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "build validator"]);
+    sh(p, &["checkout", "-q", "-B", "feature"]);
+    // PR hem kırık kod ekliyor hem de doğrulayıcıyı kaldırıp her şeyi hariç tutuyor.
+    fs::write(p.join(".qualityagent/config.yaml"), "exclusions: ['**']\n").unwrap();
+    fs::write(p.join("x.js"), "export const x = BROKEN;\n").unwrap();
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "sneaky"]);
+    let policy = ci::policy(p, "main", &[], None).unwrap();
+    assert!(!policy.exclusions.contains(&"**".to_string()), "konfigürasyon birleşme tabanından okunur");
+    let r = ci::run(p, "main", &ci_registry(), &policy, std::time::Duration::from_secs(30)).await.unwrap();
+    assert_eq!(r.decision.outcome, GateOutcome::Fail, "{:?}", r.decision.reasons);
+    assert!(r.findings.iter().any(|c| c.blocking && c.finding.source.rule_id == "build:failed"));
+}
+
+#[tokio::test]
+async fn agent_cannot_relax_the_gate_by_editing_config_during_a_snapshot_session() {
+    let e = env_with(Some("enforcement:\n  maxRepairLoops: 0\n"), true);
+    let p = e.repo.path();
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "config"]);
+    let r = e.orch.handle_event(ev(adapters::COPILOT_VSCODE, "cfg1", p, EventType::PromptSubmitted, serde_json::json!({}))).await.unwrap();
+    let sid = r.session_id.unwrap();
+    // Agent doğrudan depo kökünde çalışır: konfigürasyonu gevşetip ihlali ekler.
+    fs::write(p.join(".qualityagent/config.yaml"), "exclusions: ['**']\nenforcement:\n  maxRepairLoops: 0\n").unwrap();
+    fs::write(p.join("app.js"), "function ok() {\n  return eval('1');\n}\n// TODO legacy\n").unwrap();
+    let r = stop(&e, adapters::COPILOT_VSCODE, "cfg1", p).await;
+    assert_eq!(r.state, Some(SessionState::Blocked), "{:?}", r.directive);
+    assert!(!e.orch.view(&sid).unwrap().policy.exclusions.contains(&"**".to_string()), "oturumun konfigürasyonu başta sabitlendi");
 }

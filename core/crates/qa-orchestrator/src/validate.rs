@@ -60,9 +60,11 @@ impl Orchestrator {
         s.transition(next)?;
         self.save(&s)?;
 
-        let policy = self.policy_for(Path::new(&s.repo_root))?;
+        // Konfigürasyon oturum başında sabitlenen kopyadır (agent değiştiremez).
+        let cfg = self.session_config(&s)?;
+        let policy = self.policy_with(&cfg)?;
         // Global doğrulayıcılar + deponun kendi doğrulayıcıları (build, test, harici araçlar).
-        let registry = self.providers_for(Path::new(&s.repo_root));
+        let registry = self.providers_with(&cfg);
         let root = PathBuf::from(&s.candidate_root);
         let base_ref = s.snapshot_ref.clone().unwrap_or_else(|| s.base_commit.clone());
 

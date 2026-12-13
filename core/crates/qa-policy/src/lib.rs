@@ -8,6 +8,7 @@
 
 pub mod config;
 pub mod mode;
+pub mod org;
 pub mod policy;
 pub mod profiles;
 pub mod waivers;

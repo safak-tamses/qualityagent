@@ -12,8 +12,10 @@ fn repo(path: &Path) -> Result<PathBuf> {
     qa_workspace::Git::new(path).toplevel().context("not a git repository")
 }
 
-fn policy(root: &Path) -> Result<QualityPolicy> {
-    Ok(qa_policy::resolve(&[ProjectConfig::load(root)?.to_layer()])?)
+fn policy(home: &Path, root: &Path) -> Result<QualityPolicy> {
+    let (_, mut layers) = crate::policy_cmd::base_layers(home)?;
+    layers.push(ProjectConfig::load(root)?.to_layer());
+    Ok(qa_policy::resolve(&layers)?)
 }
 
 fn load(root: &Path) -> Result<WaiverFile> {
@@ -26,6 +28,7 @@ fn load(root: &Path) -> Result<WaiverFile> {
 }
 
 pub struct AddArgs<'a> {
+    pub home: &'a Path,
     pub path: &'a Path,
     pub rule: &'a str,
     pub file_glob: &'a str,
@@ -36,7 +39,7 @@ pub struct AddArgs<'a> {
 
 pub fn add(a: AddArgs<'_>) -> Result<()> {
     let root = repo(a.path)?;
-    let pol = policy(&root)?;
+    let pol = policy(a.home, &root)?;
     let mut f = load(&root)?;
     let year = waivers::today().year();
     let n = f.waivers.iter().filter(|w| w.id.starts_with(&format!("W-{year}-"))).count() + 1;
@@ -61,9 +64,9 @@ pub fn add(a: AddArgs<'_>) -> Result<()> {
     Ok(())
 }
 
-pub fn list(path: &Path, json: bool) -> Result<()> {
+pub fn list(home: &Path, path: &Path, json: bool) -> Result<()> {
     let root = repo(path)?;
-    let pol = policy(&root)?;
+    let pol = policy(home, &root)?;
     let f = load(&root)?;
     let today = waivers::today();
     let rows: Vec<(String, &Waiver)> = f

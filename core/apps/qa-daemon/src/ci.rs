@@ -4,7 +4,7 @@
 
 use anyhow::{Context, Result};
 use qa_domain::GateOutcome;
-use qa_policy::{PolicyLayer, PolicyOverrides, ProjectConfig};
+use qa_policy::{PolicyLayer, PolicyOverrides};
 use qa_provider::ProviderRegistry;
 use qa_provider::pattern::PatternProvider;
 use qa_provider_sast::{SastConfig, SastProvider};
@@ -23,6 +23,8 @@ pub struct CiArgs<'a> {
     pub sarif: Option<&'a Path>,
     pub timeout_secs: u64,
     pub json: bool,
+    /// Kurum policy dosyası (yol, file:// ya da https:// URL). Verilmezse makinedeki aranır.
+    pub org_policy: Option<&'a str>,
 }
 
 /// CI provider'ları. `auto`: secret taraması + SAST ve SCA (motorlar varsa). SonarQube for IDE bir IDE
@@ -61,18 +63,30 @@ fn registry(spec: &str, home: &Path) -> ProviderRegistry {
 
 pub fn run(home: &Path, a: CiArgs<'_>) -> Result<i32> {
     let root = qa_workspace::Git::new(a.path).toplevel().context("not a git repository")?;
-    let cfg = ProjectConfig::load(&root)?;
-    let mut layers = vec![cfg.to_layer()];
-    // Komut satırı en son katmandır; repository katmanının kilitleri yoktur.
+    let org = match a.org_policy {
+        Some(src) => {
+            let text = crate::policy_cmd::fetch(src)?;
+            Some(qa_policy::org::parse(&text, Path::new(src))?)
+        }
+        None => qa_policy::org::load(home)?,
+    };
+    if let Some(o) = &org {
+        eprintln!("organization policy: {}", crate::policy_cmd::describe(o));
+    }
+    let org_layers: Vec<PolicyLayer> = org.iter().map(qa_policy::org::OrgPolicy::layer).collect();
+    // Komut satırı en son katmandır; kurumun kilitlediği alanları değiştiremez.
     let cli = PolicyOverrides {
         profile: a.profile.map(str::to_owned),
         required_providers: a.require.map(|r| r.split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect()),
         ..Default::default()
     };
-    if cli.profile.is_some() || cli.required_providers.is_some() {
-        layers.push(PolicyLayer { name: "ci".into(), overrides: cli, locked: Default::default() });
-    }
-    let policy = qa_policy::resolve(&layers)?;
+    let cli = (cli.profile.is_some() || cli.required_providers.is_some()).then(|| PolicyLayer {
+        name: "ci".into(),
+        overrides: cli,
+        locked: Default::default(),
+    });
+    // Depo konfigürasyonu birleşme tabanından okunur: PR kendi gate'ini gevşetemez.
+    let policy = qa_orchestrator::ci::policy(&root, a.base, &org_layers, cli)?;
     let reg = registry(a.provider, home);
 
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;

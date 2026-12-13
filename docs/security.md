@@ -82,6 +82,9 @@ STRIDE sınıflarına göre başlıca tehditler:
 | T10 | Agent, kapıyı sonsuz döngüye sokarak kaynak tüketir | Denial of service | `maxRepairLoops`, `noProgressThreshold`, sınırlı bekleme sayısı, analiz zaman aşımı |
 | T11 | Kim neyi override etti bilinmez | Repudiation | Override yalnızca policy izin verirse ve gerekçeyle; audit'e yazılır |
 | T12 | Kötü niyetli prompt, agent'a hook dosyalarını değiştirtir | Tampering | Hook dosyaları `info/exclude` ile promote diff'i dışında; kontrol Core tarafında da yapılır (gate anahtarı dahil) |
+| T13 | Agent ya da PR, `.qualityagent/config.yaml`'ı değiştirerek kendi gate'ini gevşetir (doğrulayıcı kaldırır, `exclusions: ['**']`) | Tampering | IDE'de konfigürasyon oturum başında sabitlenir; CI'da birleşme tabanından okunur ([configuration.md](configuration.md#22-depo-konfigürasyonu-agenttan-korunur)) |
+| T14 | Agent, kendi bulgusu için waiver yazar | Tampering / Elevation | Waiver'lar taban commit'ten okunur; etkili olması için review'dan geçip birleşmesi gerekir; süreli ve policy sınırlı |
+| T15 | Depo ya da kullanıcı, kurumun zorunlu kıldığı kontrolü kapatır | Elevation | Kurum policy'si kilitli alanlarla en üst katman; MDM ile yönetici yazabilen sistem yolundan dağıtılır; geçersizse daemon başlamaz |
 
 ## 4. Gizli değer yönetimi
 

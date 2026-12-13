@@ -17,7 +17,7 @@ impl Orchestrator {
         let lock = self.session_lock(id);
         let _g = lock.lock().await;
         let mut s = self.get(id)?;
-        let policy = self.policy_for(Path::new(&s.repo_root))?;
+        let policy = self.session_policy(&s)?;
 
         if !req.override_unverified {
             let d = self.store().latest_decision(id)?.ok_or_else(|| OrchestratorError::Forbidden("no gate decision".into()))?;
