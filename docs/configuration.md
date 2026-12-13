@@ -175,6 +175,11 @@ API sözleşmelerinde geriye uyumluluk (`specs`, `allowMajorVersionBump`). Ayrı
 Hassas değişikliklerde threat model güncellemesi (`document`, `sensitivePaths`, `sensitivePatterns`).
 Ayrıntılar: [validators.md §2d](validators.md#2d-threat-model-threat-model).
 
+### `migrations`
+
+Veritabanı migration güvenliği (`dialect`, `paths`, `disable`).
+Ayrıntılar: [validators.md §2e](validators.md#2e-veritabanı-migrationları-migrations).
+
 ### `exclusions`
 
 Analiz ve gate dışında tutulacak glob'lar. Varsayılan: `**/generated/**`, `**/build/**`,

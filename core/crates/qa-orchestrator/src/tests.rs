@@ -1037,3 +1037,26 @@ async fn sensitive_change_is_sent_back_until_the_threat_model_is_updated() {
     let d = r.decision.unwrap();
     assert_eq!(d.outcome, GateOutcome::Pass, "{:?}", d.reasons);
 }
+
+// ---------------------------------------------------------------- migrations
+
+#[tokio::test]
+async fn destructive_migration_is_sent_back_with_the_safe_alternative() {
+    let e = env_with(Some("migrations:\n  dialect: postgres\n"), true);
+    let s = worktree_session(&e, "mg1");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::create_dir_all(cand.join("db/migrations")).unwrap();
+    fs::write(cand.join("db/migrations/002_users.sql"), "ALTER TABLE users RENAME COLUMN name TO full_name;\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "mg1", &cand).await;
+    let Directive::Continue { reason } = &r.directive else { panic!("{:?}", r.directive) };
+    assert!(reason.contains("migration:rename") && reason.contains("write to both"), "{reason}");
+
+    fs::write(
+        cand.join("db/migrations/002_users.sql"),
+        "ALTER TABLE users ADD COLUMN full_name text;\nCREATE INDEX CONCURRENTLY users_full_name ON users(full_name);\n",
+    )
+    .unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "mg1", &cand).await;
+    let d = r.decision.unwrap();
+    assert_eq!(d.outcome, GateOutcome::Pass, "{:?}", d.reasons);
+}

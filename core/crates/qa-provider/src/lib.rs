@@ -8,6 +8,7 @@
 //! bir provider içerir: uçtan uca testlerde ve Sonar kurulu olmayan
 //! ortamlarda döngünün gösterilmesinde kullanılır.
 
+pub mod diff;
 pub mod pattern;
 
 use async_trait::async_trait;

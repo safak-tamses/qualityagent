@@ -182,6 +182,33 @@ pub struct ProjectConfig {
     /// Güvenlik açısından hassas değişikliklerde threat model güncellemesi (provider `threat-model`).
     #[serde(default)]
     pub threat_model: Option<ThreatModelConfig>,
+    /// Veritabanı migration güvenliği (provider `migrations`).
+    #[serde(default)]
+    pub migrations: Option<MigrationsConfig>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SqlDialect {
+    #[default]
+    Postgres,
+    Mysql,
+    Generic,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MigrationsConfig {
+    /// Migration dosyaları (glob). Boşsa yaygın düzenler: `**/migrations/**/*.sql`,
+    /// `**/db/migration/**/*.sql` (Flyway), `**/db/changelog/**/*.sql` (Liquibase).
+    #[serde(default)]
+    pub paths: Vec<String>,
+    /// SQL lehçesi; kilit kuralları buna göre (varsayılan `postgres`).
+    #[serde(default)]
+    pub dialect: SqlDialect,
+    /// Bu kurallar uygulanmaz, ör. `["migration:rename"]` (bilinçli bir istisna için waiver tercih edin).
+    #[serde(default)]
+    pub disable: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

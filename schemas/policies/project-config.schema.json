@@ -74,6 +74,18 @@
         "upstreamKeyEnv": null
       }
     },
+    "migrations": {
+      "description": "Veritabanı migration güvenliği (provider `migrations`).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MigrationsConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "profile": {
       "description": "Hazır policy profili: `fast-feedback`, `standard`, `strict-enterprise`.",
       "type": [
@@ -509,6 +521,33 @@
         "command"
       ]
     },
+    "MigrationsConfig": {
+      "type": "object",
+      "properties": {
+        "dialect": {
+          "description": "SQL lehçesi; kilit kuralları buna göre (varsayılan `postgres`).",
+          "$ref": "#/$defs/SqlDialect",
+          "default": "postgres"
+        },
+        "disable": {
+          "description": "Bu kurallar uygulanmaz, ör. `[\"migration:rename\"]` (bilinçli bir istisna için waiver tercih edin).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "paths": {
+          "description": "Migration dosyaları (glob). Boşsa yaygın düzenler: `**/migrations/**/*.sql`,\n`**/db/migration/**/*.sql` (Flyway), `**/db/changelog/**/*.sql` (Liquibase).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "NewIssuePolicy": {
       "description": "Hangi bulgular engelleyicidir (MVP §7.1–7.2).",
       "type": "string",
@@ -657,6 +696,14 @@
         }
       },
       "additionalProperties": false
+    },
+    "SqlDialect": {
+      "type": "string",
+      "enum": [
+        "postgres",
+        "mysql",
+        "generic"
+      ]
     },
     "ThreatModelConfig": {
       "type": "object",

@@ -438,6 +438,9 @@ pub fn with_validators(base: &ProviderRegistry, cfg: &ProjectConfig, timeout: st
     if let Some(t) = &cfg.threat_model {
         reg.register(qa_provider_threat_model::build(t));
     }
+    if let Some(m) = &cfg.migrations {
+        reg.register(qa_provider_migrations::build(m));
+    }
     reg
 }
 

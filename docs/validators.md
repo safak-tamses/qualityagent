@@ -281,6 +281,32 @@ threatModel:
 - Belge bu değişiklikte satır eklenerek güncellendiyse bulgu yoktur.
 - Bulgu proje kapsamlıdır ve engeller; bilinçli bir istisna waiver ile kabul edilebilir.
 
+## 2e. Veritabanı migration'ları (`migrations`)
+
+```yaml
+migrations:
+  dialect: postgres          # postgres (varsayılan) | mysql | generic
+  # paths: ["db/migrations/**/*.sql"]   # verilmezse yaygın migrations/, db/migration/ (Flyway), db/changelog/ düzenleri
+  # disable: ["migration:rename"]
+```
+
+Değişiklikte eklenen SQL ifadeleri (çok satırlı ifadeler birleştirilir, `--` yorumları atılır) şu
+kurallarla denetlenir. Mesaj agent'a güvenli yolu (expand/contract) anlatır:
+
+| Kural | Önem | Neden |
+|---|---|---|
+| `migration:drop-table`, `migration:drop-column` | Critical | Veri siler, çalışan sürümü kırar |
+| `migration:truncate` | Critical | `TRUNCATE` ya da `WHERE`'siz `DELETE` |
+| `migration:edited-applied` | Critical | Tabanda olan (uygulanmış olabilecek) migration dosyası değişti |
+| `migration:rename` | Major | Deploy sırasında çalışan eski sürüm kırılır |
+| `migration:column-type` | Major | Tablo yeniden yazılır, okuyucular kırılabilir |
+| `migration:not-null-without-default` | Major | Mevcut satırlarda ve eski sürümün insert'lerinde hata |
+| `migration:set-not-null` (Postgres) | Major | Tam tablo taraması, `ACCESS EXCLUSIVE` kilit |
+| `migration:index-without-concurrently` (Postgres) | Major | Index oluşurken yazmalar bekler |
+
+Bilinçli bir yıkıcı değişiklik (ör. artık kullanılmayan bir tablonun silinmesi) süreli bir waiver ile
+kabul edilir; waiver taban sürümden okunduğu için agent kendisi ekleyemez.
+
 ## 3. Bağımlılıklar: SCA ve SBOM
 
 ### `sca` doğrulayıcısı

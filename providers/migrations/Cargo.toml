@@ -1,0 +1,23 @@
+[package]
+name = "qa-provider-migrations"
+description = "Veritabanı migration güvenliği: yıkıcı, kilitleyen ve geriye uyumsuz şema değişiklikleri."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+globset = "0.4"
+regex.workspace = true
+qa-domain.workspace = true
+qa-policy.workspace = true
+qa-provider.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
