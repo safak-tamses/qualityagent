@@ -159,6 +159,11 @@ Değişen satırların test coverage'ı. Ayrıntılar ve örnek: [validators.md 
 | `sources` | `[]` | Raporda hiç yoksa bulgu üretilecek dosyalar (glob) |
 | `env` | `{}` | Komutun ek ortam değişkenleri |
 
+### `architecture`
+
+Katman ve bağımlılık kuralları (`rules`: `name`, `from`, `forbid`, `allow`, `message`). Ayrıntılar:
+[validators.md §2b](validators.md#2b-mimari-uyum-architecture).
+
 ### `exclusions`
 
 Analiz ve gate dışında tutulacak glob'lar. Varsayılan: `**/generated/**`, `**/build/**`,

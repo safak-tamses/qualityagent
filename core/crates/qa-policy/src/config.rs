@@ -164,6 +164,33 @@ pub struct ProjectConfig {
     /// Değişen satırların test coverage'ı (provider `coverage`).
     #[serde(default)]
     pub coverage: Option<CoverageConfig>,
+    /// Mimari bağımlılık kuralları (provider `architecture`).
+    #[serde(default)]
+    pub architecture: Option<ArchitectureConfig>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchitectureConfig {
+    pub rules: Vec<ArchitectureRule>,
+}
+
+/// `from` dosyaları `forbid` hedeflerine bağımlı olamaz (`allow` istisnadır).
+///
+/// Hedefler: göreli import'lar depo yoluna çözülür ve yol glob'uyla eşlenir (`src/infra/**`);
+/// `pkg:` önekli hedefler import'un yazıldığı biçimle eşlenir (`pkg:axios`, `pkg:java.sql.*`,
+/// `pkg:crate::infra::*`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchitectureRule {
+    pub name: String,
+    pub from: Vec<String>,
+    pub forbid: Vec<String>,
+    #[serde(default)]
+    pub allow: Vec<String>,
+    /// Agent'a gösterilecek gerekçe.
+    #[serde(default)]
+    pub message: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

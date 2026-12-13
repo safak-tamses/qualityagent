@@ -1,0 +1,23 @@
+[package]
+name = "qa-provider-architecture"
+description = "Mimari bağımlılık kuralları: değişen dosyaların import'ları katman kurallarına göre denetlenir."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+globset = "0.4"
+qa-domain.workspace = true
+qa-policy.workspace = true
+qa-provider.workspace = true
+regex.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

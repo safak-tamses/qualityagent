@@ -18,6 +18,7 @@ futures-util.workspace = true
 qa-provider.workspace = true
 qa-provider-command.workspace = true
 qa-provider-coverage.workspace = true
+qa-provider-architecture.workspace = true
 qa-remediation.workspace = true
 qa-session.workspace = true
 qa-workspace.workspace = true

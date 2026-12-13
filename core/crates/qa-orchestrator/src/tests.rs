@@ -956,3 +956,33 @@ async fn untested_new_code_is_sent_back_until_tests_cover_it() {
     assert_eq!(d.outcome, GateOutcome::Pass, "{:?}", d.reasons);
     assert!(!p.join("coverage").exists(), "üretilen rapor ana çalışma alanına taşınmaz");
 }
+
+// ---------------------------------------------------------------- mimari uyum
+
+const ARCH_CONFIG: &str = "architecture:\n  rules:\n    - name: domain-is-pure\n      from: [\"domain/**\"]\n      forbid: [\"infra/**\"]\n      message: the domain must not touch infrastructure\n";
+
+#[tokio::test]
+async fn new_layer_violation_blocks_but_an_existing_one_does_not() {
+    let e = env_with(Some(ARCH_CONFIG), true);
+    let p = e.repo.path();
+    // Tabanda zaten bir ihlal var (legacy.js).
+    fs::create_dir_all(p.join("domain")).unwrap();
+    fs::create_dir_all(p.join("infra")).unwrap();
+    fs::write(p.join("infra/db.js"), "export const db = {};\n").unwrap();
+    fs::write(p.join("domain/legacy.js"), "import { db } from '../infra/db.js';\nexport const l = db;\n").unwrap();
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "legacy"]);
+    let s = worktree_session(&e, "arch1");
+    let cand = PathBuf::from(&s.candidate_root);
+    // Eski ihlalin olduğu dosyaya dokunmak engellemez; yeni dosyadaki ihlal engeller.
+    fs::write(cand.join("domain/legacy.js"), "import { db } from '../infra/db.js';\nexport const l = db;\nexport const m = 2;\n").unwrap();
+    fs::write(cand.join("domain/order.js"), "import { db } from '../infra/db.js';\nexport const o = db;\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "arch1", &cand).await;
+    let Directive::Continue { reason } = &r.directive else { panic!("{:?}", r.directive) };
+    assert!(reason.contains("architecture:domain-is-pure") && reason.contains("domain/order.js"), "{reason}");
+    assert!(!reason.contains("domain/legacy.js"), "{reason}");
+
+    fs::write(cand.join("domain/order.js"), "export const o = {};\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "arch1", &cand).await;
+    assert_eq!(r.decision.unwrap().outcome, GateOutcome::Pass);
+}

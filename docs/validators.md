@@ -157,6 +157,36 @@ coverage:
 - Rapor dizinini (`coverage/`) `.gitignore`'a ekleyin; yoksa üretilen rapor değişiklik sayılır.
 - Provider kimliği `coverage`'dır; blok tanımlıysa zorunlu doğrulayıcılara eklenir.
 
+## 2b. Mimari uyum (`architecture`)
+
+Katman ve bağımlılık kuralları. Değişen dosyaların import'ları okunur; yasak bir bağımlılık bulgu
+olur. Bulgular baseline'a göre değerlendirilir: tabanda zaten olan ihlal bu değişikliği engellemez,
+yeni ihlal engeller.
+
+```yaml
+architecture:
+  rules:
+    - name: domain-is-pure
+      from: ["src/domain/**"]
+      forbid: ["src/infra/**", "src/ui/**", "pkg:axios", "pkg:java.sql.*"]
+      allow: ["src/infra/types/**"]
+      message: the domain layer must stay free of I/O
+```
+
+| Dil | Okunan import'lar |
+|---|---|
+| JS / TS | `import … from`, `export … from`, `import "x"`, `require()`, `import()` |
+| Python | `import a.b`, `from a.b import c`, göreli `from ..a import b` |
+| Java / Kotlin / Scala | `import a.b.C`, `import static` |
+| Go | `import "x"` ve `import ( … )` bloğu |
+| Rust | `use crate::…` |
+| C# | `using A.B;` |
+
+- Göreli import'lar (`./x`, `../x`, Python'da `.x`) depo yoluna çözülür ve **yol glob'larıyla**
+  eşlenir. Diğer import'lar `pkg:` önekli hedeflerle, yazıldığı biçimde eşlenir.
+- Kural geçersizse (ör. bozuk glob) doğrulayıcı her analizde hata verir; gate UNKNOWN olur.
+- Provider kimliği `architecture`'dır; kural tanımlıysa zorunlu doğrulayıcılara eklenir.
+
 ## 3. Bağımlılıklar: SCA ve SBOM
 
 ### `sca` doğrulayıcısı

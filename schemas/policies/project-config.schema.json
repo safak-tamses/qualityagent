@@ -3,6 +3,18 @@
   "title": "ProjectConfig",
   "type": "object",
   "properties": {
+    "architecture": {
+      "description": "Mimari bağımlılık kuralları (provider `architecture`).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ArchitectureConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "coverage": {
       "description": "Değişen satırların test coverage'ı (provider `coverage`).",
       "anyOf": [
@@ -100,6 +112,63 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "ArchitectureConfig": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArchitectureRule"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rules"
+      ]
+    },
+    "ArchitectureRule": {
+      "description": "`from` dosyaları `forbid` hedeflerine bağımlı olamaz (`allow` istisnadır).\n\nHedefler: göreli import'lar depo yoluna çözülür ve yol glob'uyla eşlenir (`src/infra/**`);\n`pkg:` önekli hedefler import'un yazıldığı biçimle eşlenir (`pkg:axios`, `pkg:java.sql.*`,\n`pkg:crate::infra::*`).",
+      "type": "object",
+      "properties": {
+        "allow": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "forbid": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "from": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "message": {
+          "description": "Agent'a gösterilecek gerekçe.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "from",
+        "forbid"
+      ]
+    },
     "AssuranceLevel": {
       "description": "Analizin kapsamı/güvence seviyesi (MVP §4.3). Sıralama anlamlıdır.",
       "type": "string",
