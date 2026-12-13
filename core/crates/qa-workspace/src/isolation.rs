@@ -27,6 +27,31 @@ pub fn create_candidate_worktree(repo_root: &Path, dest: &Path, session_id: &str
     Ok(base)
 }
 
+/// Agent hook yapılandırma dosyaları (`qa-hook install` yazar). Repoda izlenmezler; bu yüzden
+/// `git worktree add` candidate'a taşımaz. Candidate'a kopyalanmaları ve session diff'ine
+/// girmemeleri gerekir (aksi halde promote ana repoya hook dosyası uygulamaya çalışır).
+pub const AGENT_HOOK_FILES: &[&str] =
+    &[".claude/settings.json", ".github/hooks/qualityagent.json", ".github/hooks/qualityagent-copilot-cli.json"];
+
+/// Repodaki agent hook dosyalarını candidate worktree'ye kopyalar. Candidate'da zaten bir dosya
+/// varsa (repoda izleniyorsa) dokunulmaz. Kopyalananların listesini döner.
+pub fn provision_agent_hooks(repo_root: &Path, dest: &Path) -> std::io::Result<Vec<String>> {
+    let mut copied = Vec::new();
+    for rel in AGENT_HOOK_FILES {
+        let src = repo_root.join(rel);
+        let dst = dest.join(rel);
+        if !src.is_file() || dst.exists() {
+            continue;
+        }
+        if let Some(d) = dst.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        std::fs::copy(&src, &dst)?;
+        copied.push((*rel).to_owned());
+    }
+    Ok(copied)
+}
+
 /// Belirli bir ref'i (commit/snapshot) ayrık bir worktree'ye açar. Baseline analizi için.
 pub fn materialize_ref(repo_root: &Path, dest: &Path, rev: &str) -> Result<(), GitError> {
     let dest_s = dest.to_string_lossy();
@@ -345,5 +370,25 @@ mod tests {
         let res = revert_session(p, &st.snapshot_commit, &cs, &["a.txt".into()], &p.join("y.patch")).unwrap();
         assert!(res.reverted.is_empty());
         assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(), "AI and user\n");
+    }
+
+    #[test]
+    fn provision_copies_hooks_without_overwriting_tracked_files() {
+        let r = repo();
+        fs::create_dir_all(r.path().join(".claude")).unwrap();
+        fs::write(r.path().join(".claude/settings.json"), "{\"hooks\":\"qa-hook\"}").unwrap();
+        fs::create_dir_all(r.path().join(".github/hooks")).unwrap();
+        fs::write(r.path().join(".github/hooks/qualityagent.json"), "{\"qa\":1}").unwrap();
+        let wt = tempfile::tempdir().unwrap();
+        let dest = wt.path().join("cand");
+        let base = create_candidate_worktree(r.path(), &dest, "s1").unwrap();
+        assert!(!base.is_empty());
+        // Candidate's own (tracked) copy of a hook file must not be overwritten.
+        fs::create_dir_all(dest.join(".github/hooks")).unwrap();
+        fs::write(dest.join(".github/hooks/qualityagent.json"), "tracked").unwrap();
+        let copied = provision_agent_hooks(r.path(), &dest).unwrap();
+        assert_eq!(copied, vec![".claude/settings.json".to_owned()]);
+        assert_eq!(fs::read_to_string(dest.join(".claude/settings.json")).unwrap(), "{\"hooks\":\"qa-hook\"}");
+        assert_eq!(fs::read_to_string(dest.join(".github/hooks/qualityagent.json")).unwrap(), "tracked");
     }
 }

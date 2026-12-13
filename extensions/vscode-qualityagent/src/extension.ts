@@ -12,6 +12,15 @@ import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import { CoreClient, QualitySession, SessionView, homeDir, readRuntime } from "./client";
+import * as util from "util";
+import { DaemonManager } from "./daemon";
+import {
+  AGENT_CHOICES, AGENTS, AgentChoice, GateSwitch, HOOK_TARGETS, LLM_KEY_SECRET, adaptersFor, bufferInSync, hookInstallsFor, hookTargetFor,
+  readSwitch, serveArgs, validLlmUrl, writeSwitch,
+} from "./logic";
+import { GatePanel, PanelMessage, PanelState } from "./panel";
+
+const execFileP = util.promisify(cp.execFile);
 
 const TERMINAL = new Set(["PASSED", "PROMOTED", "BLOCKED", "NEEDS_APPROVAL", "FAILED", "CANCELLED", "INTERRUPTED", "CONFLICTED"]);
 const ACTIVE = (s: QualitySession) => !TERMINAL.has(s.state) || s.state === "PASSED";
@@ -20,7 +29,12 @@ let client: CoreClient;
 let status: vscode.StatusBarItem;
 let diagnostics: vscode.DiagnosticCollection;
 let output: vscode.OutputChannel;
-let tree: SessionTree;
+let panel: GatePanel;
+let daemon: DaemonManager;
+let extCtx: vscode.ExtensionContext;
+let applying = false;
+let lastError: string | undefined;
+let capsCache: { at: number; sonar: PanelState["sonar"]; tokenMissing: boolean } | undefined;
 let lastDirty = "";
 
 function cfg<T>(key: string): T {
@@ -35,23 +49,190 @@ function belongs(s: QualitySession): boolean {
   return workspaceRoots().some((r) => r === s.repoRoot || r === s.candidateRoot || r.startsWith(s.repoRoot + path.sep) || s.candidateRoot.startsWith(r));
 }
 
+function root(): string | undefined {
+  return workspaceRoots()[0];
+}
+
+/** Bu pencerenin anahtarı. Dosya yoksa kapalı ve son seçilen agent. */
+function currentSwitch(): Required<GateSwitch> {
+  const r = root();
+  const sw = r ? readSwitch(r) : undefined;
+  const last = extCtx.globalState.get<AgentChoice>("lastAgent") ?? "copilot";
+  return { enabled: sw?.enabled ?? false, agent: sw?.agent ?? last };
+}
+
+function desiredArgs(): string[] {
+  const sw = currentSwitch();
+  return serveArgs({
+    agent: sw.agent, enabled: sw.enabled, llmUrl: cfg<string>("localLlm.url"), root: root(),
+    llmKeySet: extCtx.globalState.get<boolean>("llmKeySet") ?? false,
+  });
+}
+
 async function ensureDaemon(): Promise<boolean> {
-  try { await client.health(); return true; } catch { /* başlatmayı dene */ }
-  if (!cfg<boolean>("autoStartDaemon")) { return false; }
-  const env = { ...process.env, QUALITYAGENT_HOME: homeDir(cfg<string>("home")) };
-  try {
-    const child = cp.spawn(cfg<string>("binaryPath"), ["serve"], { detached: true, stdio: "ignore", env });
-    child.on("error", (e) => output.appendLine(`daemon start failed: ${e.message}`));
-    child.unref();
-  } catch (e) {
-    output.appendLine(`daemon start failed: ${e}`);
+  if (!cfg<boolean>("autoStartDaemon")) { return daemon.healthy(); }
+  try { await daemon.ensure(desiredArgs()); return true; } catch (e) {
+    output.appendLine((e as Error).message);
     return false;
   }
-  for (let i = 0; i < 40; i++) {
-    await new Promise((r) => setTimeout(r, 250));
-    try { await client.health(); return true; } catch { /* bekle */ }
+}
+
+function isGitRepo(dir: string): boolean {
+  try { cp.execFileSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { stdio: "ignore" }); return true; } catch { return false; }
+}
+
+/** `.qualityagent/` (anahtar dosyası, oturumlar) kullanıcının .gitignore'una dokunmadan yerel exclude'a girer. */
+function ensureLocalExclude(dir: string) {
+  try {
+    const p = cp.execFileSync("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"], { encoding: "utf8" }).trim();
+    const cur = fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "";
+    if (cur.split(/\r?\n/).some((l) => l.trim() === ".qualityagent/")) { return; }
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, cur + (cur && !cur.endsWith("\n") ? "\n" : "") + ".qualityagent/\n");
+  } catch { /* git deposu değil */ }
+}
+
+/** Anahtarı uygular: hook'lar (chat + CLI), anahtar dosyası, gerekirse daemon/gateway. */
+async function applyGate(next: Required<GateSwitch>) {
+  const r = root();
+  if (!r) { lastError = "Open a project folder first."; await updatePanel(); return; }
+  applying = true;
+  lastError = undefined;
+  await updatePanel();
+  try {
+    if (next.enabled) {
+      if (!isGitRepo(r)) { throw new Error("This folder is not a git repository. Use \"Initialize git\" below, then turn the gate on."); }
+      if (next.agent === "local-llm" && !validLlmUrl(cfg<string>("localLlm.url") ?? "")) {
+        throw new Error("Enter your Local LLM server URL above and press Save, then turn the gate on.");
+      }
+      ensureLocalExclude(r);
+      for (const t of hookInstallsFor(next.agent)) {
+        await execFileP(cfg<string>("hookBinaryPath"), ["install", t, r]);
+      }
+    }
+    writeSwitch(r, next);
+    await extCtx.globalState.update("lastAgent", next.agent);
+    if (next.enabled && !(await ensureDaemon())) {
+      throw new Error("QualityAgent could not start (see Output › QualityAgent).");
+    }
+    output.appendLine(`quality gate ${next.enabled ? "ON" : "OFF"} for ${next.agent} in ${r}`);
+  } catch (e) {
+    const err = e as { message: string; stderr?: string };
+    lastError = (err.stderr || err.message || String(e)).trim();
+    if (next.enabled) { try { writeSwitch(r, { enabled: false, agent: next.agent }); } catch { /* yoksay */ } }
+  } finally {
+    applying = false;
+    await refresh();
   }
-  return false;
+}
+
+async function sonarStatus(running: boolean): Promise<{ sonar: PanelState["sonar"]; tokenMissing: boolean }> {
+  if (!running) { return { sonar: { ok: false, text: "Sonar: starts with QualityAgent" }, tokenMissing: false }; }
+  if (capsCache && Date.now() - capsCache.at < 10_000) { return capsCache; }
+  let out: { sonar: PanelState["sonar"]; tokenMissing: boolean };
+  try {
+    const caps = await client.capabilities();
+    const p = caps.providers.find((x) => x.id === "sonarqube-ide");
+    if (!p) {
+      out = { sonar: { ok: false, text: "Sonar: not configured (Sonar token missing)" }, tokenMissing: true };
+    } else if (p.health.status === "healthy") {
+      out = { sonar: { ok: true, text: "SonarQube for IDE connected" }, tokenMissing: false };
+    } else {
+      const reason = p.health.reason ?? p.health.status;
+      out = { sonar: { ok: false, text: `Sonar: ${reason}` }, tokenMissing: /token|SONARQUBE_TOKEN/i.test(reason) };
+    }
+  } catch (e) {
+    out = { sonar: { ok: false, text: `Sonar: ${(e as Error).message}` }, tokenMissing: false };
+  }
+  capsCache = { at: Date.now(), ...out };
+  return out;
+}
+
+async function panelState(): Promise<PanelState> {
+  const r = root();
+  const sw = currentSwitch();
+  const problems: PanelState["problems"] = [];
+  if (!r) {
+    problems.push({ text: "Open a project folder to use QualityAgent." });
+  } else if (!isGitRepo(r)) {
+    problems.push({ text: "This folder is not a git repository (needed to undo blocked AI changes).", action: { id: "gitInit", label: "Initialize git" } });
+  }
+  if (!vscode.workspace.isTrusted) {
+    problems.push({ text: "Trust this workspace so SonarQube for IDE can analyze it.", action: { id: "trust", label: "Manage trust" } });
+  }
+  if (!vscode.extensions.getExtension("sonarsource.sonarlint-vscode")) {
+    problems.push({ text: "The SonarQube for IDE extension is not installed.", action: { id: "installSonar", label: "Install" } });
+  }
+  const running = await daemon.healthy();
+  const { sonar, tokenMissing } = await sonarStatus(running);
+  if (tokenMissing) { problems.push({ text: "Sonar token is not set.", action: { id: "setToken", label: "Set token" } }); }
+  let last: PanelState["last"];
+  if (running) {
+    const wanted = adaptersFor(sw.agent);
+    const s = (await mySessions()).find((x) => wanted.includes(x.agent.adapter));
+    if (s) {
+      let v: SessionView | undefined;
+      try { v = await client.session(s.id); } catch { /* yoksay */ }
+      const d = v?.latestDecision;
+      last = {
+        state: s.state, outcome: d?.outcome, agent: s.agent.adapter,
+        repairs: s.repairCount > 0 ? ` · repair ${s.repairCount}/${s.maxRepairLoops}` : "",
+        findings: (d?.blockingFindings ?? []).slice(0, 8).map((f) => ({
+          rule: f.source.ruleId, message: f.message, where: `${f.location.path}:${f.location.startLine ?? ""}`,
+        })),
+      };
+    }
+  }
+  return {
+    agent: sw.agent, enabled: sw.enabled, busy: applying, error: lastError, problems,
+    daemon: running ? "running" : "stopped", sonar,
+    llmUrl: cfg<string>("localLlm.url") ?? "", llmKeySet: extCtx.globalState.get<boolean>("llmKeySet") ?? false,
+    gatewayUrl: readRuntime(homeDir(cfg<string>("home")))?.gatewayUrl, last,
+  };
+}
+
+async function updatePanel() {
+  try { panel.post(await panelState()); } catch (e) { output.appendLine(`panel: ${(e as Error).message}`); }
+}
+
+async function onPanelMessage(m: PanelMessage) {
+  const sw = currentSwitch();
+  switch (m.type) {
+    case "ready": await updatePanel(); break;
+    case "select": if (m.agent !== sw.agent) { await applyGate({ enabled: sw.enabled, agent: m.agent }); } break;
+    case "toggle": await applyGate({ enabled: m.enabled, agent: sw.agent }); break;
+    case "copy": await vscode.env.clipboard.writeText(m.text); vscode.window.setStatusBarMessage("Copied", 2000); break;
+    case "saveLlm": {
+      if (!validLlmUrl(m.url)) { lastError = "The Local LLM URL must start with http:// or https://"; await updatePanel(); break; }
+      lastError = undefined;
+      await vscode.workspace.getConfiguration("qualityagent").update("localLlm.url", m.url.trim(), vscode.ConfigurationTarget.Global);
+      if (m.key) {
+        const res = cp.spawnSync(cfg<string>("binaryPath"), ["secret", "set", LLM_KEY_SECRET], { input: m.key + "\n", encoding: "utf8" });
+        if (res.status === 0) { await extCtx.globalState.update("llmKeySet", true); }
+        else { lastError = `Could not store the API key: ${(res.stderr || res.error?.message || "").trim()}`; }
+      }
+      if (sw.enabled && sw.agent === "local-llm") { await applyGate(sw); } else { await updatePanel(); }
+      break;
+    }
+    case "action":
+      if (m.id === "gitInit" && root()) {
+        const r = root() as string;
+        try {
+          cp.execFileSync("git", ["-C", r, "init", "-q"]);
+          cp.execFileSync("git", ["-C", r, "-c", "user.name=QualityAgent", "-c", "user.email=qualityagent@localhost",
+            "commit", "-q", "--allow-empty", "-m", "QualityAgent baseline"]);
+        } catch (e) { lastError = `git init failed: ${(e as Error).message}`; }
+      } else if (m.id === "trust") {
+        await vscode.commands.executeCommand("workbench.trust.manage");
+      } else if (m.id === "installSonar") {
+        await vscode.commands.executeCommand("workbench.extensions.installExtension", "SonarSource.sonarlint-vscode");
+      } else if (m.id === "setToken") {
+        await vscode.commands.executeCommand("qualityagent.setSonarToken");
+        capsCache = undefined;
+      }
+      await updatePanel();
+      break;
+  }
 }
 
 async function mySessions(): Promise<QualitySession[]> {
@@ -89,21 +270,19 @@ function showDecision(v: SessionView) {
 
 async function refresh() {
   const s = await currentSession();
-  if (!readRuntime(homeDir(cfg<string>("home")))) {
-    status.text = "$(shield) QA: offline";
-    status.tooltip = "QualityAgent daemon is not running";
-  } else if (!s) {
-    status.text = "$(shield) QA: idle";
-    status.tooltip = "No quality session for this workspace";
+  const sw = currentSwitch();
+  const label = AGENTS.find((a) => a.id === sw.agent)?.label ?? sw.agent;
+  if (!sw.enabled) {
+    status.text = "$(circle-slash) QA: off";
+    status.tooltip = "QualityAgent quality gate is OFF. Click to open the QualityAgent panel.";
   } else {
-    const icon = s.state === "PROMOTED" || s.state === "PASSED" ? "$(pass)" : s.state === "BLOCKED" || s.state === "CONFLICTED" ? "$(error)" : "$(sync~spin)";
-    const loops = s.repairCount > 0 ? ` ${s.repairCount}/${s.maxRepairLoops}` : "";
-    status.text = `${icon} QA: ${s.state.toLowerCase()}${loops}`;
-    status.tooltip = `${s.agent.adapter} · ${s.enforcement} · ${s.isolation}\n${s.id}`;
-    try { showDecision(await client.session(s.id)); } catch { /* sessiz */ }
+    const working = s && !TERMINAL.has(s.state) && adaptersFor(sw.agent).includes(s.agent.adapter);
+    status.text = `$(shield) QA: on · ${label}${working ? " $(sync~spin)" : ""}`;
+    status.tooltip = `Quality gate ON for ${label}: AI-written code is checked by Sonar and sent back for fixes. Click to open the panel.`;
   }
+  if (s) { try { showDecision(await client.session(s.id)); } catch { /* sessiz */ } }
   status.show();
-  tree.refresh();
+  await updatePanel();
   await reportDirty(s);
 }
 
@@ -125,43 +304,6 @@ async function reportDirty(s?: QualitySession) {
   try { await client.event(s.id, "candidate.file-changed", { dirty }); } catch { /* sonraki turda */ }
 }
 
-class SessionTree implements vscode.TreeDataProvider<vscode.TreeItem> {
-  private readonly emitter = new vscode.EventEmitter<void>();
-  readonly onDidChangeTreeData = this.emitter.event;
-  refresh() { this.emitter.fire(); }
-  getTreeItem(e: vscode.TreeItem) { return e; }
-  async getChildren(e?: vscode.TreeItem): Promise<vscode.TreeItem[]> {
-    if (!e) {
-      return (await mySessions()).slice(0, 15).map((s) => {
-        const it = new vscode.TreeItem(`${s.state} · ${s.agent.adapter}`, vscode.TreeItemCollapsibleState.Collapsed);
-        it.description = `${s.enforcement} · ${s.isolation}`;
-        it.tooltip = `${s.id}\n${s.candidateRoot}`;
-        it.id = s.id;
-        it.contextValue = "session";
-        return it;
-      });
-    }
-    if (!e.id) { return []; }
-    const v = await client.session(e.id);
-    const items: vscode.TreeItem[] = [];
-    if (v.mode.missingForStrict.length) {
-      items.push(new vscode.TreeItem(`strict needs: ${v.mode.missingForStrict.join(", ")}`));
-    }
-    if (v.latestDecision) {
-      items.push(new vscode.TreeItem(`gate: ${v.latestDecision.outcome}`));
-      for (const f of v.latestDecision.blockingFindings) {
-        const it = new vscode.TreeItem(`${f.location.path}:${f.location.startLine ?? 0} ${f.message}`);
-        it.description = f.source.ruleId;
-        it.command = { command: "vscode.open", title: "Open", arguments: [vscode.Uri.file(path.join(v.session.candidateRoot, f.location.path)),
-          { selection: new vscode.Range(Math.max(0, (f.location.startLine ?? 1) - 1), 0, Math.max(0, (f.location.startLine ?? 1) - 1), 0) }] };
-        items.push(it);
-      }
-    }
-    if (v.candidatePatch) { items.push(new vscode.TreeItem(`saved patch: ${v.candidatePatch}`)); }
-    return items;
-  }
-}
-
 async function run<T>(title: string, f: () => Promise<T>): Promise<T | undefined> {
   try {
     if (!(await ensureDaemon())) { throw new Error("QualityAgent daemon is not running (see `qualityagent doctor`)"); }
@@ -175,13 +317,20 @@ async function run<T>(title: string, f: () => Promise<T>): Promise<T | undefined
 }
 
 export async function activate(ctx: vscode.ExtensionContext) {
-  client = new CoreClient(homeDir(cfg<string>("home")));
+  extCtx = ctx;
+  const home = homeDir(cfg<string>("home"));
+  client = new CoreClient(home);
   output = vscode.window.createOutputChannel("QualityAgent");
+  daemon = new DaemonManager({
+    home, binary: cfg<string>("binaryPath"), log: (l) => output.appendLine(l),
+    getLastArgs: () => ctx.globalState.get<string>("daemonArgs"), setLastArgs: (v) => ctx.globalState.update("daemonArgs", v),
+  });
   status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
-  status.command = "qualityagent.showSession";
+  status.command = `${GatePanel.viewId}.focus`;
   diagnostics = vscode.languages.createDiagnosticCollection("qualityagent");
-  tree = new SessionTree();
-  ctx.subscriptions.push(output, status, diagnostics, vscode.window.registerTreeDataProvider("qualityagent.sessions", tree));
+  panel = new GatePanel((m) => void onPanelMessage(m));
+  ctx.subscriptions.push(output, status, diagnostics,
+    vscode.window.registerWebviewViewProvider(GatePanel.viewId, panel, { webviewOptions: { retainContextWhenHidden: true } }));
 
   const cmd = (id: string, f: (...a: unknown[]) => unknown) => ctx.subscriptions.push(vscode.commands.registerCommand(id, f));
 
@@ -189,13 +338,18 @@ export async function activate(ctx: vscode.ExtensionContext) {
   cmd("qualityagent.startSession", async () => {
     const root = workspaceRoots()[0];
     if (!root) { return; }
-    const adapter = await vscode.window.showQuickPick([
-      { label: "claude-code", description: "Claude Code in an isolated candidate worktree (Strict)", isolation: "worktree" },
-      { label: "copilot-vscode", description: "GitHub Copilot in this workspace, snapshot + revert (Assisted)", isolation: "snapshot-revert" },
-      { label: "llm-gateway", description: "OpenAI-compatible client through the LLM gateway (Assisted)", isolation: "snapshot-revert" },
-      { label: "ide-manual", description: "Validate my own changes on demand", isolation: "snapshot-revert" },
-    ], { title: "Which agent will write the code?" });
+    const adapter = await vscode.window.showQuickPick(AGENT_CHOICES.map((c) => ({ ...c })), { title: "Which agent will write the code?" });
     if (!adapter) { return; }
+    // Worktree'de çalışacak Claude Code'un hook'ları candidate'a kopyalanır; önce repo kökünde kurulmalı.
+    const hook = hookTargetFor(adapter.label);
+    if (adapter.isolation === "worktree" && hook) {
+      try {
+        cp.execFileSync(cfg<string>("hookBinaryPath"), ["install", hook.arg, root], { encoding: "utf8" });
+      } catch (e) {
+        vscode.window.showErrorMessage(`QualityAgent: could not install ${hook.arg} hooks (${(e as Error).message}). Strict session not started.`);
+        return;
+      }
+    }
     const v = await run("Starting quality session…", () => client.create(root, adapter.label, adapter.isolation));
     if (!v) { return; }
     vscode.window.showInformationMessage(`QualityAgent session ${v.session.id}: ${v.mode.effective} mode.`);
@@ -280,10 +434,15 @@ export async function activate(ctx: vscode.ExtensionContext) {
   });
   cmd("qualityagent.installHooks", async () => {
     const root = workspaceRoots()[0];
-    const target = await vscode.window.showQuickPick(["claude-code", "copilot"], { title: "Install hooks for" });
-    if (!root || !target) { return; }
-    cp.execFile(cfg<string>("hookBinaryPath"), ["install", target, root], (err, out, errOut) => {
-      if (err) { vscode.window.showErrorMessage(`qa-hook: ${errOut || err.message}`); } else { vscode.window.showInformationMessage(out.trim()); }
+    const pick = await vscode.window.showQuickPick(
+      (Object.values(HOOK_TARGETS)).map((h) => ({ label: h.arg, description: h.file, target: h })),
+      { title: "Install hooks for" },
+    );
+    if (!root || !pick) { return; }
+    const target = pick.target;
+    cp.execFile(cfg<string>("hookBinaryPath"), ["install", target.arg, root], (err, out, errOut) => {
+      if (err) { vscode.window.showErrorMessage(`qa-hook: ${errOut || err.message}`); return; }
+      vscode.window.showInformationMessage([out.trim(), target.note].filter(Boolean).join(" — "));
     });
   });
   // Provider kurulumu: Sonar token'ı OS kimlik deposuna yazılır (daemon oradan okur); token komut
@@ -353,7 +512,8 @@ export async function activate(ctx: vscode.ExtensionContext) {
   ctx.subscriptions.push({ dispose: () => clearInterval(syncTimer) });
   const timer = setInterval(() => void refresh(), 3000);
   ctx.subscriptions.push({ dispose: () => clearInterval(timer) });
-  void ensureDaemon().then(() => refresh());
+  // Anahtar açıksa (önceki oturumdan) daemon'ı/gateway'i hazırla; eski binary ile çalışıyorsa yenilenir.
+  if (currentSwitch().enabled) { void ensureDaemon().then(() => refresh()); } else { void refresh(); }
 }
 
 /** Buffer diskteki (verilen hash'li) içerikle aynı mı? `undefined`: bu pencereye ait değil ya da disk değişti. */
@@ -362,11 +522,8 @@ export function bufferSyncAck(p: string, sha256: string): boolean | undefined {
   if (!vscode.workspace.getWorkspaceFolder(uri)) { return undefined; }
   let raw: Buffer;
   try { raw = fs.readFileSync(p); } catch { return undefined; }
-  if (crypto.createHash("sha256").update(raw).digest("hex") !== sha256) { return undefined; }
   const doc = vscode.workspace.textDocuments.find((d) => d.uri.scheme === "file" && d.uri.fsPath === uri.fsPath);
-  // Açık değilse SonarQube for IDE diski okur.
-  if (!doc) { return true; }
-  return !doc.isDirty && raw.toString("utf8").replace(/^\uFEFF/, "") === doc.getText();
+  return bufferInSync(raw, sha256, doc ? { isDirty: doc.isDirty, text: doc.getText() } : undefined);
 }
 
 export function deactivate() { /* daemon diğer agent'lar için çalışmaya devam eder */ }

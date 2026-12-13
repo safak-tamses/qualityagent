@@ -11,7 +11,7 @@ pub mod snapshot;
 
 pub use git::{Git, GitError};
 pub use isolation::{
-    PromotionError, PromotionResult, RevertResult, SnapshotRevertState, StagedPatch, begin_snapshot_revert, create_candidate_worktree,
-    materialize_ref, promote_worktree, remove_worktree, revert_session, session_patch,
+    AGENT_HOOK_FILES, PromotionError, PromotionResult, RevertResult, SnapshotRevertState, StagedPatch, begin_snapshot_revert,
+    create_candidate_worktree, materialize_ref, promote_worktree, provision_agent_hooks, remove_worktree, revert_session, session_patch,
 };
 pub use snapshot::{changed_files, hash_bytes, snapshot_of, snapshot_of_changes};

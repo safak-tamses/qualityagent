@@ -83,6 +83,11 @@ fn run_hook(adapter: &str, event_arg: Option<&str>) -> i32 {
         println!("{{}}");
         return 0;
     };
+    // Quality Gate anahtarı kapalı ya da başka bir agent seçili: daemon'a hiç gidilmez.
+    if !qa_ipc::gate_switch::gate_applies(Path::new(&req.cwd), adapter) {
+        println!("{{}}");
+        return 0;
+    }
     let home = home_dir();
     let is_stop = req.event.event_type == qa_domain::EventType::TurnCompleted;
     let timeout = std::env::var("QUALITYAGENT_HOOK_TIMEOUT").ok().and_then(|s| s.parse().ok()).unwrap_or(290);
@@ -115,8 +120,44 @@ fn run_hook(adapter: &str, event_arg: Option<&str>) -> i32 {
     0
 }
 
+/// Hook komutu. Agent'lar hook'u PATH'siz ortamda da çalıştırsın diye kurulum anındaki `qa-hook`
+/// binary'sinin mutlak yolu yazılır; alınamazsa `qa-hook` adı kullanılır.
 fn hook_cmd(adapter: &str) -> String {
-    format!("qa-hook --adapter {adapter}")
+    let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "qa-hook".to_owned());
+    format!("\"{exe}\" --adapter {adapter}")
+}
+
+/// Hook dosyasını repo'nun yerel exclude'una ekler (kullanıcının .gitignore'u değişmez). Böylece
+/// oturum diff'ine girmez ve candidate'tan promote edilirken ana repoyla çakışmaz. Git deposu
+/// değilse sessizce atlanır.
+fn exclude_in_git(root: &Path, rel: &str) {
+    let Ok(out) = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"])
+        .output()
+    else {
+        return;
+    };
+    if !out.status.success() {
+        return;
+    }
+    let p = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+    let line = format!("/{rel}");
+    let cur = std::fs::read_to_string(&p).unwrap_or_default();
+    if cur.lines().any(|l| l.trim() == line) {
+        return;
+    }
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let mut s = cur;
+    if !s.is_empty() && !s.ends_with('\n') {
+        s.push('\n');
+    }
+    s.push_str(&line);
+    s.push('\n');
+    let _ = std::fs::write(&p, s);
 }
 
 fn has_qa_hook(v: &Value) -> bool {
@@ -152,6 +193,7 @@ fn install_claude(root: &Path) -> std::io::Result<PathBuf> {
     }
     std::fs::create_dir_all(root.join(".claude"))?;
     std::fs::write(&p, serde_json::to_string_pretty(&cfg).unwrap_or_default() + "\n")?;
+    exclude_in_git(root, ".claude/settings.json");
     Ok(p)
 }
 
@@ -159,9 +201,8 @@ fn install_claude(root: &Path) -> std::io::Result<PathBuf> {
 /// Copilot CLI yalnızca güvenilen klasörlerde repo hook'larını çalıştırır (`trustedFolders`).
 fn install_copilot_cli(root: &Path) -> std::io::Result<PathBuf> {
     let p = root.join(".github/hooks/qualityagent-copilot-cli.json");
-    let h = |event: &str, timeout: u32| {
-        json!([{"type": "command", "bash": format!("{} --event {event}", hook_cmd(COPILOT_VSCODE)), "timeoutSec": timeout}])
-    };
+    exclude_in_git(root, ".github/hooks/qualityagent-copilot-cli.json");
+    let h = |event: &str, timeout: u32| json!([{"type": "command", "bash": format!("{} --event {event}", hook_cmd(COPILOT_CLI)), "timeoutSec": timeout}]);
     let cfg = json!({"version": 1, "hooks": {
         "sessionStart": h("sessionStart", 30),
         "agentStop": h("agentStop", 300)
@@ -173,6 +214,7 @@ fn install_copilot_cli(root: &Path) -> std::io::Result<PathBuf> {
 
 fn install_copilot(root: &Path) -> std::io::Result<PathBuf> {
     let p = root.join(".github/hooks/qualityagent.json");
+    exclude_in_git(root, ".github/hooks/qualityagent.json");
     let cmd = hook_cmd(COPILOT_VSCODE);
     let h = |timeout: u32| json!([{"type": "command", "command": cmd, "timeout": timeout}]);
     let cfg = json!({"hooks": {
@@ -245,5 +287,14 @@ mod tests {
         assert_eq!(v["hooks"]["PreToolUse"][0]["matcher"], "Write|Edit|MultiEdit|NotebookEdit");
         let p = install_copilot(d.path()).unwrap();
         assert!(std::fs::read_to_string(p).unwrap().contains("copilot-vscode"));
+    }
+
+    #[test]
+    fn copilot_cli_hooks_use_the_copilot_cli_adapter() {
+        let d = tempfile::tempdir().unwrap();
+        let p = install_copilot_cli(d.path()).unwrap();
+        let text = std::fs::read_to_string(p).unwrap();
+        assert!(text.contains("--adapter copilot-cli --event agentStop"));
+        assert!(!text.contains("copilot-vscode"));
     }
 }

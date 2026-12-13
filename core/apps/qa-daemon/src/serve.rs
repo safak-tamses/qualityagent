@@ -56,6 +56,18 @@ pub fn user_config(home: &Path) -> Result<ProjectConfig> {
     }
 }
 
+/// `~/.qualityagent/bin` altındaki en yeni resmi SonarQube MCP Server jar'ı (Docker gerektirmez).
+fn bundled_mcp_jar(home: &Path) -> Option<PathBuf> {
+    let mut jars: Vec<PathBuf> = std::fs::read_dir(home.join("bin"))
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("sonarqube-mcp-server") && n.ends_with(".jar")))
+        .collect();
+    jars.sort();
+    jars.pop()
+}
+
 pub fn sonar_config(cfg: &ProjectConfig, args: &ServeArgs) -> SonarProviderConfig {
     let mut s = SonarProviderConfig::default();
     if let Some(m) = &cfg.sonar.mcp_server {
@@ -63,6 +75,11 @@ pub fn sonar_config(cfg: &ProjectConfig, args: &ServeArgs) -> SonarProviderConfi
         s.args = m.args.clone();
         s.env = m.env.clone();
         s.token_env = m.token_env.clone();
+    } else if let Some(jar) = bundled_mcp_jar(&qa_ipc::home_dir()) {
+        s.command = "java".into();
+        s.args = vec!["-jar".into(), jar.to_string_lossy().into_owned()];
+        // Yalnızca yerel IDE köprüsü kullanılır; sunucu organizasyonu gerekmez ama MCP Server ister.
+        s.env.insert("SONARQUBE_ORG".into(), "qualityagent-ide-only".into());
     }
     s.ide_port = args.sonar_ide_port.or_else(|| cfg.sonar.ide_bridge_port.as_deref().and_then(|p| p.parse().ok()));
     if let Some(a) = cfg.sonar.minimum_assurance.filter(|a| *a == qa_domain::AssuranceLevel::IdeConnected) {
@@ -81,11 +98,10 @@ fn providers(spec: &str, cfg: &ProjectConfig, args: &ServeArgs) -> ProviderRegis
             "pattern" => reg.register(Arc::new(PatternProvider::demo())),
             "sonar" => reg.register(Arc::new(SonarIdeProvider::new(sonar_config(cfg, args)))),
             "auto" => {
-                let sc = sonar_config(cfg, args);
-                if qa_ipc::secret(&sc.token_env).is_some() && cfg.sonar.provider.as_deref() != Some("none") {
-                    reg.register(Arc::new(SonarIdeProvider::new(sc)));
-                } else {
-                    tracing::warn!("{} tanımlı değil: Sonar provider kaydedilmedi; gate fail-closed çalışır (UNKNOWN)", sc.token_env);
+                // Analiz IDE'deki SonarQube for IDE'de yapılır: token yalnızca connected mode için gerekir,
+                // yoksa provider yerel köprü modunda çalışır (bkz. qa-provider-sonar).
+                if cfg.sonar.provider.as_deref() != Some("none") {
+                    reg.register(Arc::new(SonarIdeProvider::new(sonar_config(cfg, args))));
                 }
             }
             "none" | "" => {}

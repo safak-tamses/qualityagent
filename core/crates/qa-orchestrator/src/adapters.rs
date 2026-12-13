@@ -6,12 +6,13 @@ use qa_domain::{AdapterCapabilities, AdapterDescriptor, IsolationStrategy, Tri};
 
 pub const CLAUDE_CODE: &str = "claude-code";
 pub const COPILOT_VSCODE: &str = "copilot-vscode";
+pub const COPILOT_CLI: &str = "copilot-cli";
 pub const LLM_GATEWAY: &str = "llm-gateway";
 pub const MANAGED_RUNTIME: &str = "managed-runtime";
 pub const IDE_MANUAL: &str = "ide-manual";
 
 pub fn known_adapters() -> Vec<AdapterDescriptor> {
-    [CLAUDE_CODE, COPILOT_VSCODE, LLM_GATEWAY, MANAGED_RUNTIME, IDE_MANUAL].iter().map(|a| descriptor(a)).collect()
+    [CLAUDE_CODE, COPILOT_VSCODE, COPILOT_CLI, LLM_GATEWAY, MANAGED_RUNTIME, IDE_MANUAL].iter().map(|a| descriptor(a)).collect()
 }
 
 /// Adapter'ın yetenekleri. `candidate_workspace_routing`, agent'ın ayrı bir
@@ -35,6 +36,8 @@ pub fn descriptor(adapter: &str) -> AdapterDescriptor {
         CLAUDE_CODE => ("cli", caps(True, True, True, True, True, True, True, True)),
         // VS Code agent hooks (Preview): Stop block destekli; Copilot açık workspace'e yazar.
         COPILOT_VSCODE => ("vscode", caps(True, True, True, True, True, False, True, True)),
+        // Copilot CLI hook'ları (agentStop, sessionStart): aynı Stop/block sözleşmesi, terminal yüzeyi.
+        COPILOT_CLI => ("cli", caps(True, False, False, False, True, False, True, False)),
         // OpenAI-compatible gateway: oturum heuristik, final cevap bekletilir, mesaj enjekte edilir.
         LLM_GATEWAY => ("any", caps(True, False, False, False, True, False, True, False)),
         MANAGED_RUNTIME => ("vscode", caps(True, True, True, True, True, True, True, True)),

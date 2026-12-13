@@ -188,6 +188,9 @@ impl Orchestrator {
             IsolationStrategy::Worktree => {
                 let cand = dir.join(CANDIDATE_DIR);
                 let base = qa_workspace::create_candidate_worktree(&repo_root, &cand, id.as_str())?;
+                // Agent hook'ları (repoda izlenmeyen .claude/.github dosyaları) candidate'a taşınmazsa
+                // agent gate'siz çalışır.
+                qa_workspace::provision_agent_hooks(&repo_root, &cand)?;
                 (cand, base, None, vec![])
             }
             IsolationStrategy::SnapshotRevert => {
@@ -329,12 +332,16 @@ pub struct PendingMarker {
     pub at: Timestamp,
 }
 
-/// `.qualityagent/` dizinini kullanıcının dosyalarını değiştirmeden yerel exclude'a ekler.
+/// `.qualityagent/` ve agent hook dosyalarını kullanıcının dosyalarını değiştirmeden yerel exclude'a
+/// ekler. Hook dosyaları exclude'da olmazsa session diff'ine girip promote'ta ana repoya uygulanır.
 fn ensure_local_exclude(repo_root: &Path) -> Result<()> {
     let git = Git::new(repo_root);
     let p = PathBuf::from(git.run(&["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"])?.trim());
     let cur = std::fs::read_to_string(&p).unwrap_or_default();
-    if !cur.lines().any(|l| l.trim() == ".qualityagent/") {
+    let wanted: Vec<String> =
+        std::iter::once(".qualityagent/".to_owned()).chain(qa_workspace::AGENT_HOOK_FILES.iter().map(|f| format!("/{f}"))).collect();
+    let missing: Vec<&String> = wanted.iter().filter(|w| !cur.lines().any(|l| l.trim() == w.as_str())).collect();
+    if !missing.is_empty() {
         if let Some(d) = p.parent() {
             std::fs::create_dir_all(d)?;
         }
@@ -342,7 +349,10 @@ fn ensure_local_exclude(repo_root: &Path) -> Result<()> {
         if !s.is_empty() && !s.ends_with('\n') {
             s.push('\n');
         }
-        s.push_str(".qualityagent/\n");
+        for m in missing {
+            s.push_str(m);
+            s.push('\n');
+        }
         std::fs::write(&p, s)?;
     }
     Ok(())

@@ -61,6 +61,11 @@ impl Orchestrator {
     }
 
     pub async fn handle_event(&self, mut req: AdapterEventRequest) -> Result<EventResponse> {
+        // Quality Gate anahtarı (VS Code eklentisi): kapalıysa ya da başka bir agent seçiliyse
+        // olay gate'e girmez; oturum açılmaz, agent'ın işi engellenmez.
+        if !qa_ipc::gate_switch::gate_applies(Path::new(&req.cwd), &req.adapter) {
+            return Ok(EventResponse { session_id: None, directive: allow(), decision: None, task: None, state: None });
+        }
         let s = self.resolve_session(&req)?;
         req.event.session_id = Some(s.id.clone());
         let fresh = self.store().record_event(&req.event)?;

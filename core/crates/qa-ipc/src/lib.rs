@@ -6,6 +6,8 @@
 //! kullanıcıya okunabilir (0600). Yalnızca localhost'a bağlanmak tek başına
 //! güvenlik sayılmaz (platform §18.2).
 
+pub mod gate_switch;
+
 use qa_domain::*;
 use qa_policy::{ModeResolution, QualityPolicy};
 use schemars::JsonSchema;

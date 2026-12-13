@@ -13,6 +13,10 @@ export interface Finding {
   message: string;
   location: { path: string; startLine?: number; endLine?: number };
 }
+export interface ProviderStatus {
+  id: string; displayName: string;
+  health: { status: "healthy" | "degraded" | "unhealthy"; reason?: string };
+}
 export interface GateDecision { id: string; outcome: string; reasons: unknown[]; blockingFindings: Finding[] }
 export interface QualitySession {
   id: string; repoRoot: string; candidateRoot: string; state: string; isolation: string; enforcement: string;
@@ -75,6 +79,8 @@ export class CoreClient {
     return this.request("POST", "/ide/sync-acks", { acks }, 2000);
   }
   health(): Promise<{ status: string }> { return this.request("GET", "/health", undefined, 2000); }
+  capabilities(): Promise<{ version: string; providers: ProviderStatus[] }> { return this.request("GET", "/capabilities", undefined, 15000); }
+  shutdown(): Promise<unknown> { return this.request("POST", "/shutdown", {}, 3000); }
   sessions(limit = 50): Promise<QualitySession[]> { return this.request("GET", `/sessions?limit=${limit}`); }
   session(id: string): Promise<SessionView> { return this.request("GET", `/sessions/${id}`); }
   create(p: string, adapter: string, isolation: string): Promise<SessionView> {

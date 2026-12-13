@@ -26,6 +26,8 @@ pub const PROVIDER_ID: &str = "sonarqube-ide";
 pub const ANALYZE_TOOL: &str = "analyze_file_list";
 pub const ANALYZE_PARAM: &str = "file_absolute_paths";
 pub const TOGGLE_TOOL: &str = "toggle_automatic_analysis";
+/// Token tanımlı değilken MCP Server'a verilen yer tutucu: yalnızca yerel IDE köprüsü analizi yapılır.
+pub const IDE_ONLY_TOKEN: &str = "qualityagent-ide-only";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -188,10 +190,16 @@ impl SonarIdeProvider {
             return Ok(p);
         }
         let key = root.map(workspace_repo);
-        if let Some(k) = &key
-            && let Some(p) = self.ports.lock().await.get(k).copied()
-        {
-            return Ok(p);
+        if let Some(k) = &key {
+            let cached = self.ports.lock().await.get(k).copied();
+            if let Some(p) = cached {
+                if discovery::is_alive(p).await {
+                    return Ok(p);
+                }
+                // Pencere kapandı/yeniden açıldı: port değişmiş olabilir. Eski MCP süreci eski porta
+                // bağlı başlatıldığı için o da atılır; aşağıda yeniden keşfedilir.
+                self.forget_port(p, Some(k)).await;
+            }
         }
         let found = discovery::discover().await;
         let ws = root.and_then(workspace_name);
@@ -230,11 +238,36 @@ impl SonarIdeProvider {
         Ok(port)
     }
 
+    /// Bir portu ve ona bağlı MCP istemcisini unutur (bir sonraki analizde yeniden keşif yapılır).
+    async fn forget_port(&self, port: u16, key: Option<&PathBuf>) {
+        {
+            let mut ports = self.ports.lock().await;
+            match key {
+                Some(k) => {
+                    ports.remove(k);
+                }
+                None => ports.retain(|_, p| *p != port),
+            }
+        }
+        if let Some(c) = self.clients.lock().await.remove(&port) {
+            let _ = c.cancel().await;
+        }
+    }
+
+    /// Analiz hata ile bittiyse bu workspace'in önbellekteki portunu bırakır.
+    async fn forget_workspace(&self, root: &Path) {
+        let k = workspace_repo(root);
+        let cached = self.ports.lock().await.get(&k).copied();
+        if let Some(p) = cached {
+            self.forget_port(p, Some(&k)).await;
+        }
+    }
+
     /// MCP server sürecini başlatır. Token yalnızca ortamdan okunur.
     pub async fn connect(&self, port: u16) -> Result<Client, ProviderError> {
-        let token = qa_ipc::secret(&self.cfg.token_env).ok_or_else(|| {
-            ProviderError::Config(format!("Sonar token {} not found in environment or OS credential store", self.cfg.token_env))
-        })?;
+        // Analiz yerel SonarQube for IDE köprüsünde yapılır; MCP Server yalnızca değişkenin varlığını
+        // ister (Phase 0, gerçek ortam). Token varsa (connected mode) o kullanılır.
+        let token = qa_ipc::secret(&self.cfg.token_env).unwrap_or_else(|| IDE_ONLY_TOKEN.to_owned());
         let env = self.cfg.env.clone();
         let cmd = tokio::process::Command::new(&self.cfg.command).configure(|c| {
             c.args(&self.cfg.args);
@@ -433,9 +466,6 @@ impl AnalyzerProvider for SonarIdeProvider {
     }
 
     async fn health(&self) -> ProviderHealth {
-        if qa_ipc::secret(&self.cfg.token_env).is_none() {
-            return ProviderHealth::Unhealthy { reason: format!("{} not set", self.cfg.token_env) };
-        }
         // Birden fazla pencere sağlıklıdır; doğru pencere analiz sırasında dosyayla seçilir.
         match self.cfg.ide_port {
             Some(_) => ProviderHealth::Healthy,
@@ -506,6 +536,10 @@ impl AnalyzerProvider for SonarIdeProvider {
         }
         let mut result = merge_results(&sub, self.cfg.assurance, parts, started);
         mark_ignored(&mut result, &ignored);
+        if !result.completed && self.cfg.ide_port.is_none() {
+            // Örn. "SonarQube for IDE availability check failed": bir sonraki turda doğru pencere yeniden aranır.
+            self.forget_workspace(&root).await;
+        }
         Ok(result)
     }
 

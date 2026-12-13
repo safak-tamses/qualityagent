@@ -354,6 +354,25 @@ async fn manual_validate_in_worktree_then_explicit_promote() {
 }
 
 #[tokio::test]
+async fn worktree_candidate_gets_agent_hooks_and_they_are_not_promoted() {
+    let e = env();
+    // qa-hook install claude-code, ana repo kökünde (izlenmiyor).
+    fs::create_dir_all(e.repo.path().join(".claude")).unwrap();
+    fs::write(e.repo.path().join(".claude/settings.json"), "{\"hooks\":{}}\n").unwrap();
+    let s = worktree_session(&e, "c15");
+    let cand = PathBuf::from(&s.candidate_root);
+    assert!(cand.join(".claude/settings.json").is_file(), "hooks must be copied into the candidate");
+    // Hook dosyası exclude'da: session diff'inde görünmez.
+    assert!(Git::new(&cand).run(&["check-ignore", "-q", ".claude/settings.json"]).is_ok());
+    fs::write(cand.join("ok.js"), "export const ok = true;\n").unwrap();
+    let r = e.orch.validate(&s.id, Trigger::Manual).await.unwrap();
+    assert_eq!(r.state, Some(SessionState::Passed));
+    let p = e.orch.promote(&s.id, &PromoteRequest::default()).await.unwrap();
+    assert_eq!(p.state, SessionState::Promoted);
+    assert_eq!(p.files, vec!["ok.js".to_owned()]);
+}
+
+#[tokio::test]
 async fn next_prompt_in_same_worktree_starts_new_session_from_promoted_state() {
     let e = env();
     let s = worktree_session(&e, "c14");
@@ -380,4 +399,23 @@ async fn cancel_reverts_snapshot_session() {
     assert_eq!(v.session.state, SessionState::Cancelled);
     assert!(!p.join("new.js").exists());
     assert!(v.candidate_patch.is_some());
+}
+
+#[tokio::test]
+async fn gate_switch_off_or_other_agent_lets_events_through_without_a_session() {
+    let e = env();
+    let p = e.repo.path();
+    fs::create_dir_all(p.join(".qualityagent")).unwrap();
+    // Kapalı: hiçbir agent oturum açmaz, yazdığı kod engellenmez.
+    fs::write(p.join(".qualityagent/gate.json"), r#"{"enabled":false,"agent":"claude"}"#).unwrap();
+    fs::write(p.join("bad.js"), "const x = eval(process.argv[2]);\n").unwrap();
+    let r = e.orch.handle_event(ev(adapters::CLAUDE_CODE, "sw1", p, EventType::TurnCompleted, serde_json::json!({}))).await.unwrap();
+    assert!(r.session_id.is_none());
+    assert!(matches!(r.directive, Directive::Allow { .. }));
+    // Açık ama Copilot seçili: Claude olayı yine geçer, Copilot olayı oturum açar.
+    fs::write(p.join(".qualityagent/gate.json"), r#"{"enabled":true,"agent":"copilot"}"#).unwrap();
+    let r = e.orch.handle_event(ev(adapters::CLAUDE_CODE, "sw2", p, EventType::PromptSubmitted, serde_json::json!({}))).await.unwrap();
+    assert!(r.session_id.is_none());
+    let r = e.orch.handle_event(ev(adapters::COPILOT_VSCODE, "sw3", p, EventType::PromptSubmitted, serde_json::json!({}))).await.unwrap();
+    assert!(r.session_id.is_some());
 }

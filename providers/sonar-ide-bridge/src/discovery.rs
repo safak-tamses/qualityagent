@@ -59,6 +59,11 @@ pub async fn accepts_file(port: u16, abs_path: &str, timeout: Duration) -> bool 
     tokio::time::timeout(timeout, fut).await.ok().flatten().unwrap_or(false)
 }
 
+/// Bu porttaki SonarQube for IDE köprüsü hâlâ yanıt veriyor mu? (Pencere kapanınca port boşalır.)
+pub async fn is_alive(port: u16) -> bool {
+    probe(port).await.is_some()
+}
+
 pub async fn discover() -> Vec<IdeInstance> {
     let mut set = tokio::task::JoinSet::new();
     for p in PORT_RANGE {

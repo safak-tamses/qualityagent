@@ -14,6 +14,7 @@ use std::path::Path;
 
 pub const CLAUDE_CODE: &str = "claude-code";
 pub const COPILOT_VSCODE: &str = "copilot-vscode";
+pub const COPILOT_CLI: &str = "copilot-cli";
 
 /// Dosya yazan araçlar (Claude Code ve VS Code/Copilot adları).
 const WRITE_TOOLS: &[&str] = &[
