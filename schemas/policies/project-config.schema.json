@@ -105,6 +105,18 @@
         "provider": null
       }
     },
+    "threatModel": {
+      "description": "Güvenlik açısından hassas değişikliklerde threat model güncellemesi (provider `threat-model`).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ThreatModelConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "validators": {
       "description": "Komut tabanlı doğrulayıcılar (build, test, harici araçlar).",
       "type": "array",
@@ -645,6 +657,38 @@
         }
       },
       "additionalProperties": false
+    },
+    "ThreatModelConfig": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "description": "Threat model belgesi (köke göre), ör. `docs/threat-model.md`.",
+          "type": "string"
+        },
+        "sensitivePaths": {
+          "description": "Bu dosyalardaki her değişiklik hassastır (glob), ör. `src/auth/**`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "sensitivePatterns": {
+          "description": "Eklenen satırlarda bu kalıplardan biri geçerse değişiklik hassastır (regex). Boşsa yerleşik\nkalıplar kullanılır (kimlik doğrulama, yetkilendirme, kripto, yeni endpoint, dosya/komut\nerişimi, deserialization).",
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "document"
+      ]
     },
     "ValidatorConfig": {
       "description": "`validators` girdisi: build, test ya da harici doğrulayıcı.",

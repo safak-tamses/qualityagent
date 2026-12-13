@@ -20,6 +20,7 @@ qa-provider-command.workspace = true
 qa-provider-coverage.workspace = true
 qa-provider-architecture.workspace = true
 qa-provider-api-compat.workspace = true
+qa-provider-threat-model.workspace = true
 qa-remediation.workspace = true
 qa-session.workspace = true
 qa-workspace.workspace = true

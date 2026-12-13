@@ -1,0 +1,23 @@
+[package]
+name = "qa-provider-threat-model"
+description = "Güvenlik açısından hassas değişikliklerde threat model belgesinin güncellenmesini zorunlu kılar."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+globset = "0.4"
+regex.workspace = true
+qa-domain.workspace = true
+qa-policy.workspace = true
+qa-provider.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

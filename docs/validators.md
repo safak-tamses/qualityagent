@@ -235,6 +235,25 @@ apiCompatibility:
 - Bilinçli bir kırıcı değişiklik için ya major sürümü artırın ya da onaylı bir waiver ekleyin.
 - Provider kimliği `api-compat`'tır; `specs` tanımlıysa zorunlu doğrulayıcılara eklenir.
 
+## 2d. Threat model (`threat-model`)
+
+Güvenlik açısından hassas bir değişiklikte threat model belgesi aynı değişiklikte güncellenmelidir.
+Güncellenmemişse agent'a tetikleyen satırlar ve STRIDE kontrol listesiyle bir görev döner; coding agent
+threat modeling'i aynı düzeltme döngüsünde yapar, kararı gate verir.
+
+```yaml
+threatModel:
+  document: docs/threat-model.md
+  sensitivePaths: ["src/auth/**", "src/payments/**"]   # bu dosyalardaki her değişiklik hassastır
+  # sensitivePatterns: ["(?i)\\bjwt\\b"]            # verilmezse yerleşik kalıplar
+```
+
+- Yerleşik kalıplar yalnızca **eklenen satırlarda** aranır: kimlik doğrulama, yetkilendirme, kripto,
+  yeni endpoint (Express, Flask, Spring, ASP.NET, Go `HandleFunc`), komut/dosya erişimi,
+  deserialization, CORS ve güvenlik başlıkları.
+- Belge bu değişiklikte satır eklenerek güncellendiyse bulgu yoktur.
+- Bulgu proje kapsamlıdır ve engeller; bilinçli bir istisna waiver ile kabul edilebilir.
+
 ## 3. Bağımlılıklar: SCA ve SBOM
 
 ### `sca` doğrulayıcısı

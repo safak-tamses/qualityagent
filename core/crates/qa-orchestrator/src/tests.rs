@@ -1012,3 +1012,28 @@ async fn removing_an_endpoint_is_blocked_unless_the_major_version_changes() {
     let r = stop(&e, adapters::CLAUDE_CODE, "api1", &cand).await;
     assert_eq!(r.decision.unwrap().outcome, GateOutcome::Pass);
 }
+
+// ---------------------------------------------------------------- threat model
+
+const TM_CONFIG: &str = "threatModel:\n  document: docs/threat-model.md\n";
+
+#[tokio::test]
+async fn sensitive_change_is_sent_back_until_the_threat_model_is_updated() {
+    let e = env_with(Some(TM_CONFIG), true);
+    let p = e.repo.path();
+    fs::create_dir_all(p.join("docs")).unwrap();
+    fs::write(p.join("docs/threat-model.md"), "# Threat model\n").unwrap();
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "tm"]);
+    let s = worktree_session(&e, "tm1");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::write(cand.join("admin.js"), "app.post('/admin/reset', (req, res) => res.send('ok'));\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "tm1", &cand).await;
+    let Directive::Continue { reason } = &r.directive else { panic!("{:?}", r.directive) };
+    assert!(reason.contains("threat-model:not-updated") && reason.contains("new entry point"), "{reason}");
+
+    fs::write(cand.join("docs/threat-model.md"), "# Threat model\n\n## Admin reset endpoint\nSpoofing: admin session required.\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "tm1", &cand).await;
+    let d = r.decision.unwrap();
+    assert_eq!(d.outcome, GateOutcome::Pass, "{:?}", d.reasons);
+}

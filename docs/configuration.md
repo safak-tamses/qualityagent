@@ -170,6 +170,11 @@ Katman ve bağımlılık kuralları (`rules`: `name`, `from`, `forbid`, `allow`,
 API sözleşmelerinde geriye uyumluluk (`specs`, `allowMajorVersionBump`). Ayrıntılar:
 [validators.md §2c](validators.md#2c-api-uyumluluğu-api-compat).
 
+### `threatModel`
+
+Hassas değişikliklerde threat model güncellemesi (`document`, `sensitivePaths`, `sensitivePatterns`).
+Ayrıntılar: [validators.md §2d](validators.md#2d-threat-model-threat-model).
+
 ### `exclusions`
 
 Analiz ve gate dışında tutulacak glob'lar. Varsayılan: `**/generated/**`, `**/build/**`,

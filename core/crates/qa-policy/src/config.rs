@@ -179,6 +179,24 @@ pub struct ProjectConfig {
     /// API sözleşmelerinde geriye uyumluluk (provider `api-compat`).
     #[serde(default)]
     pub api_compatibility: Option<ApiCompatConfig>,
+    /// Güvenlik açısından hassas değişikliklerde threat model güncellemesi (provider `threat-model`).
+    #[serde(default)]
+    pub threat_model: Option<ThreatModelConfig>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ThreatModelConfig {
+    /// Threat model belgesi (köke göre), ör. `docs/threat-model.md`.
+    pub document: String,
+    /// Bu dosyalardaki her değişiklik hassastır (glob), ör. `src/auth/**`.
+    #[serde(default)]
+    pub sensitive_paths: Vec<String>,
+    /// Eklenen satırlarda bu kalıplardan biri geçerse değişiklik hassastır (regex). Boşsa yerleşik
+    /// kalıplar kullanılır (kimlik doğrulama, yetkilendirme, kripto, yeni endpoint, dosya/komut
+    /// erişimi, deserialization).
+    #[serde(default)]
+    pub sensitive_patterns: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

@@ -435,6 +435,9 @@ pub fn with_validators(base: &ProviderRegistry, cfg: &ProjectConfig, timeout: st
     if let Some(a) = cfg.api_compatibility.as_ref().filter(|a| !a.specs.is_empty()) {
         reg.register(qa_provider_api_compat::build(a));
     }
+    if let Some(t) = &cfg.threat_model {
+        reg.register(qa_provider_threat_model::build(t));
+    }
     reg
 }
 
