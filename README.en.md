@@ -265,7 +265,7 @@ Cline. These tests uncovered three fail-open gaps, all of which are closed. Evid
 
 ```mermaid
 flowchart LR
-    F0["Phase 0<br/>Contracts and<br/>validation"]:::done --> F1["Phase 1<br/>Core<br/>foundation"]:::done --> F2["Phase 2<br/>Sonar-first<br/>MVP"]:::done --> F3["Phase 3<br/>Agent and IDE<br/>adapters"]:::done --> F4["Phase 4<br/>Quality<br/>agents"]:::done --> F5["Phase 5<br/>Security &<br/>enterprise"]:::done --> F6["Phase 6<br/>Test, architecture,<br/>operations"]:::todo --> F7["Phase 7<br/>Enterprise<br/>control plane"]:::todo --> F8["Phase 8<br/>Agent SDK and<br/>ecosystem"]:::todo --> F9["Phase 9<br/>Lifecycle<br/>governance"]:::todo
+    F0["Phase 0<br/>Contracts and<br/>validation"]:::done --> F1["Phase 1<br/>Core<br/>foundation"]:::done --> F2["Phase 2<br/>Sonar-first<br/>MVP"]:::done --> F3["Phase 3<br/>Agent and IDE<br/>adapters"]:::done --> F4["Phase 4<br/>Quality<br/>agents"]:::done --> F5["Phase 5<br/>Security &<br/>enterprise"]:::done --> F6["Phase 6<br/>Test, architecture,<br/>operations"]:::done --> F7["Phase 7<br/>Enterprise<br/>control plane"]:::todo --> F8["Phase 8<br/>Agent SDK and<br/>ecosystem"]:::todo --> F9["Phase 9<br/>Lifecycle<br/>governance"]:::todo
 
     classDef done fill:#2da44e,color:#fff,stroke:#2da44e
     classDef active fill:#bf8700,color:#fff,stroke:#bf8700
@@ -278,7 +278,7 @@ flowchart LR
 | 3 | Coding agent and IDE adapters (Claude, Copilot, Cursor ⚠, ACP, MCP, VS Code, IntelliJ, Managed Runtime) | ✅ Done (Cursor and ACP pending real-environment verification) |
 | 4 | Multiple validators: secret detection ✅, SAST ✅, parallel validators ✅, finding correlation ✅, policy profiles ✅, build/lint/tests ✅, changed-line coverage ✅, SCA + SBOM ✅, architecture rules ✅, API compatibility ✅ | ✅ Done |
 | 5 | Security and enterprise: SAST ✅, Fortify/DAST (SARIF) ✅, container/IaC (Trivy) ✅, SBOM ✅, threat model gate ✅, waiver approver RBAC ✅, Vault ✅, compliance evidence ✅ | ✅ Done |
-| 6 | Test, architecture and operations intelligence | ⚪ |
+| 6 | Testing, architecture and operations: test requirement, regression selection, impact graph, performance, migrations, SLO/runbook | ✅ Done |
 | 7 | Enterprise control plane: multi-tenant management, web console, policy rollout, private registry | ⚪ |
 | 8 | Agent SDK, Provider SDK, signed plugins, registry | ⚪ |
 | 9 | From prompt to production: PR/merge gate ✅ ([ci.md](docs/ci.md)), release readiness, provenance | 🟡 |

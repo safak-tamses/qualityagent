@@ -1060,3 +1060,31 @@ async fn destructive_migration_is_sent_back_with_the_safe_alternative() {
     let d = r.decision.unwrap();
     assert_eq!(d.outcome, GateOutcome::Pass, "{:?}", d.reasons);
 }
+
+// ---------------------------------------------------------------- test requirement and operations
+
+#[tokio::test]
+async fn untested_change_and_undocumented_env_var_are_sent_back() {
+    let e = env_with(Some("testRequirement:\n  sources: [\"src/**/*.js\"]\noperations:\n  runbook: docs/runbook.md\n"), true);
+    let p = e.repo.path();
+    fs::create_dir_all(p.join("docs")).unwrap();
+    fs::write(p.join("docs/runbook.md"), "# Runbook\n").unwrap();
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "runbook"]);
+    let s = worktree_session(&e, "tr1");
+    let cand = PathBuf::from(&s.candidate_root);
+    fs::create_dir_all(cand.join("src")).unwrap();
+    fs::write(cand.join("src/mailer.js"), "export const host = () => process.env.SMTP_HOST;\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "tr1", &cand).await;
+    let Directive::Continue { reason } = &r.directive else { panic!("{:?}", r.directive) };
+    assert!(
+        reason.contains("test-required:no-test") && reason.contains("operations:env-undocumented") && reason.contains("SMTP_HOST"),
+        "{reason}"
+    );
+
+    fs::write(cand.join("src/mailer.test.js"), "import { host } from './mailer';\n").unwrap();
+    fs::write(cand.join("docs/runbook.md"), "# Runbook\n\n- `SMTP_HOST`: mail relay host\n").unwrap();
+    let r = stop(&e, adapters::CLAUDE_CODE, "tr1", &cand).await;
+    let d = r.decision.unwrap();
+    assert_eq!(d.outcome, GateOutcome::Pass, "{:?}", d.reasons);
+}

@@ -1,0 +1,22 @@
+[package]
+name = "qa-provider-operations"
+description = "Operasyonel hazırlık: yeni ortam değişkenleri, endpoint'ler ve iş yükleri için runbook ve SLO kapsamı."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+regex.workspace = true
+qa-domain.workspace = true
+qa-policy.workspace = true
+qa-provider.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

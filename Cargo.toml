@@ -35,6 +35,8 @@ members = [
     "providers/threat-model",
     "providers/migrations",
     "providers/performance",
+    "providers/operations",
+    "providers/test-required",
     "core/crates/qa-impact",
     "tools/qa-spike",
 ]
@@ -72,6 +74,8 @@ qa-provider-iac = { path = "providers/iac" }
 qa-provider-threat-model = { path = "providers/threat-model" }
 qa-provider-migrations = { path = "providers/migrations" }
 qa-provider-performance = { path = "providers/performance" }
+qa-provider-operations = { path = "providers/operations" }
+qa-provider-test-required = { path = "providers/test-required" }
 qa-impact = { path = "core/crates/qa-impact" }
 qa-llm-gateway = { path = "adapters/llm-gateway" }
 

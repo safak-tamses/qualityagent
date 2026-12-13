@@ -188,6 +188,34 @@ pub struct ProjectConfig {
     /// Performans bütçeleri ve regresyon eşikleri (provider `performance`).
     #[serde(default)]
     pub performance: Option<PerformanceConfig>,
+    /// Operasyonel hazırlık: runbook ve SLO kapsamı (provider `operations`).
+    #[serde(default)]
+    pub operations: Option<OperationsConfig>,
+    /// Değişen kaynak koda dokunan bir test zorunluluğu (provider `test-required`).
+    #[serde(default)]
+    pub test_requirement: Option<TestRequirementConfig>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OperationsConfig {
+    /// Runbook (köke göre). Yeni ortam değişkenleri burada geçmeli; yeni bir iş yükü eklenince
+    /// aynı değişiklikte güncellenmeli.
+    #[serde(default)]
+    pub runbook: Option<String>,
+    /// SLO tanımları (ör. OpenSLO YAML). Yeni bir HTTP endpoint'in yolu burada geçmeli.
+    #[serde(default)]
+    pub slo: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TestRequirementConfig {
+    /// Test gerektiren kaynak dosyalar (glob), ör. `src/**/*.ts`.
+    pub sources: Vec<String>,
+    /// Test dosyaları (glob). Boşsa yaygın düzenler (`*.test.*`, `test_*.py`, `*_test.go`, `*Test.java`…).
+    #[serde(default)]
+    pub tests: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

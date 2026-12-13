@@ -338,6 +338,40 @@ performance:
 - Ölçümler gürültülüdür: aynı makinede ve yeterli tekrarla çalıştırın, eşiği gürültünün üstünde
   tutun.
 
+## 2g. Test zorunluluğu (`test-required`)
+
+```yaml
+testRequirement:
+  sources: ["src/**/*.ts"]
+  # tests: ["**/*.spec.ts"]   # verilmezse yaygın test dosyası düzenleri
+```
+
+Değişen her kaynak dosyaya import grafiğinde doğrudan ya da dolaylı bağımlı en az bir test dosyası
+olmalıdır (bkz. [regresyon seçimi](#regresyon-seçimi-affectedtests-ve-changedfiles)). Yoksa
+`test-required:no-test` bulgusu agent'tan test yazmasını ister. Bu kural test ağının varlığını
+zorlar; testlerin geçmesini `validators`, değişen satırların kapsanmasını `coverage` denetler.
+Testi olmayan eski bir dosyaya dokunmak da test ister: kod tabanı değiştikçe test ağı büyür.
+
+Entegrasyon, sözleşme ve E2E testleri ayrı doğrulayıcı komutlarıdır (ör. Playwright,
+Pact `can-i-deploy`, Testcontainers ile çalışan bir test hedefi); başarısızlıkları aynı düzeltme
+döngüsüne girer. API sözleşmesinin kırılmasını `api-compat` yakalar.
+
+## 2h. Operasyonel hazırlık (`operations`)
+
+```yaml
+operations:
+  runbook: docs/runbook.md
+  slo: slo/openslo.yaml
+```
+
+| Kural | Ne zaman |
+|---|---|
+| `operations:env-undocumented` | Eklenen satır yeni bir ortam değişkeni okuyor (Node, Python, Java, Go, Rust, .NET, Ruby) ve adı runbook'ta geçmiyor |
+| `operations:endpoint-without-slo` | Yeni bir HTTP endpoint (Express, Flask/FastAPI, Spring, Go, Gin, ASP.NET) ve yolu SLO dosyasında geçmiyor |
+| `operations:runbook-not-updated` | Yeni bir Kubernetes iş yükü (`Deployment`, `StatefulSet`, `DaemonSet`, `CronJob`, `Job`) ve runbook aynı değişiklikte güncellenmemiş |
+
+Denetimler belgenin doğruluğunu değil varlığını zorlar; içerik kod incelemesinin konusudur.
+
 ## 3. Bağımlılıklar: SCA ve SBOM
 
 ### `sca` doğrulayıcısı

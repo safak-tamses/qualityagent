@@ -1401,10 +1401,12 @@ dependencies = [
  "qa-provider-command",
  "qa-provider-coverage",
  "qa-provider-migrations",
+ "qa-provider-operations",
  "qa-provider-performance",
  "qa-provider-sast",
  "qa-provider-sca",
  "qa-provider-secrets",
+ "qa-provider-test-required",
  "qa-provider-threat-model",
  "qa-remediation",
  "qa-session",
@@ -1540,6 +1542,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "qa-provider-operations"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "qa-domain",
+ "qa-policy",
+ "qa-provider",
+ "regex",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "qa-provider-performance"
 version = "0.1.0"
 dependencies = [
@@ -1607,6 +1622,20 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "qa-provider-test-required"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "globset",
+ "qa-domain",
+ "qa-impact",
+ "qa-policy",
+ "qa-provider",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

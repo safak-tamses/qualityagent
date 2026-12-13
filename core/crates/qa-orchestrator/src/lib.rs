@@ -444,6 +444,12 @@ pub fn with_validators(base: &ProviderRegistry, cfg: &ProjectConfig, timeout: st
     if let Some(p) = &cfg.performance {
         reg.register(Arc::new(qa_provider_performance::PerformanceProvider::new(p.clone()).with_timeout(timeout)));
     }
+    if let Some(o) = cfg.operations.as_ref().filter(|o| o.runbook.is_some() || o.slo.is_some()) {
+        reg.register(Arc::new(qa_provider_operations::OperationsProvider::new(o.clone())));
+    }
+    if let Some(t) = cfg.test_requirement.as_ref().filter(|t| !t.sources.is_empty()) {
+        reg.register(qa_provider_test_required::build(t));
+    }
     reg
 }
 

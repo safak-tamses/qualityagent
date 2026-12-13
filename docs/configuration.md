@@ -185,6 +185,16 @@ Ayrıntılar: [validators.md §2e](validators.md#2e-veritabanı-migrationları-m
 Performans bütçeleri ve referansa göre regresyon eşikleri (`command`, `report`, `baseline`, `metrics`).
 Ayrıntılar: [validators.md §2f](validators.md#2f-performans-performance).
 
+### `testRequirement`
+
+Değişen kaynak dosyalar için test zorunluluğu (`sources`, `tests`).
+Ayrıntılar: [validators.md §2g](validators.md#2g-test-zorunluluğu-test-required).
+
+### `operations`
+
+Runbook ve SLO kapsamı (`runbook`, `slo`).
+Ayrıntılar: [validators.md §2h](validators.md#2h-operasyonel-hazırlık-operations).
+
 ### `exclusions`
 
 Analiz ve gate dışında tutulacak glob'lar. Varsayılan: `**/generated/**`, `**/build/**`,

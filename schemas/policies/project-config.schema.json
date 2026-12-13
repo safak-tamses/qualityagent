@@ -86,6 +86,18 @@
       ],
       "default": null
     },
+    "operations": {
+      "description": "Operasyonel hazırlık: runbook ve SLO kapsamı (provider `operations`).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OperationsConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "performance": {
       "description": "Performans bütçeleri ve regresyon eşikleri (provider `performance`).",
       "anyOf": [
@@ -128,6 +140,18 @@
         "minimumAssurance": null,
         "provider": null
       }
+    },
+    "testRequirement": {
+      "description": "Değişen kaynak koda dokunan bir test zorunluluğu (provider `test-required`).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TestRequirementConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "threatModel": {
       "description": "Güvenlik açısından hassas değişikliklerde threat model güncellemesi (provider `threat-model`).",
@@ -568,6 +592,28 @@
         "ZERO_ISSUES_IN_TOUCHED_FILES"
       ]
     },
+    "OperationsConfig": {
+      "type": "object",
+      "properties": {
+        "runbook": {
+          "description": "Runbook (köke göre). Yeni ortam değişkenleri burada geçmeli; yeni bir iş yükü eklenince\naynı değişiklikte güncellenmeli.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "slo": {
+          "description": "SLO tanımları (ör. OpenSLO YAML). Yeni bir HTTP endpoint'in yolu burada geçmeli.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
     "PerformanceConfig": {
       "type": "object",
       "properties": {
@@ -807,6 +853,30 @@
         "postgres",
         "mysql",
         "generic"
+      ]
+    },
+    "TestRequirementConfig": {
+      "type": "object",
+      "properties": {
+        "sources": {
+          "description": "Test gerektiren kaynak dosyalar (glob), ör. `src/**/*.ts`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tests": {
+          "description": "Test dosyaları (glob). Boşsa yaygın düzenler (`*.test.*`, `test_*.py`, `*_test.go`, `*Test.java`…).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sources"
       ]
     },
     "ThreatModelConfig": {
