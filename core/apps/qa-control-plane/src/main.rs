@@ -9,6 +9,7 @@
 //!   olarak eklenir.
 //! - Yönetici işlemleri control plane'in kendi audit kaydına yazılır.
 
+mod db;
 mod store;
 
 use anyhow::Result;
@@ -22,7 +23,6 @@ use clap::{Parser, Subcommand};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 use store::{Principal, Rollout, Store};
 
@@ -31,9 +31,9 @@ const CONSOLE: &str = include_str!("console.html");
 #[derive(Parser)]
 #[command(name = "qualityagent-control-plane", version, about = "QualityAgent control plane")]
 struct Cli {
-    /// SQLite veritabanı.
+    /// SQLite dosyası ya da PostgreSQL bağlantı adresi (`postgres://user@host/db`).
     #[arg(long, env = "QUALITYAGENT_CP_DB", default_value = "qualityagent-cp.db", global = true)]
-    db: PathBuf,
+    db: String,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -69,6 +69,15 @@ impl From<anyhow::Error> for ApiError {
 
 type ApiResult<T> = Result<T, ApiError>;
 
+/// Depo çağrıları bloklayıcıdır (SQLite, eşzamanlı PostgreSQL istemcisi): ayrı iş parçacığında.
+async fn blocking<T: Send + 'static>(st: &AppState, f: impl FnOnce(&Store) -> Result<T> + Send + 'static) -> ApiResult<T> {
+    let st = st.clone();
+    tokio::task::spawn_blocking(move || f(&st))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(ApiError::from)
+}
+
 fn admin(p: &Principal) -> ApiResult<()> {
     if p.is_admin() { Ok(()) } else { Err(ApiError(StatusCode::FORBIDDEN, "this needs an admin token".into())) }
 }
@@ -76,12 +85,16 @@ fn admin(p: &Principal) -> ApiResult<()> {
 async fn auth(State(st): State<AppState>, mut req: Request, next: Next) -> Response {
     let token =
         req.headers().get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).map(str::to_owned);
-    match token.map(|t| st.authenticate(&t)) {
+    let found = match token {
+        Some(t) => Some(blocking(&st, move |s| s.authenticate(&t)).await),
+        None => None,
+    };
+    match found {
         Some(Ok(Some(p))) => {
             req.extensions_mut().insert(p);
             next.run(req).await
         }
-        Some(Err(e)) => ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Some(Err(e)) => ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.1).into_response(),
         _ => ApiError(StatusCode::UNAUTHORIZED, "missing or invalid bearer token".into()).into_response(),
     }
 }
@@ -112,7 +125,7 @@ async fn me(Extension(p): Extension<Principal>) -> Json<Value> {
 }
 
 async fn ingest(State(st): State<AppState>, Extension(p): Extension<Principal>, Json(doc): Json<Value>) -> ApiResult<Json<Value>> {
-    let (s, d) = st.ingest(&p, &doc)?;
+    let (s, d) = blocking(&st, move |x| x.ingest(&p, &doc)).await?;
     Ok(Json(json!({"sessions": s, "decisions": d})))
 }
 
@@ -123,7 +136,7 @@ struct PolicyQuery {
 }
 
 async fn policy(State(st): State<AppState>, Extension(p): Extension<Principal>, Query(q): Query<PolicyQuery>) -> ApiResult<Response> {
-    let Some((v, text)) = st.effective_policy(&p, &q.repo)? else {
+    let Some((v, text)) = blocking(&st, move |x| x.effective_policy(&p, &q.repo)).await? else {
         return Err(ApiError(StatusCode::NOT_FOUND, "no policy has been rolled out".into()));
     };
     let mut h = HeaderMap::new();
@@ -146,15 +159,13 @@ fn thirty() -> i64 {
 }
 
 async fn dashboard(State(st): State<AppState>, Extension(p): Extension<Principal>, Query(q): Query<DashQuery>) -> ApiResult<Json<Value>> {
-    let since = (time::OffsetDateTime::now_utc() - time::Duration::days(q.days.clamp(1, 3650)))
-        .format(&time::format_description::well_known::Rfc3339)
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(st.dashboard(&p, &since)?))
+    let since = qa_domain::Timestamp::from_datetime(time::OffsetDateTime::now_utc() - time::Duration::days(q.days.clamp(1, 3650))).0;
+    Ok(Json(blocking(&st, move |x| x.dashboard(&p, &since)).await?))
 }
 
 async fn teams(State(st): State<AppState>, Extension(p): Extension<Principal>) -> ApiResult<Json<Value>> {
     admin(&p)?;
-    Ok(Json(json!(st.teams(&p.tenant)?)))
+    Ok(Json(json!(blocking(&st, move |x| x.teams(&p.tenant)).await?)))
 }
 
 async fn team_token(
@@ -163,37 +174,40 @@ async fn team_token(
     UrlPath(team): UrlPath<String>,
 ) -> ApiResult<Json<Value>> {
     admin(&p)?;
-    Ok(Json(json!({"team": team, "token": st.team_token(&p, &team)?})))
+    let t = team.clone();
+    let token = blocking(&st, move |x| x.team_token(&p, &t)).await?;
+    Ok(Json(json!({"team": team, "token": token})))
 }
 
 async fn revoke(State(st): State<AppState>, Extension(p): Extension<Principal>, UrlPath(team): UrlPath<String>) -> ApiResult<Json<Value>> {
     admin(&p)?;
-    Ok(Json(json!({"revoked": st.revoke_team_tokens(&p, &team)?})))
+    Ok(Json(json!({"revoked": blocking(&st, move |x| x.revoke_team_tokens(&p, &team)).await?})))
 }
 
 async fn policies(State(st): State<AppState>, Extension(p): Extension<Principal>) -> ApiResult<Json<Value>> {
     admin(&p)?;
-    Ok(Json(json!(st.policy_versions(&p.tenant)?)))
+    Ok(Json(json!(blocking(&st, move |x| x.policy_versions(&p.tenant)).await?)))
 }
 
 async fn put_policy(State(st): State<AppState>, Extension(p): Extension<Principal>, body: String) -> ApiResult<Json<Value>> {
     admin(&p)?;
-    Ok(Json(json!({"version": st.put_policy(&p, &body)?})))
+    Ok(Json(json!({"version": blocking(&st, move |x| x.put_policy(&p, &body)).await?})))
 }
 
 async fn rollout(State(st): State<AppState>, Extension(p): Extension<Principal>) -> ApiResult<Json<Rollout>> {
     admin(&p)?;
-    Ok(Json(st.rollout(&p.tenant)?))
+    Ok(Json(blocking(&st, move |x| x.rollout(&p.tenant)).await?))
 }
 
 async fn set_rollout(State(st): State<AppState>, Extension(p): Extension<Principal>, Json(r): Json<Rollout>) -> ApiResult<Json<Rollout>> {
     admin(&p)?;
-    st.set_rollout(&p, &r)?;
+    let r2 = r.clone();
+    blocking(&st, move |x| x.set_rollout(&p, &r2)).await?;
     Ok(Json(r))
 }
 
 async fn agents(State(st): State<AppState>, Extension(p): Extension<Principal>) -> ApiResult<Json<BTreeMap<String, Option<String>>>> {
-    Ok(Json(st.agents(&p.tenant)?))
+    Ok(Json(blocking(&st, move |x| x.agents(&p.tenant)).await?))
 }
 
 async fn set_agents(
@@ -202,31 +216,37 @@ async fn set_agents(
     Json(a): Json<BTreeMap<String, Option<String>>>,
 ) -> ApiResult<Json<Value>> {
     admin(&p)?;
-    st.set_agents(&p, &a)?;
-    Ok(Json(json!({"agents": a.len()})))
+    let n = a.len();
+    blocking(&st, move |x| x.set_agents(&p, &a)).await?;
+    Ok(Json(json!({"agents": n})))
 }
 
 async fn audit(State(st): State<AppState>, Extension(p): Extension<Principal>) -> ApiResult<Json<Value>> {
     admin(&p)?;
-    Ok(Json(json!(st.audit_log(&p.tenant, 200)?)))
+    Ok(Json(json!(blocking(&st, move |x| x.audit_log(&p.tenant, 200)).await?)))
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
     let cli = Cli::parse();
+    // PostgreSQL istemcisi eşzamanlıdır: depo async bağlam dışında açılır.
     let st = Arc::new(Store::open(&cli.db)?);
+    let shown = if cli.db.starts_with("postgres") { "PostgreSQL".to_owned() } else { cli.db.clone() };
     match cli.cmd {
         Cmd::Serve { listen } => {
-            let l = tokio::net::TcpListener::bind(&listen).await?;
-            tracing::info!("control plane listening on http://{listen} (database {})", cli.db.display());
-            axum::serve(l, app(st))
-                .with_graceful_shutdown(async {
-                    tokio::signal::ctrl_c().await.ok();
-                })
-                .await?;
+            let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+            rt.block_on(async move {
+                let l = tokio::net::TcpListener::bind(&listen).await?;
+                tracing::info!("control plane listening on http://{listen} (database {shown}, {})", st.backend());
+                axum::serve(l, app(st))
+                    .with_graceful_shutdown(async {
+                        tokio::signal::ctrl_c().await.ok();
+                    })
+                    .await?;
+                anyhow::Ok(())
+            })?;
         }
         Cmd::CreateTenant { name } => {
             let (id, token) = st.create_tenant(&name)?;

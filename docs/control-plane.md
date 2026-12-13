@@ -117,6 +117,21 @@ joker karakterdir. Liste boşsa her agent kabul edilir.
 
 ## Depolama
 
-Varsayılan depo SQLite'tır (WAL kipinde). Tek bir sunucu için yeterlidir: yedekleme
-`sqlite3 cp.db ".backup cp-backup.db"` ile yapılır. Birden çok sunucu ya da yüksek erişilebilirlik
-için PostgreSQL desteği bkz. [owner-actions.md](owner-actions.md).
+`--db` (ya da `QUALITYAGENT_CP_DB`) bir dosya yoluysa SQLite, `postgres://` adresiyse PostgreSQL
+kullanılır. Şema açılışta oluşturulur. İki depo aynı SQL'i çalıştırır ve aynı test senaryosundan
+geçer.
+
+| | SQLite (varsayılan) | PostgreSQL |
+|---|---|---|
+| Ne zaman | Tek sunucu | Birden çok sunucu, yüksek erişilebilirlik, kurum yedekleme düzeni |
+| Ayar | `--db /var/lib/qualityagent/cp.db` | `--db postgres://qa@db.internal:5432/qualityagent` |
+| Yedek | `sqlite3 cp.db ".backup cp-backup.db"` | `pg_dump` / kurumun PITR düzeni |
+
+PostgreSQL bağlantısında TLS yerleşik değildir: `sslmode=require` reddedilir. Bağlantıyı yerel
+socket, TLS sonlandıran bir sidecar (ör. Cloud SQL Auth Proxy, pgbouncer) ya da özel ağ üzerinden
+kurun. Parola adreste yer alıyorsa adresi ortam değişkeniyle ya da secret yöneticisiyle verin.
+
+Zamanlar sabit genişlikli UTC olarak saklanır (`2026-12-13T09:05:01.500000000Z`); sorgular onları
+metin olarak sıralar.
+
+PostgreSQL senaryo testi: `QUALITYAGENT_CP_TEST_POSTGRES=postgres://… cargo test -p qa-control-plane`.

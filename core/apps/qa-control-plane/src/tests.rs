@@ -31,10 +31,30 @@ const POLICY_V1: &str = "name: acme\nversion: '1'\npolicy:\n  maxRepairLoops: 3\
 const POLICY_V2: &str = "name: acme\nversion: '2'\npolicy:\n  maxRepairLoops: 5\n";
 
 #[tokio::test]
-async fn tenants_teams_evidence_policy_rollout_and_agents() {
-    let st = Arc::new(Store::in_memory().unwrap());
-    let (tenant, admin_token) = st.create_tenant("acme").unwrap();
-    let (_, other_admin) = st.create_tenant("globex").unwrap();
+async fn api_scenario_on_sqlite() {
+    scenario(Arc::new(Store::in_memory().unwrap())).await;
+}
+
+/// `QUALITYAGENT_CP_TEST_POSTGRES=postgres://…` verilirse aynı senaryo PostgreSQL'de çalışır.
+#[tokio::test(flavor = "multi_thread")]
+async fn api_scenario_on_postgres() {
+    let Ok(url) = std::env::var("QUALITYAGENT_CP_TEST_POSTGRES") else {
+        eprintln!("skipped: QUALITYAGENT_CP_TEST_POSTGRES is not set");
+        return;
+    };
+    let st = tokio::task::spawn_blocking(move || Store::open(&url)).await.unwrap().unwrap();
+    assert_eq!(st.backend(), "postgres");
+    scenario(Arc::new(st)).await;
+}
+
+async fn scenario(st: Arc<Store>) {
+    let suffix = hex::encode(rand::random::<[u8; 4]>());
+    let st2 = st.clone();
+    let ((tenant, admin_token), (_, other_admin)) = tokio::task::spawn_blocking(move || {
+        (st2.create_tenant(&format!("acme-{suffix}")).unwrap(), st2.create_tenant(&format!("globex-{suffix}")).unwrap())
+    })
+    .await
+    .unwrap();
     let app = app(st.clone());
 
     assert_eq!(call(&app, "GET", "/v1/me", None, None).await.0, StatusCode::UNAUTHORIZED);
@@ -71,7 +91,10 @@ async fn tenants_teams_evidence_policy_rollout_and_agents() {
     let (_, _, b) = call(&app, "GET", "/v1/dashboard?days=7", Some(&admin_token), None).await;
     let d: Value = serde_json::from_str(&b).unwrap();
     let t = &d["teams"][0];
-    assert_eq!((t["team"].as_str(), t["sessions"].as_i64(), t["promoted"].as_i64(), t["caughtSessions"].as_i64()), (Some("payments"), Some(2), Some(2), Some(1)));
+    assert_eq!(
+        (t["team"].as_str(), t["sessions"].as_i64(), t["promoted"].as_i64(), t["caughtSessions"].as_i64()),
+        (Some("payments"), Some(2), Some(2), Some(1))
+    );
     assert_eq!(t["autoFixRate"], 1.0);
     assert_eq!(t["topRules"][0]["rule"], "javascript:S1523");
     // Başka kiracının yöneticisi bu verileri görmez.
