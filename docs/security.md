@@ -170,3 +170,28 @@ flowchart LR
 
 Güvenlik açıklarını herkese açık issue olarak değil, depo sahibine GitHub üzerinden özel
 güvenlik bildirimi (**Security → Report a vulnerability**) ile iletin.
+
+## Compliance kanıt paketi
+
+```bash
+qualityagent evidence export --days 90 --repo . -o evidence.json
+qualityagent evidence verify evidence.json
+```
+
+Belge bir dönemdeki bütün agent oturumlarını ve gate kararlarını (sonuç, gerekçe, engelleyen
+bulgular), etkin policy'yi ve kurum policy'sinin adını, sürümünü ve SHA-256'sını içerir. Üç kontrol
+ifadesi kanıtıyla birlikte değerlendirilir:
+
+| Kontrol | İfade | Kanıt |
+|---|---|---|
+| QA-1 | Agent'ın her değişikliği ana çalışma alanına geçmeden önce doğrulandı | Promote edilen her oturumun son kararı PASS ya da WAIVED; aksi oturumlar listelenir ve kontrol `violated` olur |
+| QA-2 | Doğrulamadan geçmeyen değişiklik promote edilmedi | Karar sayıları ve sonuç dağılımı |
+| QA-3 | İstisnalar açık, süreli ve taban sürümden okunan waiver'lardı | WAIVED ile promote edilen oturumlar |
+
+- **Bütünlük:** içeriğin kanonik JSON'unun (sıralı anahtarlar) SHA-256 özeti. `QUALITYAGENT_EVIDENCE_KEY`
+  secret'ı varsa (ortam, anahtar zinciri ya da Vault) HMAC-SHA256 ile de imzalanır. `verify` her iki
+  değeri yeniden hesaplar; tek bir alanın değişmesi doğrulamayı bozar.
+- Özet tek başına değişikliği değil yalnızca bozulmayı gösterir: belgeyi değiştiren biri özeti de
+  yeniden hesaplayabilir. Denetim için HMAC anahtarını yalnızca kanıtı üreten sistemde ve denetçide
+  tutun ya da belgeyi değiştirilemez bir depoya (WORM) yazın.
+

@@ -12,6 +12,7 @@ mod acp;
 mod ci;
 mod client;
 mod doctor;
+mod evidence;
 mod mcp;
 mod metrics;
 mod policy_cmd;
@@ -151,6 +152,9 @@ enum Cmd {
         #[arg(long, default_value_t = 30)]
         days: u32,
     },
+    /// Compliance kanıt paketi: oturumlar, gate kararları, policy ve kontrol ifadeleri (SHA-256 / HMAC).
+    #[command(subcommand)]
+    Evidence(EvidenceCmd),
     /// Lockfile'lardan CycloneDX 1.5 SBOM üretir (dış araç gerekmez).
     Sbom {
         #[arg(default_value = ".")]
@@ -176,6 +180,24 @@ enum PolicyCmd {
         #[arg(long)]
         sha256: Option<String>,
     },
+}
+
+#[derive(Subcommand)]
+enum EvidenceCmd {
+    /// Kanıt belgesini üretir (`QUALITYAGENT_EVIDENCE_KEY` varsa HMAC ile imzalar).
+    Export {
+        /// Son N gün (0 = bütün kayıtlar).
+        #[arg(long, default_value_t = 90)]
+        days: u32,
+        /// Yalnızca bu deponun oturumları; etkin policy de bu depo için.
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        /// Çıktı dosyası (varsayılan: stdout).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Bir kanıt belgesinin özetini (ve anahtar varsa HMAC'ini) doğrular.
+    Verify { file: PathBuf },
 }
 
 #[derive(Subcommand)]
@@ -455,6 +477,8 @@ fn main() -> Result<()> {
         }),
         Cmd::Waiver(WaiverCmd::List { path }) => waiver::list(&home, &path, json),
         Cmd::Metrics { days } => metrics::run(&home, days, json),
+        Cmd::Evidence(EvidenceCmd::Export { days, repo, out }) => evidence::export(&home, repo.as_deref(), days, out.as_deref()),
+        Cmd::Evidence(EvidenceCmd::Verify { file }) => evidence::verify(&file),
         Cmd::Sbom { path, out } => {
             let root = qa_provider_sca::sbom::root_of(&path);
             let bom = qa_provider_sca::sbom::cyclonedx(&root, env!("CARGO_PKG_VERSION"));

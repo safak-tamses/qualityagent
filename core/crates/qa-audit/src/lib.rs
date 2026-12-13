@@ -189,6 +189,11 @@ impl Store {
         })
     }
 
+    /// Bir dönemdeki bütün gate kararları (zamana göre).
+    pub fn decisions_since(&self, since: Option<&str>) -> Result<Vec<GateDecision>, StoreError> {
+        self.many("SELECT json FROM decisions WHERE evaluated_at >= ?1 ORDER BY evaluated_at, rowid", params![since.unwrap_or("")])
+    }
+
     pub fn latest_decision(&self, session: &SessionId) -> Result<Option<GateDecision>, StoreError> {
         self.one(
             "SELECT json FROM decisions WHERE session_id = ?1 ORDER BY evaluated_at DESC, rowid DESC LIMIT 1",
