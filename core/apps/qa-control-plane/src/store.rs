@@ -91,6 +91,19 @@ impl Store {
             .collect())
     }
 
+    /// `seq`'ten sonraki kayıtlar, eskiden yeniye (SIEM'in kaldığı yerden devam etmesi için).
+    pub fn audit_since(&self, tenant: &str, seq: i64, limit: i64) -> Result<Vec<Value>> {
+        Ok(self
+            .db
+            .rows(
+                "SELECT seq, actor, action, detail, at FROM audit WHERE tenant_id = ?1 AND seq > ?2 ORDER BY seq ASC LIMIT ?3",
+                &[tenant.into(), seq.into(), limit.into()],
+            )?
+            .into_iter()
+            .map(|r| json!({"seq": r.i(0), "actor": r.s(1), "action": r.s(2), "detail": serde_json::from_str::<Value>(&r.s(3)).unwrap_or(Value::Null), "at": r.s(4), "tenant": tenant}))
+            .collect())
+    }
+
     fn new_token(&self, tenant: &str, team: Option<&str>) -> Result<String> {
         let token = format!("qacp_{}", hex::encode(rand::random::<[u8; 32]>()));
         let role = if team.is_some() { "team" } else { "admin" };

@@ -97,3 +97,35 @@ göndermez; control plane'e yalnızca kanıt belgesi (sayılar, kural kimlikleri
 
 Control plane dashboard'u bunlara takım bazında production'a kaçan hata oranını (`escapeRate`)
 ekler ([lifecycle.md](lifecycle.md)).
+
+## 6. Bildirimler ve SIEM
+
+Kurum ya da kullanıcı policy'sinde `notifications` hedefleri tanımlanır; depo konfigürasyonu hedef
+ekleyemez. Kurum policy'sinde `notifications` kilitlenebilir.
+
+```yaml
+policy:
+  notifications:
+    - url: https://hooks.slack.com/services/…      # Slack, Teams, Mattermost gelen webhook'u
+      format: slack
+    - url: https://siem.acme.internal/qualityagent # genel JSON, HMAC imzalı
+      events: ["quality-gate.*", remediation.limit-reached, candidate.promotion-overridden]
+      secretEnv: QUALITYAGENT_WEBHOOK_SECRET
+    - url: file:///var/log/qualityagent/events.jsonl  # JSON Lines; Splunk UF, Filebeat, Fluent Bit izler
+      events: ["*"]
+locked: [notifications]
+```
+
+- `events` boşsa varsayılan: `remediation.limit-reached` (agent düzeltemedi), `candidate.promotion-overridden`
+  (doğrulanmamış değişiklik onaysız uygulandı), `quality-session.interrupted`, `quality-gate.waived`.
+  Diğer türler: `quality-gate.blocked`, `quality-gate.passed`, `candidate.promoted`,
+  `analysis.completed`… (`*` hepsi, `quality-gate.*` önek).
+- JSON gövdesi `qualityagent-event/v1` zarfıdır: `type`, `eventId`, `occurredAt`, `sessionId`, `host`,
+  `payload`. Kaynak kod içermez.
+- `secretEnv` verilirse gövde HMAC-SHA256 ile imzalanır: `X-QualityAgent-Signature: sha256=<hex>`.
+- Gönderim arka planda, 5 saniye zaman aşımıyla ve tek denemedir; başarısızlık olay işlemeyi
+  etkilemez, daemon günlüğüne (adres gizlenerek) yazılır. Kayıpsız akış gerekiyorsa `file://`
+  hedefini SIEM ajanıyla kullanın.
+
+Control plane yönetim kayıtları: `GET /v1/audit?since=<seq>` ([control-plane.md](control-plane.md#api)).
+

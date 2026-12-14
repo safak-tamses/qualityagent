@@ -229,9 +229,21 @@ async fn set_agents(
     Ok(Json(json!({"agents": n})))
 }
 
-async fn audit(State(st): State<AppState>, Extension(p): Extension<Principal>) -> ApiResult<Json<Value>> {
+#[derive(Deserialize)]
+struct AuditQuery {
+    /// SIEM toplayıcıları için: bu sıra numarasından sonraki kayıtlar, eskiden yeniye (en çok 1000).
+    since: Option<i64>,
+}
+
+async fn audit(State(st): State<AppState>, Extension(p): Extension<Principal>, Query(q): Query<AuditQuery>) -> ApiResult<Json<Value>> {
     admin(&p)?;
-    Ok(Json(json!(blocking(&st, move |x| x.audit_log(&p.tenant, 200)).await?)))
+    Ok(Json(json!(
+        blocking(&st, move |x| match q.since {
+            Some(seq) => x.audit_since(&p.tenant, seq, 1000),
+            None => x.audit_log(&p.tenant, 200),
+        })
+        .await?
+    )))
 }
 
 fn cutoff(days: u32) -> String {

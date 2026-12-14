@@ -67,6 +67,13 @@ pub struct Orchestrator {
     analysis_timeout: Duration,
     /// Analiz süresi aşıldığında agent'a verilecek "bekle" turu sayısı üst sınırı.
     max_wait_rounds: u32,
+    /// Audit'e yazılan olayların ayrıca iletildiği yer (webhook, SIEM dosyası).
+    sink: Option<Arc<dyn EventSink>>,
+}
+
+/// Core olaylarının dışarıya iletilmesi. Çağrı olay işleme yolundadır: uygulama bekletmemelidir.
+pub trait EventSink: Send + Sync {
+    fn publish(&self, e: &EventEnvelope);
 }
 
 impl Orchestrator {
@@ -79,6 +86,7 @@ impl Orchestrator {
             locks: Default::default(),
             analysis_timeout: Duration::from_secs(240),
             max_wait_rounds: 3,
+            sink: None,
         }
     }
 
@@ -180,6 +188,11 @@ impl Orchestrator {
         Ok(())
     }
 
+    pub fn with_event_sink(mut self, sink: Arc<dyn EventSink>) -> Self {
+        self.sink = Some(sink);
+        self
+    }
+
     pub(crate) fn emit(&self, s: Option<&SessionId>, t: EventType, payload: serde_json::Value) {
         let mut e = EventEnvelope::new(
             t,
@@ -189,6 +202,9 @@ impl Orchestrator {
         e.session_id = s.cloned();
         if let Err(err) = self.store.record_event(&e) {
             tracing::warn!(%err, "audit event yazılamadı");
+        }
+        if let Some(sink) = &self.sink {
+            sink.publish(&e);
         }
     }
 

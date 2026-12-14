@@ -209,7 +209,12 @@ pub async fn serve(home: PathBuf, args: ServeArgs) -> Result<()> {
             }
         });
     }
+    let notifications = qa_policy::resolve(&layers).map(|p| p.notifications).unwrap_or_default();
     let mut orch = Orchestrator::new(store, providers(&args.provider, &cfg, &args), home.clone()).with_org_layers(layers);
+    if !notifications.is_empty() {
+        tracing::info!(targets = notifications.len(), "olay bildirimleri etkin");
+        orch = orch.with_event_sink(Arc::new(crate::notify::Notifier::new(notifications)));
+    }
     if let Some(t) = args.analysis_timeout.or(cfg.sonar.analysis_timeout_seconds) {
         orch = orch.with_analysis_timeout(Duration::from_secs(t));
     }

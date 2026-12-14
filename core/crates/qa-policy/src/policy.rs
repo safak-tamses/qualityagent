@@ -85,6 +85,27 @@ pub struct QualityPolicy {
     /// `agent-guard:suspicious-instruction`, `javascript:S*`) bulguları raporlanır ama engellemez.
     #[serde(default)]
     pub report_only: Vec<String>,
+    /// Core olaylarının iletileceği hedefler (webhook, Slack, SIEM dosyası). Yalnızca kurum ve
+    /// kullanıcı katmanları ayarlar; depo konfigürasyonu hedef ekleyemez.
+    #[serde(default)]
+    pub notifications: Vec<NotificationTarget>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NotificationTarget {
+    /// `https://…` webhook ya da `file:///var/log/qualityagent/events.jsonl` (JSON Lines; SIEM ajanı okur).
+    pub url: String,
+    /// Olay türleri (ör. `quality-gate.blocked`, `remediation.limit-reached`); `*` hepsi. Boşsa
+    /// varsayılan: tekrar sınırı, onaysız uygulama, kesinti, waiver'lı geçiş.
+    #[serde(default)]
+    pub events: Vec<String>,
+    /// `json` (varsayılan) ya da `slack` (Slack / Teams / Mattermost gelen webhook'u).
+    #[serde(default)]
+    pub format: Option<String>,
+    /// HMAC-SHA256 imza anahtarını taşıyan ortam değişkeni; imza `X-QualityAgent-Signature: sha256=<hex>`.
+    #[serde(default)]
+    pub secret_env: Option<String>,
 }
 
 impl QualityPolicy {
@@ -233,6 +254,7 @@ impl Default for QualityPolicy {
             allowed_mcp_servers: vec![],
             allowed_model_endpoints: vec![],
             report_only: vec![],
+            notifications: vec![],
         }
     }
 }
@@ -302,6 +324,7 @@ pub struct PolicyOverrides {
     pub allowed_mcp_servers: Option<Vec<String>>,
     pub allowed_model_endpoints: Option<Vec<String>>,
     pub report_only: Option<Vec<String>>,
+    pub notifications: Option<Vec<NotificationTarget>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -342,6 +365,7 @@ pub const POLICY_FIELDS: &[&str] = &[
     "allowedMcpServers",
     "allowedModelEndpoints",
     "reportOnly",
+    "notifications",
 ];
 
 /// Bir override kümesini policy'ye uygular. `strict` ise kilitli alanı değiştirmek hata
@@ -402,6 +426,7 @@ fn apply(p: &mut QualityPolicy, o: &PolicyOverrides, locks: &[(String, String)],
     set!(allowed_mcp_servers, "allowedMcpServers");
     set!(allowed_model_endpoints, "allowedModelEndpoints");
     set!(report_only, "reportOnly");
+    set!(notifications, "notifications");
     Ok(())
 }
 

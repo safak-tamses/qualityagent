@@ -167,6 +167,14 @@ async fn scenario(st: Arc<Store>) {
     ] {
         assert!(actions.iter().any(|x| x == a), "{a} missing from {actions:?}");
     }
+    // SIEM: kaldığı yerden, eskiden yeniye.
+    let all: Vec<Value> = serde_json::from_str(&b).unwrap();
+    let first = all.last().unwrap()["seq"].as_i64().unwrap();
+    let (_, _, b) = call(&app, "GET", &format!("/v1/audit?since={first}"), Some(&admin_token), None).await;
+    let tail: Vec<Value> = serde_json::from_str(&b).unwrap();
+    assert_eq!(tail.len(), all.len() - 1);
+    assert!(tail.windows(2).all(|w| w[0]["seq"].as_i64() < w[1]["seq"].as_i64()));
+    assert_eq!(tail[0]["action"], "team-token.created");
     assert!(!tenant.is_empty());
 
     // Saklama süresi: kesim zamanından eski kayıtlar silinir, yalnızca verilen kiracınınkiler.

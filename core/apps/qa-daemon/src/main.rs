@@ -17,6 +17,7 @@ mod evidence;
 mod mcp;
 mod metrics;
 mod notes;
+mod notify;
 mod plugin_cmd;
 mod policy_cmd;
 mod provenance;

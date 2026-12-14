@@ -84,6 +84,14 @@
       "format": "uint32",
       "minimum": 0
     },
+    "notifications": {
+      "description": "Core olaylarının iletileceği hedefler (webhook, Slack, SIEM dosyası). Yalnızca kurum ve\nkullanıcı katmanları ayarlar; depo konfigürasyonu hedef ekleyemez.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/NotificationTarget"
+      }
+    },
     "profile": {
       "type": "string"
     },
@@ -222,6 +230,43 @@
       "enum": [
         "ZERO_NEW_ISSUES",
         "ZERO_ISSUES_IN_TOUCHED_FILES"
+      ]
+    },
+    "NotificationTarget": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "description": "Olay türleri (ör. `quality-gate.blocked`, `remediation.limit-reached`); `*` hepsi. Boşsa\nvarsayılan: tekrar sınırı, onaysız uygulama, kesinti, waiver'lı geçiş.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "format": {
+          "description": "`json` (varsayılan) ya da `slack` (Slack / Teams / Mattermost gelen webhook'u).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "secretEnv": {
+          "description": "HMAC-SHA256 imza anahtarını taşıyan ortam değişkeni; imza `X-QualityAgent-Signature: sha256=<hex>`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "url": {
+          "description": "`https://…` webhook ya da `file:///var/log/qualityagent/events.jsonl` (JSON Lines; SIEM ajanı okur).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "url"
       ]
     },
     "RuntimePermissions": {

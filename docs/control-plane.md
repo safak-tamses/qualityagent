@@ -113,7 +113,7 @@ joker karakterdir. Liste boşsa her agent kabul edilir.
 | `GET`/`POST /v1/policies` | yönetici | Sürümler / yeni sürüm (gövde: YAML) |
 | `GET`/`PUT /v1/rollout` | yönetici | `{stable, canary, percent, teams}` |
 | `GET`/`PUT /v1/agents` | yönetici (`GET`: herhangi) | `{adapter: not}` |
-| `GET /v1/audit` | yönetici | Son 200 yönetim kaydı |
+| `GET /v1/audit` | yönetici | Son 200 yönetim kaydı; `?since=<seq>` ile o kayıttan sonrakiler eskiden yeniye (en çok 1000; SIEM toplayıcısı kaldığı yerden devam eder) |
 
 ## Depolama
 
