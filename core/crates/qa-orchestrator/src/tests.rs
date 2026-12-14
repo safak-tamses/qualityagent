@@ -849,6 +849,8 @@ async fn ci_runs_repository_validators_and_requires_them() {
 // ---------------------------------------------------------------- SCA
 
 /// Sahte `osv-scanner`: lockfile'da işaretli paketler için açık raporlar (deterministik, ağsız).
+/// Shell betiği olduğundan yalnızca Unix'te çalışır.
+#[cfg(unix)]
 fn fake_osv(dir: &Path) -> PathBuf {
     let script = r#"#!/bin/sh
 lock=""
@@ -869,6 +871,7 @@ exit 1
     p
 }
 
+#[cfg(unix)]
 fn lock(pkgs: &[&str]) -> String {
     let entries: Vec<String> = pkgs
         .iter()
@@ -883,6 +886,7 @@ fn lock(pkgs: &[&str]) -> String {
     )
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn sca_blocks_newly_added_vulnerable_dependency_but_not_existing_ones() {
     let tools = tempfile::tempdir().unwrap();
