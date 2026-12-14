@@ -248,14 +248,23 @@ pub fn sarif_to_response(text: &str, root: &Path, files: &[String]) -> Result<Re
     let v: Value = serde_json::from_str(text).map_err(|e| format!("invalid SARIF: {e}"))?;
     let runs = v.get("runs").and_then(Value::as_array).ok_or("invalid SARIF: no runs")?;
     let canon_root = root.canonicalize().unwrap_or_else(|_| root.to_owned());
+    let roots = [norm_path(&canon_root.to_string_lossy()), norm_path(&root.to_string_lossy())];
     let rel = |uri: &str| -> String {
-        let u = uri.strip_prefix("file://").unwrap_or(uri);
-        let u = u.replace("%20", " ");
-        let p = Path::new(&u);
-        p.strip_prefix(&canon_root)
-            .or_else(|_| p.strip_prefix(root))
-            .map(|x| x.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| u.trim_start_matches("./").to_owned())
+        let u = uri.strip_prefix("file://").unwrap_or(uri).replace("%20", " ");
+        // `file:///C:/x` → `C:/x`
+        let u = match u.as_bytes() {
+            [b'/', d, b':', ..] if d.is_ascii_alphabetic() => u[1..].to_owned(),
+            _ => u,
+        };
+        let n = norm_path(&u);
+        roots
+            .iter()
+            .find_map(|r| {
+                n.strip_prefix(r.as_str())
+                    .and_then(|x| x.strip_prefix('/'))
+                    .map(|x| u.get(u.len() - x.len()..).unwrap_or(x).replace('\\', "/"))
+            })
+            .unwrap_or_else(|| u.replace('\\', "/").trim_start_matches("./").to_owned())
     };
     let mut findings = vec![];
     let mut version = None;
@@ -502,6 +511,15 @@ fn normalize(p: &CommandProvider, req: &AnalysisRequest, resp: Response, mut res
         })
         .collect();
     result
+}
+
+/// Yol karşılaştırması için: `\\` → `/`, Windows'ta `\\?\\` öneki atılır ve büyük/küçük harf yok sayılır.
+/// Uzunluk korunur (önek dışında), böylece eşleşen kısmın özgün yazımı geri alınabilir.
+fn norm_path(p: &str) -> String {
+    let p = p.strip_prefix(r"\\?\").unwrap_or(p);
+    let p = p.replace('\\', "/");
+    let p = p.trim_end_matches('/').to_owned();
+    if cfg!(windows) { p.to_ascii_lowercase() } else { p }
 }
 
 /// PATH'te bir program. Windows'ta `PATHEXT` uzantıları (`.exe`, `.cmd`, `.bat`…) da denenir:

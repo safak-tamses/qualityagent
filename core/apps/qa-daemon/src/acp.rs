@@ -285,7 +285,7 @@ for line in sys.stdin:
     elif meth == "session/prompt":
         text = p["prompt"][0]["text"]
         body = "return Number(x);" if "eval" in text and "qa:" in text else "return eval(x);"
-        open(os.path.join(cwd, "feature.js"), "w").write("export function f(x) {\n  " + body + "\n}\n")
+        open(os.path.join(cwd, "feature.js"), "w", newline="\n").write("export function f(x) {\n  " + body + "\n}\n")
         send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "done"}}}})
         send({"jsonrpc": "2.0", "id": m["id"], "result": {"stopReason": "end_turn"}})
 "#;
