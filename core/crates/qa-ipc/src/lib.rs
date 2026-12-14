@@ -252,9 +252,11 @@ fn os_secret(name: &str) -> Option<String> {
     } else if cfg!(target_os = "linux") {
         std::process::Command::new("secret-tool").args(["lookup", "service", "qualityagent", "account", name]).output().ok()
     } else if cfg!(windows) && valid_secret_name(name) {
-        powershell(&format!("{WINCRED}\n$v = [QaCred]::Read('qualityagent:{name}'); if ($null -eq $v) {{ exit 1 }}; [Console]::Out.Write($v)"))
-            .output()
-            .ok()
+        powershell(&format!(
+            "{WINCRED}\n$v = [QaCred]::Read('qualityagent:{name}'); if ($null -eq $v) {{ exit 1 }}; [Console]::Out.Write($v)"
+        ))
+        .output()
+        .ok()
     } else {
         None
     }?;
