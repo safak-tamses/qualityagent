@@ -393,7 +393,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("web")).unwrap();
         std::fs::write(dir.path().join("web/package-lock.json"), "{}").unwrap();
-        let json = SAMPLE.replace("ROOT", &dir.path().to_string_lossy());
+        let json = SAMPLE.replace("ROOT", serde_json::to_string(&dir.path().to_string_lossy()).unwrap().trim_matches('"'));
         let r = normalize(
             &req(dir.path(), &["web/package-lock.json"]),
             serde_json::from_str(&json).unwrap(),

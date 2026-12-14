@@ -219,7 +219,7 @@ impl Orchestrator {
             )));
         }
         // Önceki bir oturumun candidate worktree'sinde mi? O zaman aynı worktree'de yeni oturum.
-        if let Some(prev) = self.store.find_by_candidate_root(&top.to_string_lossy())?
+        if let Some(prev) = self.store.find_by_candidate_root(&qa_workspace::path_key(&top))?
             && prev.isolation == IsolationStrategy::Worktree
             && prev.candidate_root != prev.repo_root
         {
@@ -272,8 +272,8 @@ impl Orchestrator {
         let now = Timestamp::now();
         let mut s = QualitySession {
             id,
-            repo_root: repo_root.to_string_lossy().into_owned(),
-            candidate_root: candidate_root.to_string_lossy().into_owned(),
+            repo_root: qa_workspace::path_key(repo_root),
+            candidate_root: qa_workspace::path_key(candidate_root),
             agent: AgentBinding {
                 adapter: req.adapter.clone(),
                 external_session_id: req.external_session_id.clone().map(ExternalSessionId),
@@ -337,7 +337,10 @@ impl Orchestrator {
                     Some(ext) => self.store.find_by_external(&m.adapter, ext)?,
                     None => None,
                 }
-                .or(Git::new(&m.cwd).toplevel().ok().and_then(|t| self.store.find_by_candidate_root(&t.to_string_lossy()).ok().flatten()));
+                .or(Git::new(&m.cwd)
+                    .toplevel()
+                    .ok()
+                    .and_then(|t| self.store.find_by_candidate_root(&qa_workspace::path_key(&t)).ok().flatten()));
                 if let Some(mut s) = found
                     && !s.state.is_terminal()
                     && qa_session::SessionMachine::transition(&mut s, SessionState::Interrupted).is_ok()

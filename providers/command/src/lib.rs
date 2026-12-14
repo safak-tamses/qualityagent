@@ -113,7 +113,7 @@ impl CommandProvider {
             // Göreli yol (./tools/x) köke göre çözülür; analiz anında kontrol edilir.
             return Some(path.to_owned());
         }
-        std::env::var_os("PATH").and_then(|v| std::env::split_paths(&v).map(|d| d.join(p)).find(|c| c.is_file()))
+        find_on_path(p)
     }
 
     fn applies_to(&self, files: &[String]) -> bool {
@@ -157,8 +157,7 @@ impl CommandProvider {
         let Some((prog, args)) = argv.split_first() else {
             return Err(ProviderError::Config(format!("validator {}: empty command", self.cfg.id)));
         };
-        let prog =
-            if Path::new(prog).components().count() > 1 && Path::new(prog).is_relative() { root.join(prog) } else { PathBuf::from(prog) };
+        let prog = resolve(prog, root);
         let mut cmd = tokio::process::Command::new(&prog);
         if let Some(allow) = &self.cfg.env_allow {
             // Plugin: ortam temizlenir, yalnızca izin verilen değişkenler geçer.
@@ -202,8 +201,7 @@ impl CommandProvider {
         let Some((prog, args)) = self.cfg.command.split_first() else {
             return Err(ProviderError::Config(format!("validator {id}: empty command")));
         };
-        let prog =
-            if Path::new(prog).components().count() > 1 && Path::new(prog).is_relative() { root.join(prog) } else { PathBuf::from(prog) };
+        let prog = resolve(prog, root);
         let cmd = tokio::process::Command::new(&prog).configure(|c| {
             c.args(args).current_dir(root).envs(&self.cfg.env).env("QUALITYAGENT_VALIDATOR", id).stderr(std::process::Stdio::null());
         });
@@ -506,6 +504,32 @@ fn normalize(p: &CommandProvider, req: &AnalysisRequest, resp: Response, mut res
     result
 }
 
+/// PATH'te bir program. Windows'ta `PATHEXT` uzantıları (`.exe`, `.cmd`, `.bat`…) da denenir:
+/// `npm` aslında `npm.cmd`'dir ve `Command` yalnızca `.exe` ekler.
+fn find_on_path(name: &str) -> Option<PathBuf> {
+    let exts: Vec<String> = if cfg!(windows) && Path::new(name).extension().is_none() {
+        std::env::var("PATHEXT")
+            .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into())
+            .split(';')
+            .filter(|e| !e.is_empty())
+            .map(|e| e.to_ascii_lowercase())
+            .collect()
+    } else {
+        vec![String::new()]
+    };
+    let dirs = std::env::var_os("PATH")?;
+    std::env::split_paths(&dirs).find_map(|d| exts.iter().map(|e| d.join(format!("{name}{e}"))).find(|c| c.is_file()))
+}
+
+/// Çalıştırılacak program: göreli yol (`./tools/x`) köke göre, çıplak ad PATH'te çözülür.
+fn resolve(prog: &str, root: &Path) -> PathBuf {
+    let p = Path::new(prog);
+    if p.components().count() > 1 {
+        return if p.is_relative() { root.join(p) } else { p.to_owned() };
+    }
+    find_on_path(prog).unwrap_or_else(|| PathBuf::from(prog))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -634,7 +658,11 @@ for line in sys.stdin:
     async fn sarif_validator_reads_a_report_file_and_keeps_changed_files_only() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
-        std::fs::write(root.join("out.sarif.tpl"), SARIF.replace("ROOT", &root.to_string_lossy())).unwrap();
+        std::fs::write(
+            root.join("out.sarif.tpl"),
+            SARIF.replace("ROOT", serde_json::to_string(&root.to_string_lossy()).unwrap().trim_matches('"')),
+        )
+        .unwrap();
         let mut c = cfg("fortify", &["cp", "out.sarif.tpl", "out.sarif"], Protocol::Sarif);
         c.report = Some("out.sarif".into());
         let r = CommandProvider::new(c.clone()).analyze(&req(&root, &["src/db.js"])).await.unwrap();

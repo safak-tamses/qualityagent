@@ -325,11 +325,15 @@ pub fn install_from_registry(
     let url = if e.url.contains("://") || Path::new(&e.url).is_absolute() {
         e.url.clone()
     } else {
-        // Registry'ye göre göreli yol.
-        let base = registry.strip_prefix("file://").unwrap_or(registry);
-        match base.rfind('/') {
-            Some(i) => format!("{}/{}", &base[..i], e.url),
-            None => e.url.clone(),
+        // Registry'ye göre göreli yol: yerel dosyada dizin (Windows ayraçları dahil), URL'de son `/`.
+        if registry.contains("://") && !registry.starts_with("file://") {
+            match registry.rfind('/') {
+                Some(i) => format!("{}/{}", &registry[..i], e.url),
+                None => e.url.clone(),
+            }
+        } else {
+            let base = Path::new(registry.strip_prefix("file://").unwrap_or(registry));
+            base.parent().unwrap_or(Path::new(".")).join(&e.url).to_string_lossy().into_owned()
         }
     };
     let bytes = fetch(&url)?;

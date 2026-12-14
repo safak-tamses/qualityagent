@@ -82,7 +82,7 @@ async fn at04_clean_change_is_promoted_in_strict_mode() {
     let s = worktree_session(&e, "c1");
     assert_eq!(s.enforcement, EnforcementMode::Strict);
     let cand = PathBuf::from(&s.candidate_root);
-    assert!(cand.starts_with(fs::canonicalize(e.repo.path()).unwrap().join(SESSIONS_DIR)));
+    assert!(qa_workspace::path_key(&cand).contains(&format!("/{SESSIONS_DIR}/")), "{}", cand.display());
     fs::write(cand.join("feature.js"), "export function f() {\n  return 2;\n}\n").unwrap();
     // Ana workspace AI değişikliğini doğrulamadan görmez.
     assert!(!e.repo.path().join("feature.js").exists());

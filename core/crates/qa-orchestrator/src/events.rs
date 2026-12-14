@@ -40,7 +40,7 @@ impl Orchestrator {
             return Ok(s);
         }
         let top = Git::new(&req.cwd).toplevel()?;
-        if let Some(mut s) = self.store().find_by_candidate_root(&top.to_string_lossy())?
+        if let Some(mut s) = self.store().find_by_candidate_root(&qa_workspace::path_key(&top))?
             && resumable(&s)
             && (s.agent.adapter == req.adapter || s.agent.external_session_id.is_none())
         {

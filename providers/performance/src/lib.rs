@@ -248,6 +248,8 @@ mod tests {
         assert_eq!(r.iter().map(|x| x.0).collect::<Vec<_>>(), ["performance:budget-exceeded", "performance:regression"]);
     }
 
+    /// Benchmark komutu bir shell betiği olduğundan yalnızca Unix'te.
+    #[cfg(unix)]
     #[tokio::test]
     async fn regression_against_the_base_revision_baseline() {
         let d = tempfile::tempdir().unwrap();

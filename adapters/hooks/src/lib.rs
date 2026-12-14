@@ -159,7 +159,7 @@ mod tests {
         let i = json!({"sessionId": "s", "cwd": "/r", "hookEventName": "PreToolUse", "toolName": "create_file", "toolInput": {"filePath": "src/a.ts"}});
         let r = to_request(COPILOT_VSCODE, &i).unwrap();
         assert_eq!(r.event.event_type, EventType::ToolPre);
-        assert_eq!(r.event.payload["writes"], json!(["/r/src/a.ts"]));
+        assert_eq!(r.event.payload["writes"], json!([Path::new("/r").join("src/a.ts").to_string_lossy()]));
         let out = to_output("PreToolUse", &Directive::Deny { reason: "no".into() });
         assert_eq!(out["hookSpecificOutput"]["permissionDecision"], "deny");
     }
@@ -176,7 +176,7 @@ mod tests {
         assert_eq!(r.event.event_type, EventType::ToolPost);
         assert_eq!(r.cwd, "/r");
         assert_eq!(r.external_session_id.as_deref(), Some("c1"));
-        assert_eq!(r.event.payload["files"], json!(["/r/src/a.ts"]));
+        assert_eq!(r.event.payload["files"], json!([Path::new("/r").join("src/a.ts").to_string_lossy()]));
         let r = to_request(CURSOR, &with(json!({"hook_event_name": "stop", "status": "completed", "loop_count": 1}))).unwrap();
         assert_eq!(r.event.event_type, EventType::TurnCompleted);
         assert!(r.stop_hook_active);
