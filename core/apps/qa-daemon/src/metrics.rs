@@ -60,6 +60,16 @@ pub fn run(home: &Path, days: u32, json: bool) -> Result<()> {
     }
     println!("  waiver rate         {}", pct(m.waiver_rate));
     println!("  strict coverage     {}  (sessions run in strict mode)", pct(m.strict_coverage));
+    if m.tokens.turns > 0 {
+        let t = &m.tokens;
+        println!(
+            "  tokens (gateway)    {} in {} turn(s) · {} repair ({} of the total)",
+            t.total(),
+            t.turns,
+            t.repair_tokens,
+            pct(t.repair_share)
+        );
+    }
     if !m.report_only_rules.is_empty() {
         let v: Vec<String> = m.report_only_rules.iter().map(|(k, n)| format!("{k} {n}")).collect();
         println!("  report-only         {} turn(s) would have been blocked · {}", m.report_only_turns, v.join(" · "));

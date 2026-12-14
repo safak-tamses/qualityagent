@@ -89,6 +89,10 @@ pub struct LlmGatewayConfig {
     pub gate_timeout_seconds: Option<u64>,
     /// Managed Runtime'ın kullanacağı model adı (upstream ile aynı LLM).
     pub runtime_model: Option<String>,
+    /// Bir agent turunda QualityAgent geri bildiriminden sonraki (onarım) upstream çağrılarının
+    /// toplam token bütçesi. Aşılırsa gateway yeni geri bildirim enjekte etmez; değişiklik
+    /// doğrulanmadığı için promote edilmez.
+    pub max_repair_tokens: Option<u64>,
 }
 
 /// Komut tabanlı doğrulayıcı protokolü (bkz. `qa-provider-command`).

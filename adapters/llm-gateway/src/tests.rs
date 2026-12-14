@@ -17,9 +17,11 @@ async fn upstream_chat(State(u): State<Arc<FakeUpstream>>, Json(req): Json<Value
     let mut r = u.replies.lock().unwrap();
     let msg = if r.is_empty() { json!({"role": "assistant", "content": "done"}) } else { r.remove(0) };
     let finish = if msg["tool_calls"].is_array() { "tool_calls" } else { "stop" };
-    Json(
-        json!({"id": "c1", "object": "chat.completion", "created": 1, "model": "m", "choices": [{"index": 0, "message": msg, "finish_reason": finish}]}),
-    )
+    Json(json!({
+        "id": "c1", "object": "chat.completion", "created": 1, "model": "m",
+        "choices": [{"index": 0, "message": msg, "finish_reason": finish}],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110},
+    }))
 }
 
 async fn start_upstream(replies: Vec<Value>) -> (String, Arc<FakeUpstream>) {
@@ -38,12 +40,14 @@ struct FakeGate {
     directives: Mutex<Vec<Directive>>,
     events: Mutex<Vec<EventType>>,
     turns: AtomicUsize,
+    payloads: Mutex<Vec<Value>>,
 }
 
 #[async_trait]
 impl GateClient for FakeGate {
     async fn event(&self, req: AdapterEventRequest) -> Result<EventResponse, String> {
         self.events.lock().unwrap().push(req.event.event_type.clone());
+        self.payloads.lock().unwrap().push(req.event.payload.clone());
         let directive = if req.event.event_type == EventType::TurnCompleted {
             self.turns.fetch_add(1, Ordering::SeqCst);
             let mut d = self.directives.lock().unwrap();
@@ -56,11 +60,16 @@ impl GateClient for FakeGate {
 }
 
 fn gate(d: Vec<Directive>) -> Arc<FakeGate> {
-    Arc::new(FakeGate { directives: Mutex::new(d), events: Mutex::new(vec![]), turns: AtomicUsize::new(0) })
+    Arc::new(FakeGate { directives: Mutex::new(d), events: Mutex::new(vec![]), turns: AtomicUsize::new(0), payloads: Default::default() })
 }
 
 async fn start_gateway(upstream: String, g: Arc<FakeGate>) -> String {
+    start_gateway_with(upstream, g, None).await
+}
+
+async fn start_gateway_with(upstream: String, g: Arc<FakeGate>, max_repair_tokens: Option<u64>) -> String {
     let mut cfg = GatewayConfig::new(upstream);
+    cfg.max_repair_tokens = max_repair_tokens;
     cfg.default_cwd = Some("/repo".into());
     cfg.keep_alive = Duration::from_millis(50);
     let gw = Arc::new(Gateway::new(cfg, g));
@@ -252,4 +261,29 @@ async fn cline_cli_submit_and_exit_is_the_final_signal() {
     let m = seen[2]["messages"].as_array().unwrap();
     assert_eq!(m[m.len() - 1]["role"], "tool");
     assert_eq!(m[m.len() - 1]["tool_call_id"], "s1");
+}
+
+#[tokio::test]
+async fn turn_usage_is_reported_and_repair_budget_stops_the_loop() {
+    // Her upstream cevabı 100 + 10 token. Gate iki kez FAIL döner.
+    let (up, u) = start_upstream(vec![
+        json!({"role": "assistant", "content": "v1"}),
+        json!({"role": "assistant", "content": "v2"}),
+        json!({"role": "assistant", "content": "v3"}),
+    ])
+    .await;
+    let g = gate(vec![Directive::Continue { reason: "fix 1".into() }, Directive::Continue { reason: "fix 2".into() }]);
+    let gw = start_gateway_with(up, g.clone(), Some(100)).await;
+    let msgs = json!([{"role": "user", "content": "write code"}]);
+    let (s, body) = post_json(format!("{gw}/v1/chat/completions"), json!({"model": "m", "messages": msgs, "tools": tools()})).await;
+    assert_eq!(s, 200);
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert!(v["choices"][0]["message"]["content"].as_str().unwrap().contains("repair token budget"), "{v}");
+    assert_eq!(u.seen.lock().unwrap().len(), 2, "no third upstream call after the budget is exhausted");
+    let p = g.payloads.lock().unwrap();
+    let turns: Vec<&Value> = p.iter().filter(|x| x["usage"].is_object()).collect();
+    assert_eq!(turns.len(), 2);
+    assert_eq!((turns[0]["usage"]["promptTokens"].as_u64(), turns[0]["usage"]["repairPromptTokens"].as_u64()), (Some(100), Some(0)));
+    assert_eq!((turns[1]["usage"]["calls"].as_u64(), turns[1]["usage"]["repairCompletionTokens"].as_u64()), (Some(1), Some(10)));
+    assert_eq!(turns[1]["usage"]["model"], "m");
 }

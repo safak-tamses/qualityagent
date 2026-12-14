@@ -95,6 +95,7 @@
         "finalSignalProfile": null,
         "gateTimeoutSeconds": null,
         "listen": null,
+        "maxRepairTokens": null,
         "runtimeModel": null,
         "upstream": null,
         "upstreamKeyEnv": null
@@ -632,6 +633,15 @@
             "string",
             "null"
           ]
+        },
+        "maxRepairTokens": {
+          "description": "Bir agent turunda QualityAgent geri bildiriminden sonraki (onarım) upstream çağrılarının\ntoplam token bütçesi. Aşılırsa gateway yeni geri bildirim enjekte etmez; değişiklik\ndoğrulanmadığı için promote edilmez.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
         },
         "runtimeModel": {
           "description": "Managed Runtime'ın kullanacağı model adı (upstream ile aynı LLM).",

@@ -59,6 +59,55 @@ pub struct Metrics {
     pub by_adapter: BTreeMap<String, OutcomeCounts>,
     /// Doğrulayıcı başına analiz süreleri.
     pub providers: BTreeMap<String, ProviderLatency>,
+    /// LLM Gateway'den geçen turların token kullanımı (hook tabanlı agent'lar bildirmez).
+    #[serde(default)]
+    pub tokens: TokenMetrics,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenMetrics {
+    /// Kullanım bilgisi taşıyan agent turları.
+    pub turns: u64,
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    /// QualityAgent geri bildiriminden sonraki (onarım) çağrıların token'ları.
+    pub repair_tokens: u64,
+    /// Onarım payı: onarım token'ı / toplam token.
+    pub repair_share: f64,
+    /// Adapter başına toplam token.
+    pub by_adapter: BTreeMap<String, u64>,
+    /// Model başına toplam token.
+    pub by_model: BTreeMap<String, u64>,
+}
+
+impl TokenMetrics {
+    pub fn total(&self) -> u64 {
+        self.prompt_tokens + self.completion_tokens
+    }
+
+    /// `TurnCompleted` olaylarının `usage` alanları: (adapter, payload).
+    pub fn from_turns<'a>(turns: impl IntoIterator<Item = (&'a str, &'a serde_json::Value)>) -> Self {
+        let mut t = TokenMetrics::default();
+        for (adapter, p) in turns {
+            let u = &p["usage"];
+            if !u.is_object() {
+                continue;
+            }
+            let n = |k: &str| u[k].as_u64().unwrap_or(0);
+            let total = n("promptTokens") + n("completionTokens");
+            t.turns += 1;
+            t.prompt_tokens += n("promptTokens");
+            t.completion_tokens += n("completionTokens");
+            t.repair_tokens += n("repairPromptTokens") + n("repairCompletionTokens");
+            *t.by_adapter.entry(adapter.to_owned()).or_default() += total;
+            if let Some(m) = u["model"].as_str() {
+                *t.by_model.entry(m.to_owned()).or_default() += total;
+            }
+        }
+        t.repair_share = ratio(t.repair_tokens, t.total());
+        t
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -329,5 +378,17 @@ mod tests {
         assert_eq!((m.prompt_to_clean_p50_secs, m.prompt_to_clean_avg_secs), (61, 62));
         assert_eq!(m.waiver_rate, 0.0);
         assert_eq!(m.strict_coverage, 0.333);
+    }
+
+    #[test]
+    fn token_usage_is_summed_from_gateway_turns() {
+        let a = serde_json::json!({"usage": {"promptTokens": 900, "completionTokens": 100, "repairPromptTokens": 0, "repairCompletionTokens": 0, "model": "gpt-x"}});
+        let b = serde_json::json!({"usage": {"promptTokens": 450, "completionTokens": 50, "repairPromptTokens": 450, "repairCompletionTokens": 50, "model": "gpt-x"}});
+        let hook = serde_json::json!({"finalSignal": "stop"});
+        let t = TokenMetrics::from_turns([("llm-gateway", &a), ("llm-gateway", &b), ("claude-code", &hook)]);
+        assert_eq!((t.turns, t.total(), t.repair_tokens), (2, 1500, 500));
+        assert_eq!(t.repair_share, 0.333);
+        assert_eq!(t.by_model["gpt-x"], 1500);
+        assert!(!t.by_adapter.contains_key("claude-code"));
     }
 }

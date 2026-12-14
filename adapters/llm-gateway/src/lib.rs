@@ -83,6 +83,52 @@ pub struct GatewayConfig {
     pub max_rounds: u32,
     pub upstream_timeout: Duration,
     pub keep_alive: Duration,
+    /// Bir turda onarım çağrılarının (geri bildirimden sonra) token bütçesi; `None` sınırsız.
+    pub max_repair_tokens: Option<u64>,
+}
+
+/// Bir konuşmada son `TurnCompleted`'dan beri upstream token kullanımı (OpenAI `usage`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Usage {
+    pub calls: u64,
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    /// QualityAgent geri bildirimi bağlamdayken yapılan çağrılar (onarım maliyeti).
+    pub repair_prompt_tokens: u64,
+    pub repair_completion_tokens: u64,
+    pub model: Option<String>,
+}
+
+impl Usage {
+    fn add(&mut self, body: &Value, repair: bool) {
+        let p = body["usage"]["prompt_tokens"].as_u64().unwrap_or(0);
+        let c = body["usage"]["completion_tokens"].as_u64().unwrap_or(0);
+        self.calls += 1;
+        self.prompt_tokens += p;
+        self.completion_tokens += c;
+        if repair {
+            self.repair_prompt_tokens += p;
+            self.repair_completion_tokens += c;
+        }
+        if let Some(m) = body["model"].as_str() {
+            self.model = Some(m.to_owned());
+        }
+    }
+
+    fn repair_total(&self) -> u64 {
+        self.repair_prompt_tokens + self.repair_completion_tokens
+    }
+
+    pub fn to_json(&self) -> Value {
+        json!({
+            "calls": self.calls,
+            "promptTokens": self.prompt_tokens,
+            "completionTokens": self.completion_tokens,
+            "repairPromptTokens": self.repair_prompt_tokens,
+            "repairCompletionTokens": self.repair_completion_tokens,
+            "model": self.model,
+        })
+    }
 }
 
 impl GatewayConfig {
@@ -95,6 +141,7 @@ impl GatewayConfig {
             max_rounds: 12,
             upstream_timeout: Duration::from_secs(600),
             keep_alive: Duration::from_secs(10),
+            max_repair_tokens: None,
         }
     }
 }
@@ -112,6 +159,9 @@ pub struct Gateway {
     agent: ureq::Agent,
     injections: Mutex<HashMap<String, Vec<Injection>>>,
     seen: Mutex<std::collections::HashSet<String>>,
+    usage: Mutex<HashMap<String, Usage>>,
+    /// Kullanıcı istemi başına harcanan onarım token'ı (bütçe; yeni istemde sıfırlanır).
+    repair_spent: Mutex<HashMap<String, u64>>,
 }
 
 pub fn router(gw: Arc<Gateway>) -> Router {
@@ -154,7 +204,15 @@ impl Gateway {
     pub fn new(cfg: GatewayConfig, gate: Arc<dyn GateClient>) -> Self {
         let agent: ureq::Agent =
             ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(cfg.upstream_timeout)).build().into();
-        Self { cfg, gate, agent, injections: Mutex::new(HashMap::new()), seen: Mutex::new(Default::default()) }
+        Self {
+            cfg,
+            gate,
+            agent,
+            injections: Mutex::new(HashMap::new()),
+            seen: Mutex::new(Default::default()),
+            usage: Default::default(),
+            repair_spent: Default::default(),
+        }
     }
 
     fn auth(&self, incoming: &HeaderMap) -> Option<String> {
@@ -209,6 +267,10 @@ impl Gateway {
                 offset += n;
             }
         }
+    }
+
+    fn has_injections(&self, conv: &str) -> bool {
+        self.injections.lock().unwrap_or_else(|p| p.into_inner()).get(conv).is_some_and(|l| !l.is_empty())
     }
 
     fn remember(&self, conv: &str, anchor: usize, messages: Vec<Value>) {
@@ -266,6 +328,7 @@ impl Gateway {
             }
         }
         if first || new_prompt {
+            self.repair_spent.lock().unwrap_or_else(|p| p.into_inner()).remove(&conv);
             let last_user =
                 client_messages.iter().rev().find(|m| m["role"] == "user").map(|m| content_text(&m["content"])).unwrap_or_default();
             let hash = format!("sha256:{}", hex::encode(Sha256::digest(last_user.as_bytes())));
@@ -293,12 +356,36 @@ impl Gateway {
             if up.status >= 300 {
                 return Ok(up);
             }
+            // Geri bildirim bağlamdaysa (bu istekte ya da önceki isteklerde enjekte edildiyse) onarım.
+            let over_budget = {
+                let mut u = self.usage.lock().unwrap_or_else(|p| p.into_inner());
+                let e = u.entry(conv.clone()).or_default();
+                let before = e.repair_total();
+                e.add(&up.body, !injected.is_empty() || self.has_injections(&conv));
+                let mut spent = self.repair_spent.lock().unwrap_or_else(|p| p.into_inner());
+                let s = spent.entry(conv.clone()).or_default();
+                *s += e.repair_total() - before;
+                self.cfg.max_repair_tokens.is_some_and(|max| *s > max)
+            };
             let msg = up.body["choices"][0]["message"].clone();
             if !Self::is_final(profile, &msg) {
                 return Ok(up);
             }
-            let r = self.gate.event(self.event(EventType::TurnCompleted, &conv, &cwd, json!({"finalSignal": profile}))).await;
+            let usage = self.usage.lock().unwrap_or_else(|p| p.into_inner()).remove(&conv).unwrap_or_default();
+            let r = self
+                .gate
+                .event(self.event(EventType::TurnCompleted, &conv, &cwd, json!({"finalSignal": profile, "usage": usage.to_json()})))
+                .await;
             match r {
+                Ok(EventResponse { directive: Directive::Continue { .. }, .. }) if over_budget => {
+                    tracing::warn!(conversation = %conv, "gateway: onarım token bütçesi aşıldı");
+                    return Ok(annotate(
+                        up,
+                        Some(
+                            "QualityAgent: the repair token budget for this turn is exhausted; the change failed verification and will not be promoted.",
+                        ),
+                    ));
+                }
                 Ok(EventResponse { directive: Directive::Continue { reason }, .. }) => {
                     let mut assistant = msg.clone();
                     if let Some(o) = assistant.as_object_mut() {

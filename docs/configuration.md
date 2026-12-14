@@ -158,6 +158,13 @@ enforcement:
 | `upstreamKeyEnv` | — | API anahtarının okunacağı değişken / anahtar zinciri adı |
 | `finalSignalProfile` | `auto` | `auto` · `no-tool-calls` · `attempt-completion` |
 | `gateTimeoutSeconds` | `300` | Final cevabın gate için en fazla bekletileceği süre |
+| `maxRepairTokens` | — | Bir kullanıcı isteminde QualityAgent geri bildiriminden sonraki (onarım) çağrıların token bütçesi. Aşılınca gateway yeni geri bildirim enjekte etmez; değişiklik doğrulanmadığı için promote edilmez |
+
+Gateway her agent turunun token kullanımını (OpenAI `usage`) `coding-agent.turn-completed` olayına
+yazar: `promptTokens`, `completionTokens`, onarım çağrılarının `repairPromptTokens` /
+`repairCompletionTokens` değerleri ve model. `qualityagent metrics` toplam token'ı, onarım payını
+(QualityAgent döngüsünün maliyeti) ve adapter ile model başına dağılımı verir. Hook tabanlı agent'lar
+(Claude Code, Copilot) token bilgisi bildirmez.
 
 ### `coverage`
 

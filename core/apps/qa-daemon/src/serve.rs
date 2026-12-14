@@ -239,6 +239,7 @@ pub async fn serve(home: PathBuf, args: ServeArgs) -> Result<()> {
             g.final_signal = fs.parse::<FinalSignal>().map_err(anyhow::Error::msg)?;
         }
         g.default_cwd = args.gateway_workspace.as_ref().map(|p| p.to_string_lossy().into_owned());
+        g.max_repair_tokens = cfg.llm_gateway.max_repair_tokens;
         let listen =
             cfg.llm_gateway.listen.clone().filter(|_| args.gateway_listen == "127.0.0.1:8787").unwrap_or(args.gateway_listen.clone());
         let gl = tokio::net::TcpListener::bind(&listen).await.with_context(|| format!("gateway listen {listen}"))?;

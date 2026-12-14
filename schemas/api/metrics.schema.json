@@ -116,6 +116,19 @@
       "format": "double",
       "default": 0.0
     },
+    "tokens": {
+      "description": "LLM Gateway'den geçen turların token kullanımı (hook tabanlı agent'lar bildirmez).",
+      "$ref": "#/$defs/TokenMetrics",
+      "default": {
+        "byAdapter": {},
+        "byModel": {},
+        "completionTokens": 0,
+        "promptTokens": 0,
+        "repairShare": 0.0,
+        "repairTokens": 0,
+        "turns": 0
+      }
+    },
     "topRules": {
       "description": "En sık engelleyen kurallar (azalan).",
       "type": "array",
@@ -243,6 +256,65 @@
         "provider",
         "rule",
         "count"
+      ]
+    },
+    "TokenMetrics": {
+      "type": "object",
+      "properties": {
+        "byAdapter": {
+          "description": "Adapter başına toplam token.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        },
+        "byModel": {
+          "description": "Model başına toplam token.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        },
+        "completionTokens": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "promptTokens": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "repairShare": {
+          "description": "Onarım payı: onarım token'ı / toplam token.",
+          "type": "number",
+          "format": "double"
+        },
+        "repairTokens": {
+          "description": "QualityAgent geri bildiriminden sonraki (onarım) çağrıların token'ları.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "turns": {
+          "description": "Kullanım bilgisi taşıyan agent turları.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "turns",
+        "promptTokens",
+        "completionTokens",
+        "repairTokens",
+        "repairShare",
+        "byAdapter",
+        "byModel"
       ]
     }
   }

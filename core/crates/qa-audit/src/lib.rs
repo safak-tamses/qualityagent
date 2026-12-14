@@ -268,7 +268,21 @@ impl Store {
             .into_iter()
             .filter(|a| a.started_at.0.as_str() >= since_s)
             .collect();
-        Ok(Metrics::compute(since.map(str::to_owned), &sessions, &decisions, &analyses))
+        let mut m = Metrics::compute(since.map(str::to_owned), &sessions, &decisions, &analyses);
+        let turns: Vec<EventEnvelope> = self.many(
+            "SELECT json FROM events WHERE type = 'coding-agent.turn-completed' AND occurred_at >= ?1 ORDER BY seq",
+            params![since_s],
+        )?;
+        let adapter = |e: &EventEnvelope| {
+            sessions
+                .iter()
+                .find(|s| Some(&s.id) == e.session_id.as_ref())
+                .map(|s| s.agent.adapter.clone())
+                .unwrap_or_else(|| e.source.id.clone())
+        };
+        let named: Vec<(String, &serde_json::Value)> = turns.iter().map(|e| (adapter(e), &e.payload)).collect();
+        m.tokens = qa_domain::TokenMetrics::from_turns(named.iter().map(|(a, p)| (a.as_str(), *p)));
+        Ok(m)
     }
 
     fn one<T: DeserializeOwned>(&self, sql: &str, p: impl rusqlite::Params) -> Result<Option<T>, StoreError> {
