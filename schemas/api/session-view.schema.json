@@ -634,6 +634,22 @@
             "type": "string"
           }
         },
+        "allowedMcpServers": {
+          "description": "Agent'ların kullanabileceği MCP sunucuları (ad; `*` sonek joker). Boş değilse depodaki MCP\nyapılandırmasına eklenen başka bir sunucu engellenir. Boşsa her MCP değişikliği insan işidir.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowedModelEndpoints": {
+          "description": "Kodun çağırabileceği LLM uç noktaları (host; `*.` önek joker). Boş değilse yeni kodda geçen\nbaşka bir bilinen LLM API host'u engellenir (veri residency, onaysız model kullanımı).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "auditRetentionDays": {
           "description": "Yerel audit kayıtlarının saklanma süresi (gün). Süresi dolan, sonuçlanmış oturumlar kararları,\nolayları ve analizleriyle silinir. 0 = süresiz.",
           "type": "integer",

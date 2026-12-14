@@ -208,6 +208,35 @@ pub struct ProjectConfig {
     /// liste `qualityagent telemetry import` ile üretilir).
     #[serde(default)]
     pub hotspots: Option<HotspotsConfig>,
+    /// Agent'ın eklediği yeni bağımlılıkların kabul policy'si (provider `dependency-policy`):
+    /// registry'de var mı, yeterince eski mi, popüler bir paketin taklidi mi, izinli mi.
+    #[serde(default)]
+    pub dependencies: Option<DependencyPolicyConfig>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DependencyPolicyConfig {
+    /// Boş değilse yalnızca bunlarla eşleşen yeni bağımlılıklar eklenebilir. Biçim: `ad` ya da
+    /// `ekosistem:ad` (`npm`, `pypi`, `crates`, `go`); `*` joker, ör. `npm:@acme/*`.
+    #[serde(default)]
+    pub allow: Vec<String>,
+    /// Hiçbir zaman eklenemeyecek bağımlılıklar (aynı biçim).
+    #[serde(default)]
+    pub deny: Vec<String>,
+    /// Registry'de var olma ve yaş kontrolü (varsayılan açık). Registry'ye ulaşılamazsa analiz
+    /// tamamlanmaz; strict modda karar `UNKNOWN` olur.
+    #[serde(default)]
+    pub registry: Option<bool>,
+    /// İlk yayımından bu yana en az kaç gün geçmiş olmalı (varsayılan 14, 0 = kontrol yok).
+    #[serde(default)]
+    pub min_age_days: Option<u32>,
+    /// Popüler paketlerden bir karakter farklı adlar (typosquat) engellenir (varsayılan açık).
+    #[serde(default)]
+    pub typosquat: Option<bool>,
+    /// Ekosistem başına registry adresi (kurum aynası için), ör. `npm: https://npm.acme.internal`.
+    #[serde(default)]
+    pub registries: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]

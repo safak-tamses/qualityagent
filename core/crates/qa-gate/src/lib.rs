@@ -46,6 +46,15 @@ pub struct GateInput<'a> {
     pub dirty_buffers: &'a [String],
 }
 
+/// Kodu analiz etmeyen, yalnızca belirli riskleri (agent kontrol dosyaları, gizli karakterler)
+/// arayan tamamlayıcı kontroller. Bulguları karara girer; ama tek başına "analiz edildi" kanıtı
+/// sayılmaz: başka analizci yoksa karar yine `UNKNOWN` olur.
+pub const SUPPLEMENTARY_PROVIDERS: &[&str] = &["agent-guard"];
+
+fn supplementary(id: &str) -> bool {
+    SUPPLEMENTARY_PROVIDERS.contains(&id)
+}
+
 pub fn evaluate(input: &GateInput<'_>) -> GateDecision {
     let mut reasons = vec![];
     let p = input.policy;
@@ -64,7 +73,10 @@ pub fn evaluate(input: &GateInput<'_>) -> GateDecision {
             reasons.push(GateReason::RequiredProviderMissing { provider: req.clone() });
         }
     }
-    if input.providers.is_empty() && p.required_providers.is_empty() && !input.required_files.is_empty() {
+    if input.providers.iter().all(|o| supplementary(&o.provider_id))
+        && p.required_providers.iter().all(|r| supplementary(r))
+        && !input.required_files.is_empty()
+    {
         reasons.push(GateReason::RequiredProviderMissing { provider: "*".into() });
     }
 
@@ -305,6 +317,30 @@ mod tests {
         assert_eq!(d.outcome, GateOutcome::Fail);
         assert_eq!(d.blocking_findings.len(), 1);
         assert!(!d.outcome.allows_promotion());
+    }
+
+    #[test]
+    fn supplementary_checks_alone_are_not_evidence() {
+        let files = vec!["a".to_string()];
+        let providers = vec![outcome("agent-guard", result("s1", &["a"], true, AssuranceLevel::ServerAnalysis))];
+        let eval = |required: Vec<String>| {
+            let policy = QualityPolicy { required_providers: required, ..Default::default() };
+            evaluate(&GateInput {
+                session_id: SessionId::from("s"),
+                policy: &policy,
+                expected_snapshot: snap("s1"),
+                current_snapshot: snap("s1"),
+                providers: &providers,
+                comparison: &Comparison::default(),
+                required_files: &files,
+                dirty_buffers: &[],
+            })
+        };
+        for required in [vec![], vec!["agent-guard".to_string()]] {
+            let d = eval(required);
+            assert_eq!(d.outcome, GateOutcome::Unknown);
+            assert!(d.reasons.iter().any(|r| matches!(r, GateReason::RequiredProviderMissing { provider } if provider == "*")));
+        }
     }
 
     fn outcome(id: &str, r: AnalysisResult) -> ProviderOutcome {

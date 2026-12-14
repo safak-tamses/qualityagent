@@ -1606,10 +1606,12 @@ dependencies = [
  "qa-plugin",
  "qa-policy",
  "qa-provider",
+ "qa-provider-agent-guard",
  "qa-provider-api-compat",
  "qa-provider-architecture",
  "qa-provider-command",
  "qa-provider-coverage",
+ "qa-provider-dependencies",
  "qa-provider-hotspots",
  "qa-provider-migrations",
  "qa-provider-operations",
@@ -1682,6 +1684,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "qa-provider-agent-guard"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "globset",
+ "qa-domain",
+ "qa-provider",
+ "regex",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "qa-provider-api-compat"
 version = "0.1.0"
 dependencies = [
@@ -1741,6 +1757,22 @@ dependencies = [
  "regex",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "qa-provider-dependencies"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "globset",
+ "qa-domain",
+ "qa-policy",
+ "qa-provider",
+ "serde_json",
+ "tempfile",
+ "time",
+ "tokio",
+ "ureq",
 ]
 
 [[package]]

@@ -277,8 +277,9 @@ async fn at12_dirty_buffer_and_duplicate_event_handling() {
     // Aynı event tekrar: ikinci analiz yok, son karar döner.
     let again = e.orch.handle_event(req).await.unwrap();
     assert!(again.decision.is_some());
+    // Provider başına bir analiz (fake analizci + agent-guard); tekrar eden event yenisini başlatmaz.
     let analyses = e.orch.store().events_for(&s.id).unwrap().iter().filter(|x| x.event_type == EventType::AnalysisStarted).count();
-    assert_eq!(analyses, 1);
+    assert_eq!(analyses, 2);
 }
 
 #[tokio::test]

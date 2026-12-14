@@ -38,6 +38,8 @@ members = [
     "providers/operations",
     "providers/test-required",
     "providers/hotspots",
+    "providers/dependencies",
+    "providers/agent-guard",
     "core/apps/qa-control-plane",
     "core/crates/qa-plugin",
     "core/crates/qa-impact",
@@ -80,6 +82,8 @@ qa-provider-performance = { path = "providers/performance" }
 qa-provider-operations = { path = "providers/operations" }
 qa-provider-test-required = { path = "providers/test-required" }
 qa-provider-hotspots = { path = "providers/hotspots" }
+qa-provider-dependencies = { path = "providers/dependencies" }
+qa-provider-agent-guard = { path = "providers/agent-guard" }
 qa-impact = { path = "core/crates/qa-impact" }
 qa-plugin = { path = "core/crates/qa-plugin" }
 qa-llm-gateway = { path = "adapters/llm-gateway" }

@@ -196,6 +196,11 @@ Production olaylarının kaynağı olan dosyalar testsiz değiştirilemez (`file
 Ayrıntılar: [validators.md §2i](validators.md#2i-production-hotspotları-hotspots) ve
 [lifecycle.md](lifecycle.md#3-production-telemetrisinden-geri-besleme).
 
+### `dependencies`
+
+Agent'ın eklediği yeni bağımlılıkların kabul policy'si (`allow`, `deny`, `minAgeDays`, `registry`,
+`typosquat`, `registries`). Ayrıntılar: [validators.md](validators.md#dependency-policy-yeni-bağımlılık-kabulü).
+
 ### `operations`
 
 Runbook ve SLO kapsamı (`runbook`, `slo`).
@@ -224,6 +229,12 @@ Control plane kullanılıyorsa liste oradaki agent kaydından gelir ([control-pl
 
 Doğrulayıcı plugin'lerini imzalayabilecek Ed25519 açık anahtarları (`ed25519:<hex>`). Boşsa hiçbir
 plugin çalışmaz. Kurum policy'sinde kilitleyin. Ayrıntılar: [plugins.md](plugins.md).
+
+### `allowedMcpServers`, `allowedModelEndpoints`
+
+Agent'ların kullanabileceği MCP sunucuları ve kodun çağırabileceği LLM uç noktaları
+(`agent-guard`). Kurum policy'sinde kilitleyin. Ayrıntılar:
+[validators.md §3a](validators.md#3a-agent-koruması-agent-guard).
 
 ### `trustedAttestationKeys`
 

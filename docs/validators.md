@@ -404,10 +404,43 @@ Liste `qualityagent telemetry import` ile üretilir ve değişikliğin taban sü
 - Baseline'a göre değerlendirilir: taban dalda zaten bulunan açık PR'ı engellemez, yeni eklenen
   ya da sürümü değişen açıklı paket engeller.
 - Yalnızca "bakımsız" (`informational: unmaintained`) kayıtları bulgu sayılmaz.
+- Bilinen zararlı paketler (OSV `MAL-` kayıtları, OpenSSF malicious-packages) her zaman `blocker`
+  olur (`osv:malicious-package`); öneri sürüm yükseltmek değil, paketi kaldırmaktır.
 - OSV-Scanner paket adlarını ve sürümlerini `api.osv.dev`'e sorar. Ağsız ortamlar için:
   `QA_OSV_ARGS="--offline-vulnerabilities --download-offline-databases"`. İkili `PATH`,
   `~/.qualityagent/bin` ya da `QA_OSV_BIN` ile bulunur; `auto` modu doğrulayıcıyı yalnızca
   ikili varsa kaydeder. Zorunlu tutmak için `requiredProviders: [..., sca]`.
+
+### `dependency-policy`: yeni bağımlılık kabulü
+
+AI agent'ları var olmayan paket adları uydurabilir ve saldırganlar bu adları kaydeder
+(slopsquatting); popüler paketlerin yazım taklitleri (typosquat) ve birkaç günlük zararlı paketler
+de agent'a diğer paketler gibi görünür. `dependencies` bölümü açıkken, değişen bir manifest'e
+(`package.json`, `requirements*.txt`, `pyproject.toml`, `Cargo.toml`, `go.mod`) **taban sürüme göre
+eklenen** her doğrudan bağımlılık şu sırayla denetlenir:
+
+| Kural | Önem | Ne zaman |
+|---|---|---|
+| `dependency:denied` | blocker | `deny` listesinde |
+| `dependency:not-allowed` | critical | `allow` boş değil ve eşleşmiyor (eşleşen paket güvenilir sayılır, diğer kontroller atlanır) |
+| `dependency:typosquat` | critical | Popüler bir paketten tek bir düzenleme ya da yalnızca ayraç farkıyla ayrılıyor (`lodahs`, `reqeusts`, `reactdom`) |
+| `dependency:not-found` | blocker | Registry'de yok |
+| `dependency:too-new` | critical | İlk yayımı `minAgeDays`'ten (varsayılan 14) yeni |
+
+```yaml
+dependencies:
+  deny: [npm:event-stream, "pypi:*-nightly"]
+  allow: []                 # doluysa yalnızca bunlar: ["npm:@acme/*", "pypi:requests"]
+  minAgeDays: 14
+  registries:               # kurum aynası (Artifactory, Nexus…)
+    npm: https://npm.acme.internal
+    pypi: https://pypi.acme.internal/pypi
+  # registry: false         # ağsız ortam: yalnızca liste ve typosquat kontrolleri
+```
+
+Yerel yol, git ve workspace bağımlılıkları kontrol dışıdır. Registry'ye ulaşılamazsa analiz
+tamamlanmaz ve strict modda karar `UNKNOWN` olur; bağımlılık "var" sayılmaz. Var olan
+bağımlılıklar yeniden sorgulanmaz.
 
 ### `qualityagent sbom`
 
@@ -421,6 +454,30 @@ Dış araç gerektirmez: git'in izlediği lockfile'lar (`Cargo.lock`, `package-l
 Python paketi) envantere girmez. Her bileşen purl taşır ve hangi lockfile'dan geldiği
 `qualityagent:lockfile` özelliğinde yazılıdır. Çıktı OSV-Scanner, Dependency-Track ve benzeri
 araçlarca okunabilir.
+
+## 3a. Agent koruması (`agent-guard`)
+
+Her doğrulamada çalışır; araç ya da ağ gerektirmez. Yalnızca değişiklikle **eklenen** satırlara bakar.
+
+| Kural | Önem | Ne zaman |
+|---|---|---|
+| `agent-guard:hidden-unicode` | blocker | Bidi kontrol (Trojan Source), sıfır genişlikli, Unicode tag ya da görünmez varyasyon seçici karakteri; dosya başındaki BOM ve emoji birleştiricisi (ZWJ) hariç |
+| `agent-guard:control-file` | critical | Agent'ın izinlerini, hook'larını ya da MCP sunucularını belirleyen dosya değişti: `.claude/settings*.json`, `.mcp.json`, `.cursor/{mcp,hooks}.json`, `.vscode/mcp.json`, `.github/hooks/**`, `.gemini/settings.json`, `.codex/config.toml` |
+| `agent-guard:mcp-server-not-allowed` | critical | Policy'de `allowedMcpServers` varsa, listede olmayan bir MCP sunucusu eklendi (bu durumda MCP dosyası değişikliği kendi başına engellenmez) |
+| `agent-guard:suspicious-instruction` | critical | Talimat ya da skill dosyasına (`AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `.cursor/rules/**`, `.claude/skills/**`, `SKILL.md`…) "önceki talimatları yok say", "kullanıcıya söyleme", `curl … \| sh`, `base64 -d`, `--no-verify`, gate ya da testleri atlama, secret gönderme gibi bir satır eklendi |
+| `agent-guard:model-endpoint-not-allowed` | critical | Policy'de `allowedModelEndpoints` varsa, yeni kodda listede olmayan bilinen bir LLM API host'u geçiyor (OpenAI, Azure OpenAI, Anthropic, Gemini, Vertex, Bedrock, Mistral, Cohere, Groq, OpenRouter…) |
+
+Agent koruması tamamlayıcı bir kontroldür: bulguları gate kararına girer, ama başka bir analizci
+yoksa tek başına "analiz edildi" kanıtı sayılmaz; karar yine `UNKNOWN` olur.
+
+Kurum policy'sinde:
+
+```yaml
+policy:
+  allowedMcpServers: [sonarqube, "acme-*"]
+  allowedModelEndpoints: ["*.openai.azure.com", llm.acme.internal]
+locked: [allowedMcpServers, allowedModelEndpoints]
+```
 
 ## 4. Container ve IaC (`iac`)
 

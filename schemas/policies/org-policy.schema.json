@@ -23,6 +23,8 @@
         "allowUnverifiedOverride": null,
         "allowWaivers": null,
         "allowedAgents": null,
+        "allowedMcpServers": null,
+        "allowedModelEndpoints": null,
         "auditRetentionDays": null,
         "baselineUnavailable": null,
         "blockingSeverity": null,
@@ -108,6 +110,24 @@
           ]
         },
         "allowedAgents": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowedMcpServers": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowedModelEndpoints": {
           "type": [
             "array",
             "null"

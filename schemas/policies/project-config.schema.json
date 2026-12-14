@@ -39,6 +39,18 @@
       ],
       "default": null
     },
+    "dependencies": {
+      "description": "Agent'ın eklediği yeni bağımlılıkların kabul policy'si (provider `dependency-policy`):\nregistry'de var mı, yeterince eski mi, popüler bir paketin taklidi mi, izinli mi.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DependencyPolicyConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "enforcement": {
       "$ref": "#/$defs/EnforcementConfig",
       "default": {
@@ -355,6 +367,62 @@
           "const": "auto"
         }
       ]
+    },
+    "DependencyPolicyConfig": {
+      "type": "object",
+      "properties": {
+        "allow": {
+          "description": "Boş değilse yalnızca bunlarla eşleşen yeni bağımlılıklar eklenebilir. Biçim: `ad` ya da\n`ekosistem:ad` (`npm`, `pypi`, `crates`, `go`); `*` joker, ör. `npm:@acme/*`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "deny": {
+          "description": "Hiçbir zaman eklenemeyecek bağımlılıklar (aynı biçim).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "minAgeDays": {
+          "description": "İlk yayımından bu yana en az kaç gün geçmiş olmalı (varsayılan 14, 0 = kontrol yok).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
+        "registries": {
+          "description": "Ekosistem başına registry adresi (kurum aynası için), ör. `npm: https://npm.acme.internal`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "registry": {
+          "description": "Registry'de var olma ve yaş kontrolü (varsayılan açık). Registry'ye ulaşılamazsa analiz\ntamamlanmaz; strict modda karar `UNKNOWN` olur.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "typosquat": {
+          "description": "Popüler paketlerden bir karakter farklı adlar (typosquat) engellenir (varsayılan açık).",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
     },
     "EnforcementConfig": {
       "type": "object",

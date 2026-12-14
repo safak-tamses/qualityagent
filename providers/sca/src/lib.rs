@@ -224,7 +224,15 @@ pub fn normalize(req: &AnalysisRequest, out: OsvOutput, targets: &[String]) -> A
                 let fixed = fixed_versions(&p.vulnerabilities, &g.ids, &p.package.name);
                 let summary = summary_of(&p.vulnerabilities, &g.ids).unwrap_or_else(|| "known vulnerability".into());
                 let label = cve.as_deref().map_or_else(|| primary.clone(), |c| format!("{primary}, {c}"));
-                let guidance = if fixed.is_empty() {
+                // OSV `MAL-` kayıtları zararlı paketlerdir (OpenSSF malicious-packages): sürüm
+                // yükseltmek çözüm değildir, paket kaldırılır.
+                let malicious = g.ids.iter().chain(&g.aliases).any(|i| i.starts_with("MAL-"));
+                let guidance = if malicious {
+                    format!(
+                        "{} is a known malicious package. Remove it from the manifest and lockfile, do not run its install scripts, and rotate any credentials the environment exposed.",
+                        p.package.name
+                    )
+                } else if fixed.is_empty() {
                     format!("No fixed version of {} is published: replace the dependency or remove the vulnerable usage.", p.package.name)
                 } else {
                     format!(
@@ -239,10 +247,10 @@ pub fn normalize(req: &AnalysisRequest, out: OsvOutput, targets: &[String]) -> A
                         provider: PROVIDER_ID.into(),
                         tool: "osv-scanner".into(),
                         engine_version: None,
-                        rule_id: format!("osv:{primary}"),
+                        rule_id: if malicious { "osv:malicious-package".into() } else { format!("osv:{primary}") },
                     },
                     category: FindingCategory::Vulnerability,
-                    severity: severity_of(&g.max_severity),
+                    severity: if malicious { Severity::Blocker } else { severity_of(&g.max_severity) },
                     confidence: Confidence::High,
                     status: FindingStatus::Open,
                     is_new: false,
@@ -384,6 +392,9 @@ mod tests {
        "groups":[{"ids":["GHSA-35jh-r3h4-6jhm"],"aliases":["CVE-2021-23337","GHSA-35jh-r3h4-6jhm"],"max_severity":"7.2"},
                  {"ids":["GHSA-x"],"aliases":[],"max_severity":""},
                  {"ids":["RUSTSEC-0"],"aliases":[],"max_severity":""}]},
+      {"package":{"name":"lodahs","version":"1.0.0","ecosystem":"npm"},
+       "vulnerabilities":[{"id":"MAL-2025-1","summary":"Malicious code in lodahs (npm)"}],
+       "groups":[{"ids":["MAL-2025-1"],"aliases":[],"max_severity":""}]},
       {"package":{"name":"chrono","version":"0.4.45","ecosystem":"crates.io"},
        "vulnerabilities":[{"id":"RUSTSEC-1","summary":"chrono is unmaintained","affected":[{"package":{"name":"chrono"},"database_specific":{"informational":"unmaintained"}}]}],
        "groups":[{"ids":["RUSTSEC-1"],"aliases":[],"max_severity":""}]}]}]}"#;
@@ -399,7 +410,10 @@ mod tests {
             serde_json::from_str(&json).unwrap(),
             &["web/package-lock.json".into()],
         );
-        assert_eq!(r.findings.len(), 3, "bakımsız paket uyarısı bulgu değildir");
+        assert_eq!(r.findings.len(), 4, "bakımsız paket uyarısı bulgu değildir");
+        let mal = r.findings.iter().find(|f| f.message.starts_with("lodahs@")).unwrap();
+        assert_eq!((mal.source.rule_id.as_str(), mal.severity), ("osv:malicious-package", Severity::Blocker));
+        assert!(mal.remediation.guidance.as_deref().unwrap().contains("Remove it"));
         let f = &r.findings[0];
         assert_eq!(f.source.rule_id, "osv:GHSA-35jh-r3h4-6jhm");
         assert_eq!(f.location.path, "web/package-lock.json");

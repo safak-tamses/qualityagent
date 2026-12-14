@@ -111,7 +111,10 @@ impl Orchestrator {
     pub fn plugin_trust(&self, cfg: &ProjectConfig) -> PluginTrust {
         let mut layers = self.org_layers.clone();
         layers.push(cfg.to_layer());
-        PluginTrust { dir: self.home.join("plugins"), keys: resolve(&layers).map(|p| p.trusted_plugin_keys).unwrap_or_default() }
+        match resolve(&layers) {
+            Ok(p) => PluginTrust::from_policy(self.home.join("plugins"), &p),
+            Err(_) => PluginTrust { dir: self.home.join("plugins"), ..Default::default() },
+        }
     }
 
     /// Oturumun depo konfigürasyonu: oturum açılırken, agent çalışmadan önce sabitlenen kopya.
@@ -458,6 +461,21 @@ const SESSION_CONFIG_KEY: &str = "project-config";
 pub struct PluginTrust {
     pub dir: PathBuf,
     pub keys: Vec<String>,
+    /// Kurum policy'sindeki MCP sunucusu ve LLM uç noktası izin listeleri (`agent-guard`).
+    pub guard: qa_provider_agent_guard::AgentGuardConfig,
+}
+
+impl PluginTrust {
+    pub fn from_policy(dir: PathBuf, p: &QualityPolicy) -> Self {
+        Self {
+            dir,
+            keys: p.trusted_plugin_keys.clone(),
+            guard: qa_provider_agent_guard::AgentGuardConfig {
+                allowed_mcp_servers: p.allowed_mcp_servers.clone(),
+                allowed_model_endpoints: p.allowed_model_endpoints.clone(),
+            },
+        }
+    }
 }
 
 impl PluginTrust {
@@ -487,6 +505,8 @@ pub fn with_validators(
     root: Option<&Path>,
 ) -> ProviderRegistry {
     let mut reg = base.clone();
+    // Agent'ın kendisini hedef alan değişiklikler her zaman denetlenir (ağ ve araç gerektirmez).
+    reg.register(Arc::new(qa_provider_agent_guard::AgentGuardProvider::new(plugins.guard.clone())));
     for v in &cfg.validators {
         if reg.get(&v.id).is_some() {
             tracing::warn!(id = %v.id, "doğrulayıcı kimliği yerleşik bir provider'la çakışıyor; atlandı");
@@ -527,6 +547,9 @@ pub fn with_validators(
     }
     if let Some(h) = &cfg.hotspots {
         reg.register(Arc::new(qa_provider_hotspots::HotspotsProvider::new(h.clone())));
+    }
+    if let Some(d) = &cfg.dependencies {
+        reg.register(qa_provider_dependencies::build(d, timeout));
     }
     reg
 }

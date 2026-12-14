@@ -73,6 +73,14 @@ pub struct QualityPolicy {
     /// olayları ve analizleriyle silinir. 0 = süresiz.
     #[serde(default)]
     pub audit_retention_days: u32,
+    /// Agent'ların kullanabileceği MCP sunucuları (ad; `*` sonek joker). Boş değilse depodaki MCP
+    /// yapılandırmasına eklenen başka bir sunucu engellenir. Boşsa her MCP değişikliği insan işidir.
+    #[serde(default)]
+    pub allowed_mcp_servers: Vec<String>,
+    /// Kodun çağırabileceği LLM uç noktaları (host; `*.` önek joker). Boş değilse yeni kodda geçen
+    /// başka bir bilinen LLM API host'u engellenir (veri residency, onaysız model kullanımı).
+    #[serde(default)]
+    pub allowed_model_endpoints: Vec<String>,
 }
 
 impl QualityPolicy {
@@ -218,6 +226,8 @@ impl Default for QualityPolicy {
             trusted_plugin_keys: vec![],
             trusted_attestation_keys: vec![],
             audit_retention_days: 0,
+            allowed_mcp_servers: vec![],
+            allowed_model_endpoints: vec![],
         }
     }
 }
@@ -284,6 +294,8 @@ pub struct PolicyOverrides {
     pub trusted_plugin_keys: Option<Vec<String>>,
     pub trusted_attestation_keys: Option<Vec<String>>,
     pub audit_retention_days: Option<u32>,
+    pub allowed_mcp_servers: Option<Vec<String>>,
+    pub allowed_model_endpoints: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -321,6 +333,8 @@ pub const POLICY_FIELDS: &[&str] = &[
     "trustedPluginKeys",
     "trustedAttestationKeys",
     "auditRetentionDays",
+    "allowedMcpServers",
+    "allowedModelEndpoints",
 ];
 
 /// Bir override kümesini policy'ye uygular. `strict` ise kilitli alanı değiştirmek hata
@@ -378,6 +392,8 @@ fn apply(p: &mut QualityPolicy, o: &PolicyOverrides, locks: &[(String, String)],
     set!(trusted_plugin_keys, "trustedPluginKeys");
     set!(trusted_attestation_keys, "trustedAttestationKeys");
     set!(audit_retention_days, "auditRetentionDays");
+    set!(allowed_mcp_servers, "allowedMcpServers");
+    set!(allowed_model_endpoints, "allowedModelEndpoints");
     Ok(())
 }
 
