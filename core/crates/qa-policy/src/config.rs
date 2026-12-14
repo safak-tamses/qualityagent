@@ -32,6 +32,14 @@ pub struct EnforcementConfig {
     pub require_waiver_approver: Option<bool>,
     /// Waiver onaylayabilecek kişi ya da gruplar (glob).
     pub waiver_approvers: Option<Vec<String>>,
+    /// Oturumun ilk prompt'unda agent'a gate bağlamı verilir (sık engelleyen kurallar, hotspot'lar,
+    /// bağımlılık policy'si). Varsayılan açık.
+    #[serde(default)]
+    pub prompt_guidance: Option<bool>,
+    /// Yalnızca raporlanan (engellemeyen) sağlayıcılar ya da kurallar: yeni bir kontrolü önce
+    /// gözlemleyip sonra zorlamak için.
+    #[serde(default)]
+    pub report_only: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -477,6 +485,7 @@ impl ProjectConfig {
                 no_progress_threshold: self.enforcement.no_progress_threshold,
                 exclusions: (!self.exclusions.is_empty()).then(|| self.exclusions.clone()),
                 runtime_permissions: self.runtime_permissions.clone(),
+                report_only: self.enforcement.report_only.clone(),
                 ..Default::default()
             },
             locked: Default::default(),

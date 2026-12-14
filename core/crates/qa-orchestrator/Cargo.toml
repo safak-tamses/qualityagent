@@ -38,11 +38,11 @@ serde_json.workspace = true
 sha2.workspace = true
 hex.workspace = true
 thiserror.workspace = true
+time.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-time.workspace = true
 async-trait.workspace = true
 qa-provider-sast.workspace = true
 qa-provider-sca.workspace = true

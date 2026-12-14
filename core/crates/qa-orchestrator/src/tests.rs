@@ -1249,3 +1249,27 @@ async fn plugin_signed_by_an_untrusted_key_fails_closed() {
     assert_eq!(d.outcome, GateOutcome::Unknown, "{:?}", d.reasons);
     assert!(crate::reasons_text(&d).contains("not a trusted key"), "{}", crate::reasons_text(&d));
 }
+
+#[tokio::test]
+async fn first_prompt_carries_guidance_and_can_be_turned_off() {
+    let e = env_with(Some("dependencies:\n  registry: false\n"), true);
+    let p = e.repo.path();
+    let r = e.orch.handle_event(ev(adapters::COPILOT_VSCODE, "g-on", p, EventType::PromptSubmitted, serde_json::json!({}))).await.unwrap();
+    let ctx = r.context.expect("first prompt carries guidance");
+    assert!(ctx.starts_with("QualityAgent verifies this repository"), "{ctx}");
+    assert!(ctx.contains("New dependencies must already exist on the registry."), "{ctx}");
+    let again = e
+        .orch
+        .handle_event(ev(adapters::COPILOT_VSCODE, "g-on", p, EventType::PromptSubmitted, serde_json::json!({"n": 2})))
+        .await
+        .unwrap();
+    assert!(again.context.is_none(), "only the first prompt of a session");
+
+    let e = env_with(Some("enforcement:\n  promptGuidance: false\n"), true);
+    let r = e
+        .orch
+        .handle_event(ev(adapters::COPILOT_VSCODE, "g-off", e.repo.path(), EventType::PromptSubmitted, serde_json::json!({})))
+        .await
+        .unwrap();
+    assert!(r.context.is_none());
+}

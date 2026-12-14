@@ -100,6 +100,34 @@ pub struct Comparison {
     pub waived: Vec<(String, String)>,
     /// Baseline üretilemeyen ve `BlockUntilBaseline` nedeniyle karar verilemeyen dosyalar.
     pub baseline_missing: Vec<String>,
+    /// Kademeli zorlama: engelleyecekken yalnızca raporlanan bulgular.
+    pub reported: Vec<Finding>,
+}
+
+/// `*` jokerli eşleşme.
+fn wildcard(pattern: &str, s: &str) -> bool {
+    let parts: Vec<&str> = pattern.split('*').collect();
+    if parts.len() == 1 {
+        return pattern == s;
+    }
+    let mut rest = s;
+    for (i, p) in parts.iter().enumerate() {
+        if i == 0 {
+            let Some(r) = rest.strip_prefix(p) else { return false };
+            rest = r;
+        } else if i == parts.len() - 1 {
+            return rest.ends_with(p);
+        } else {
+            let Some(at) = rest.find(p) else { return false };
+            rest = &rest[at + p.len()..];
+        }
+    }
+    true
+}
+
+/// Bulgu `reportOnly` listesindeki bir sağlayıcıya ya da kurala mı ait.
+pub fn report_only(patterns: &[String], f: &Finding) -> bool {
+    patterns.iter().any(|p| *p == f.source.provider || wildcard(p, &f.source.rule_id))
 }
 
 impl Comparison {
@@ -108,6 +136,20 @@ impl Comparison {
     }
 
     /// Etkin waiver'larla karşılanan engelleyen bulguların engelini kaldırır.
+    /// `reportOnly` kapsamındaki engelleyici bulguları raporlanan bulgulara taşır.
+    pub fn apply_report_only(&mut self, patterns: &[String]) {
+        if patterns.is_empty() {
+            return;
+        }
+        for c in self.classified.iter_mut().filter(|c| c.blocking) {
+            if report_only(patterns, &c.finding) {
+                c.blocking = false;
+                c.reason = Some("report-only".into());
+                self.reported.push(c.finding.clone());
+            }
+        }
+    }
+
     pub fn apply_waivers(&mut self, set: &qa_policy::waivers::WaiverSet) {
         if set.is_empty() {
             return;

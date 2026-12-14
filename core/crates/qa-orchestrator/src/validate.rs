@@ -48,6 +48,7 @@ impl Orchestrator {
                 decision: self.store().latest_decision(id)?,
                 task: None,
                 state: Some(s.state),
+                context: None,
             });
         }
         if s.state == SessionState::Created {
@@ -113,6 +114,7 @@ impl Orchestrator {
         }
         comparison.baseline_missing = missing.into_iter().collect();
         // Waiver'lar oturumun taban sürümünden okunur: agent'ın yazdığı waiver etkili olmaz.
+        comparison.apply_report_only(&policy.report_only);
         comparison.apply_waivers(&crate::waivers_at(Path::new(&s.repo_root), &base_ref, &policy));
 
         // 6. Gate.
@@ -236,7 +238,7 @@ impl Orchestrator {
             }
         };
 
-        Ok(EventResponse { session_id: Some(s.id.clone()), directive, decision: Some(decision), task, state: Some(s.state) })
+        Ok(EventResponse { session_id: Some(s.id.clone()), directive, decision: Some(decision), task, state: Some(s.state), context: None })
     }
 
     async fn run_providers(
@@ -495,6 +497,9 @@ pub fn reasons_text(d: &GateDecision) -> String {
             GateReason::DirtyBuffers { paths } => format!("unsaved editor buffers: {}", paths.join(", ")),
             GateReason::NoChanges => "no changes".into(),
             GateReason::Waived { count, waivers } => format!("{count} issue(s) accepted by waiver(s) {}", waivers.join(", ")),
+            GateReason::ReportOnly { count, rules } => {
+                format!("{count} issue(s) reported only (not enforced yet): {}", rules.join(", "))
+            }
         })
         .collect::<Vec<_>>()
         .join("; ")

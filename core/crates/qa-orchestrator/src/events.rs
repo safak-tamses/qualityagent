@@ -64,7 +64,7 @@ impl Orchestrator {
         // Quality Gate anahtarı (VS Code eklentisi): kapalıysa ya da başka bir agent seçiliyse
         // olay gate'e girmez; oturum açılmaz, agent'ın işi engellenmez.
         if !qa_ipc::gate_switch::gate_applies(Path::new(&req.cwd), &req.adapter) {
-            return Ok(EventResponse { session_id: None, directive: allow(), decision: None, task: None, state: None });
+            return Ok(EventResponse { session_id: None, directive: allow(), decision: None, task: None, state: None, context: None });
         }
         let s = self.resolve_session(&req)?;
         req.event.session_id = Some(s.id.clone());
@@ -78,6 +78,7 @@ impl Orchestrator {
                 decision: latest,
                 task: None,
                 state: Some(s.state),
+                context: None,
             });
         }
         let p = &req.event.payload;
@@ -87,11 +88,16 @@ impl Orchestrator {
                 if let Some(h) = p.get("promptHash").and_then(|x| x.as_str()) {
                     s.prompt_hash = Some(h.to_owned());
                 }
-                if s.state == SessionState::Created {
+                let first = s.state == SessionState::Created;
+                if first {
                     s.transition(SessionState::Active)?;
                 }
                 self.save(&s)?;
-                Ok(self.respond(&s, allow()))
+                let mut r = self.respond(&s, allow());
+                if first {
+                    r.context = self.prompt_guidance(&s);
+                }
+                Ok(r)
             }
             EventType::ToolPre => {
                 // Worktree izolasyonunda candidate dışına yazma engellenir (platform §15.1).
@@ -152,7 +158,7 @@ impl Orchestrator {
     }
 
     pub(crate) fn respond(&self, s: &QualitySession, directive: Directive) -> EventResponse {
-        EventResponse { session_id: Some(s.id.clone()), directive, decision: None, task: None, state: Some(s.state) }
+        EventResponse { session_id: Some(s.id.clone()), directive, decision: None, task: None, state: Some(s.state), context: None }
     }
 
     /// Doğrulanmış (Stop→block→yeni tur gözlenmiş) adapter'lar.

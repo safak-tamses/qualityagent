@@ -35,6 +35,7 @@
         "newIssuePolicy": null,
         "noProgressThreshold": null,
         "profile": null,
+        "reportOnly": null,
         "requestedMode": null,
         "requireWaiverApprover": null,
         "requiredProviders": null,
@@ -222,6 +223,15 @@
             "string",
             "null"
           ]
+        },
+        "reportOnly": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
         },
         "requestedMode": {
           "anyOf": [

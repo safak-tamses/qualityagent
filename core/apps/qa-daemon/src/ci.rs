@@ -205,6 +205,15 @@ fn print_summary(r: &qa_orchestrator::ci::CiReport, profile: &str, required: &[S
             println!("  [{:?}] {}{line} {} ({})", f.severity, f.location.path, f.message, f.source.rule_id);
         }
     }
+    let reported: Vec<_> = r.findings.iter().filter(|c| c.reason.as_deref() == Some("report-only")).collect();
+    if !reported.is_empty() {
+        println!("\nReport-only (would block once enforced):");
+        for c in reported {
+            let f = &c.finding;
+            let line = f.location.start_line.map(|l| format!(":{l}")).unwrap_or_default();
+            println!("  [{:?}] {}{line} {} ({})", f.severity, f.location.path, f.message, f.source.rule_id);
+        }
+    }
     let gaps: Vec<_> = d.reasons.iter().filter(|x| x.is_evidence_gap()).collect();
     if !gaps.is_empty() {
         println!("\nMissing evidence (decision cannot be PASS):");

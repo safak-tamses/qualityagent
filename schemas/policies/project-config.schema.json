@@ -61,6 +61,8 @@
         "mode": null,
         "noProgressThreshold": null,
         "policy": null,
+        "promptGuidance": null,
+        "reportOnly": null,
         "requireWaiverApprover": null,
         "requiredProviders": null,
         "waiverApprovers": null,
@@ -485,6 +487,25 @@
               "type": "null"
             }
           ]
+        },
+        "promptGuidance": {
+          "description": "Oturumun ilk prompt'unda agent'a gate bağlamı verilir (sık engelleyen kurallar, hotspot'lar,\nbağımlılık policy'si). Varsayılan açık.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "reportOnly": {
+          "description": "Yalnızca raporlanan (engellemeyen) sağlayıcılar ya da kurallar: yeni bir kontrolü önce\ngözlemleyip sonra zorlamak için.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
         },
         "requireWaiverApprover": {
           "description": "Waiver'da `approvedBy` zorunlu.",

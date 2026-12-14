@@ -81,6 +81,10 @@ pub struct QualityPolicy {
     /// başka bir bilinen LLM API host'u engellenir (veri residency, onaysız model kullanımı).
     #[serde(default)]
     pub allowed_model_endpoints: Vec<String>,
+    /// Kademeli zorlama: bu sağlayıcıların (kimlik) ya da kuralların (`*` joker, ör.
+    /// `agent-guard:suspicious-instruction`, `javascript:S*`) bulguları raporlanır ama engellemez.
+    #[serde(default)]
+    pub report_only: Vec<String>,
 }
 
 impl QualityPolicy {
@@ -228,6 +232,7 @@ impl Default for QualityPolicy {
             audit_retention_days: 0,
             allowed_mcp_servers: vec![],
             allowed_model_endpoints: vec![],
+            report_only: vec![],
         }
     }
 }
@@ -296,6 +301,7 @@ pub struct PolicyOverrides {
     pub audit_retention_days: Option<u32>,
     pub allowed_mcp_servers: Option<Vec<String>>,
     pub allowed_model_endpoints: Option<Vec<String>>,
+    pub report_only: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -335,6 +341,7 @@ pub const POLICY_FIELDS: &[&str] = &[
     "auditRetentionDays",
     "allowedMcpServers",
     "allowedModelEndpoints",
+    "reportOnly",
 ];
 
 /// Bir override kümesini policy'ye uygular. `strict` ise kilitli alanı değiştirmek hata
@@ -394,6 +401,7 @@ fn apply(p: &mut QualityPolicy, o: &PolicyOverrides, locks: &[(String, String)],
     set!(audit_retention_days, "auditRetentionDays");
     set!(allowed_mcp_servers, "allowedMcpServers");
     set!(allowed_model_endpoints, "allowedModelEndpoints");
+    set!(report_only, "reportOnly");
     Ok(())
 }
 

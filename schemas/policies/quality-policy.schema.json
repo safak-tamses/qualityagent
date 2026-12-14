@@ -87,6 +87,14 @@
     "profile": {
       "type": "string"
     },
+    "reportOnly": {
+      "description": "Kademeli zorlama: bu sağlayıcıların (kimlik) ya da kuralların (`*` joker, ör.\n`agent-guard:suspicious-instruction`, `javascript:S*`) bulguları raporlanır ama engellemez.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
     "requestedMode": {
       "$ref": "#/$defs/EnforcementMode"
     },

@@ -122,6 +122,18 @@ qualityagent:
 | `blockingSeverity` | *(boş: hepsi)* | `info` · `minor` · `major` · `critical` · `blocker` | Bu seviyenin altındaki yeni bulgular engellemez |
 | `requiredProviders` | *(profilden; o da yoksa kayıtlı bütün provider'lar)* | `sonarqube-ide` · `secrets` · `sast` · `pattern` | Bu provider'lardan biri kayıtlı değilse, sağlıklı değilse ya da sonuç üretmezse karar `UNKNOWN` |
 | `gateTimeoutSeconds` | `300` | saniye | Gate'in bir doğrulama için bekleyeceği en uzun süre |
+| `reportOnly` | *(boş)* | sağlayıcı kimliği ya da kural (`*` joker) | Kademeli zorlama: bulgular raporlanır, karar etkilenmez. Kurum policy'sinde `reportOnly` olarak kilitlenebilir |
+| `promptGuidance` | `true` | bool | Oturumun ilk prompt'unda agent'a gate bağlamı verilir ([quality-loop.md §7a](quality-loop.md#7a-prompt-öncesi-rehberlik)) |
+
+**Kademeli zorlama.** Yeni bir kontrolü ya da kuralı doğrudan engelleyici yapmak, takımların ilk
+gününü kırmızıya boyar. Önce `reportOnly`'ye ekleyin; `qualityagent ci` bulguları "Report-only (would
+block once enforced)" başlığıyla gösterir, `qualityagent metrics` ise "kaç tur engellenirdi" sayısını
+verir. Sayı kabul edilebilir düzeye inince listeden çıkarın:
+
+```yaml
+enforcement:
+  reportOnly: [dependency-policy, "agent-guard:suspicious-instruction", "javascript:S7*"]
+```
 
 ### `sonar`
 

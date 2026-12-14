@@ -51,7 +51,7 @@ impl GateClient for FakeGate {
         } else {
             Directive::Allow { message: None }
         };
-        Ok(EventResponse { session_id: None, directive, decision: None, task: None, state: None })
+        Ok(EventResponse { session_id: None, directive, decision: None, task: None, state: None, context: None })
     }
 }
 

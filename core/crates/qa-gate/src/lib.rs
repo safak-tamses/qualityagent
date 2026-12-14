@@ -132,6 +132,10 @@ pub fn evaluate(input: &GateInput<'_>) -> GateDecision {
         reasons.push(GateReason::DirtyBuffers { paths: input.dirty_buffers.to_vec() });
     }
 
+    if !input.comparison.reported.is_empty() {
+        let rules: BTreeSet<String> = input.comparison.reported.iter().map(|f| f.source.rule_id.clone()).collect();
+        reasons.push(GateReason::ReportOnly { count: input.comparison.reported.len(), rules: rules.into_iter().collect() });
+    }
     let blocking: Vec<Finding> = input.comparison.blocking().map(|c| c.finding.clone()).collect();
     if !blocking.is_empty() {
         reasons.push(GateReason::BlockingFindings { count: blocking.len() });
@@ -392,5 +396,27 @@ mod tests {
         assert!(d.outcome.allows_promotion());
         let d = run(&ok(result("s1", &[], true, AssuranceLevel::IdeLocal)), &cmp, "s1", &[]);
         assert_eq!(d.outcome, GateOutcome::Unknown, "waiver kanıt eksikliğini kapatmaz");
+    }
+
+    #[test]
+    fn report_only_findings_are_recorded_but_do_not_block() {
+        let mut f = blocking_finding();
+        f.finding.source.rule_id = "agent-guard:suspicious-instruction".into();
+        f.finding.source.provider = "agent-guard".into();
+        let mut other = blocking_finding();
+        other.finding.source.rule_id = "javascript:S1523".into();
+        let mut cmp = Comparison { classified: vec![f.clone()], ..Default::default() };
+        cmp.apply_report_only(&["agent-guard:suspicious-*".to_string()]);
+        let d = run(&ok(result("s1", &["a"], true, AssuranceLevel::IdeLocal)), &cmp, "s1", &[]);
+        assert_eq!(d.outcome, GateOutcome::Pass, "{:?}", d.reasons);
+        assert!(d.reasons.iter().any(
+            |r| matches!(r, GateReason::ReportOnly { count: 1, rules } if rules == &vec!["agent-guard:suspicious-instruction".to_string()])
+        ));
+        // Kapsam dışındaki kural yine engeller; sağlayıcı kimliğiyle de seçilebilir.
+        let mut cmp = Comparison { classified: vec![f, other], ..Default::default() };
+        cmp.apply_report_only(&["agent-guard".to_string()]);
+        let d = run(&ok(result("s1", &["a"], true, AssuranceLevel::IdeLocal)), &cmp, "s1", &[]);
+        assert_eq!(d.outcome, GateOutcome::Fail);
+        assert_eq!(d.blocking_findings.len(), 1);
     }
 }

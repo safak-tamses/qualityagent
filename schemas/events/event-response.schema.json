@@ -3,6 +3,13 @@
   "title": "EventResponse",
   "type": "object",
   "properties": {
+    "context": {
+      "description": "Agent'a turun başında verilecek ek bağlam (prompt öncesi rehberlik: policy, sık engelleyen\nkurallar, hotspot dosyaları). Hook bunu agent'ın desteklediği biçimde iletir.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "decision": {
       "anyOf": [
         {
@@ -612,6 +619,32 @@
             "code",
             "count",
             "waivers"
+          ]
+        },
+        {
+          "description": "Kademeli zorlama: `reportOnly` kapsamındaki kurallar zorlansaydı bu bulgular engellerdi.\nKararı etkilemez.",
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "const": "report-only"
+            },
+            "count": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "rules": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "code",
+            "count",
+            "rules"
           ]
         }
       ]

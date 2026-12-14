@@ -176,6 +176,10 @@ pub struct EventResponse {
     pub task: Option<RemediationTask>,
     #[serde(default)]
     pub state: Option<SessionState>,
+    /// Agent'a turun başında verilecek ek bağlam (prompt öncesi rehberlik: policy, sık engelleyen
+    /// kurallar, hotspot dosyaları). Hook bunu agent'ın desteklediği biçimde iletir.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]

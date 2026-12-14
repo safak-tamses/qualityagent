@@ -10,6 +10,7 @@ pub mod adapters;
 pub mod ci;
 pub mod ci_formats;
 mod events;
+pub mod guidance;
 mod promote;
 mod validate;
 pub use validate::reasons_text;

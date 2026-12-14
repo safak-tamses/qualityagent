@@ -66,12 +66,21 @@ pub enum GateReason {
         count: usize,
         waivers: Vec<String>,
     },
+    /// Kademeli zorlama: `reportOnly` kapsamındaki kurallar zorlansaydı bu bulgular engellerdi.
+    /// Kararı etkilemez.
+    ReportOnly {
+        count: usize,
+        rules: Vec<String>,
+    },
 }
 
 impl GateReason {
     /// Bu gerekçe kanıt eksikliğinden mi (UNKNOWN), ihlalden mi (FAIL) kaynaklanıyor?
     pub fn is_evidence_gap(&self) -> bool {
-        !matches!(self, GateReason::BlockingFindings { .. } | GateReason::NoChanges | GateReason::Waived { .. })
+        !matches!(
+            self,
+            GateReason::BlockingFindings { .. } | GateReason::NoChanges | GateReason::Waived { .. } | GateReason::ReportOnly { .. }
+        )
     }
 }
 

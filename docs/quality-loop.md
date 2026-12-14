@@ -261,6 +261,30 @@ bitir" mesajı döner. Bu bekleme repair sayacını **artırmaz** ve sayısı s�
 
 ## 7. Agent'a giden geri bildirim
 
+### 7a. Prompt öncesi rehberlik
+
+Hata en ucuz, kod yazılmadan önlendiğinde düzelir. Oturumun **ilk** prompt'unda Core agent'a kısa
+bir bağlam döndürür; Claude Code ve VS Code bunu `UserPromptSubmit` hook'unun `additionalContext`
+alanıyla agent'ın bağlamına ekler:
+
+```text
+QualityAgent verifies this repository at the end of every turn (profile standard, strict: changes
+reach the main workspace only after the gate passes). Blocking findings are returned to you as the
+next task; fix them rather than disabling checks.
+Rules that most often blocked changes here in the last 30 days:
+- javascript:S4790 (sonarqube-ide), 12×
+- qa:sql-injection (pattern), 3×
+Files linked to production incidents: change them only together with a test that exercises the change:
+- src/pay.js (2 incident(s))
+New dependencies must already exist on the registry, be at least 14 days old. Prefer the standard
+library or packages the project already uses.
+Do not modify agent hooks, permissions, MCP configuration or QualityAgent configuration; a person changes those.
+```
+
+İçerik yalnızca bu deponun audit kayıtlarından (son 30 gün), `hotspots.json`'dan ve etkin
+policy'den gelir; kaynak kod ya da bulgu mesajı içermez ve deterministiktir. Kapatmak için
+`enforcement.promptGuidance: false`.
+
 Geri bildirim hem model hem de makine için okunabilir olacak şekilde iki parçalıdır.
 
 ```text

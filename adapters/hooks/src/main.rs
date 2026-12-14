@@ -106,7 +106,7 @@ fn run_hook(adapter: &str, event_arg: Option<&str>) -> i32 {
         serde_json::from_str(&text).map_err(|e| e.to_string())
     });
     match resp {
-        Ok(r) => println!("{}", to_output_for(adapter, &event, &r.directive)),
+        Ok(r) => println!("{}", with_context(&event, to_output_for(adapter, &event, &r.directive), r.context.as_deref())),
         Err(e) => {
             eprintln!("qa-hook: {e}");
             if is_stop {

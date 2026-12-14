@@ -43,6 +43,12 @@ pub struct Metrics {
     /// Strict mod kapsamı: Strict yürütülen oturumlar / bütün oturumlar.
     #[serde(default)]
     pub strict_coverage: f64,
+    /// Kademeli zorlama: `reportOnly` kuralları zorlansaydı engellenecek, ama geçen turlar.
+    #[serde(default)]
+    pub report_only_turns: u64,
+    /// `reportOnly` kapsamında raporlanan bulgular, kural başına.
+    #[serde(default)]
+    pub report_only_rules: BTreeMap<String, u64>,
     /// En sık engelleyen kurallar (azalan).
     pub top_rules: Vec<RuleCount>,
     /// Engelleyen bulguların kategorilere dağılımı.
@@ -111,6 +117,7 @@ fn reason_key(r: &GateReason) -> &'static str {
         GateReason::DirtyBuffers { .. } => "dirty-buffers",
         GateReason::NoChanges => "no-changes",
         GateReason::Waived { .. } => "waived",
+        GateReason::ReportOnly { .. } => "report-only",
     }
 }
 
@@ -146,6 +153,16 @@ impl Metrics {
                     *rules.entry((f.source.provider.clone(), f.source.rule_id.clone())).or_default() += 1;
                     let cat = serde_json::to_value(&f.category).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
                     *m.categories.entry(cat).or_default() += 1;
+                }
+            }
+            for r in &d.reasons {
+                if let GateReason::ReportOnly { rules, .. } = r {
+                    if d.outcome.allows_promotion() {
+                        m.report_only_turns += 1;
+                    }
+                    for rule in rules {
+                        *m.report_only_rules.entry(rule.clone()).or_default() += 1;
+                    }
                 }
             }
             if d.outcome == GateOutcome::Unknown {

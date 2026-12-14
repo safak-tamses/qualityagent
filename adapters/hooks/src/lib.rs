@@ -135,6 +135,17 @@ pub fn to_output(event: &str, d: &Directive) -> Value {
     }
 }
 
+/// Prompt öncesi bağlam: Claude Code ve VS Code `UserPromptSubmit` hook'u `additionalContext`
+/// alanını agent'ın bağlamına ekler. Diğer olay ve agent'larda çıktı değişmez.
+pub fn with_context(event: &str, mut out: Value, ctx: Option<&str>) -> Value {
+    if let (Some(c), "UserPromptSubmit") = (ctx, event)
+        && let Some(o) = out.as_object_mut()
+    {
+        o.insert("hookSpecificOutput".into(), json!({"hookEventName": "UserPromptSubmit", "additionalContext": c}));
+    }
+    out
+}
+
 pub const UNAVAILABLE_MESSAGE: &str =
     "QualityAgent core is unavailable: this change was NOT verified and will not be promoted. Run `qualityagent doctor`.";
 
@@ -142,6 +153,14 @@ pub const UNAVAILABLE_MESSAGE: &str =
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prompt_context_is_added_only_to_user_prompt_submit() {
+        let out = with_context("UserPromptSubmit", to_output("UserPromptSubmit", &Directive::Allow { message: None }), Some("rules"));
+        assert_eq!(out, json!({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "rules"}}));
+        assert_eq!(with_context("Stop", json!({}), Some("rules")), json!({}));
+        assert_eq!(with_context("UserPromptSubmit", json!({}), None), json!({}));
+    }
 
     #[test]
     fn claude_stop_maps_to_turn_completed_and_block() {

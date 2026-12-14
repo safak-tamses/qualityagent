@@ -75,6 +75,23 @@
         "$ref": "#/$defs/ProviderLatency"
       }
     },
+    "reportOnlyRules": {
+      "description": "`reportOnly` kapsamında raporlanan bulgular, kural başına.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0
+      },
+      "default": {}
+    },
+    "reportOnlyTurns": {
+      "description": "Kademeli zorlama: `reportOnly` kuralları zorlansaydı engellenecek, ama geçen turlar.",
+      "type": "integer",
+      "format": "uint64",
+      "default": 0,
+      "minimum": 0
+    },
     "sessions": {
       "type": "integer",
       "format": "uint64",
