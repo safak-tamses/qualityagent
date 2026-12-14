@@ -99,7 +99,9 @@ STRIDE sınıflarına göre başlıca tehditler:
 qualityagent secret set SONARQUBE_TOKEN     # değer stdin'den okunur
 ```
 
-- macOS: Keychain (`security`). Linux: Secret Service (`secret-tool`).
+- macOS: Keychain (`security`). Linux: Secret Service (`secret-tool`). Windows: Credential Manager
+  (genel kimlik bilgisi `qualityagent:<AD>`; PowerShell üzerinden `advapi32` `CredRead`/`CredWrite`).
+- Değer hiçbir platformda komut satırı argümanı olarak geçmez; araçlara stdin'den verilir.
 - Config dosyaları değerin kendisini değil, yalnızca okunacağı değişkenin **adını** taşır.
 
 ### 4.1 HashiCorp Vault

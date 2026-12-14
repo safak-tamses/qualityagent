@@ -111,7 +111,7 @@ Phase 5'in kalan işleri ve ilk ticari sürüm için gerekenler, öncelik sıras
 | 1 | ~~**IntelliJ basit paneli**~~ ✅ Gate sekmesi: agent seçimi, gate anahtarı, doğrulayıcı durumu, gruplu bulgular | İki IDE'de aynı deneyim | P5 |
 | 2 | **Tek tık kurulum**: ~~MCP Server jar'ının otomatik indirilmesi ve hash doğrulaması~~ ✅ (`qualityagent setup`); sürüm iş akışı ✅ (`release.yml`: Linux x86_64/arm64 `.tar.gz` ve `.deb`, macOS arm64, Windows `.zip`, SHA256SUMS, build provenance); macOS imzalama ve notarization adımı hazır, Apple sertifikası bekliyor | Kurulum sürtünmesi en büyük benimseme engeli | P5 |
 | 3 | **Marketplace yayını**: VS Code Marketplace ve JetBrains Marketplace | Dağıtım | P5 |
-| 4 | **Windows desteği**: Credential Manager ✅ (`qualityagent:<ad>` genel kimlik bilgisi), Windows CI (elle tetiklenen matris) ✅, süreç sonlandırma ✅ | Kurumsal geliştirici tabanı | P5 |
+| 4 | **Windows desteği**: Credential Manager ✅ (`qualityagent:<ad>` genel kimlik bilgisi), Windows CI (elle tetiklenen matris, 235 test) ✅, `PATHEXT` ile komut çözümü ✅, tutarlı oturum yolları ✅, SARIF `file:///C:/` URI'leri ✅, süreç sonlandırma ✅ | Kurumsal geliştirici tabanı | P5 |
 | 5 | **Copilot CLI uçtan uca doğrulaması** | Matristeki son açık hücre | P5 |
 | 6 | **Güvence seviyesi zorlaması** ✅: kilitlenebilir `minimumAssurance: IDE_CONNECTED` (connected mode zorunlu), `strict-enterprise` profili SAST'ı zorunlu tutar (SQL injection gibi yerel analizde görünmeyen sınıflar; motor yoksa `UNKNOWN`) | [Bilinen sınır](security.md#7-bilinen-sınırlar) | P5 → Faz 4 |
 | 7 | **Onay ve waiver akışı**: ✅ bulgu bazında waiver (taban commit'ten okunur, süreli, onaylayanlı, `WAIVED` kararı) | Kurumsal süreç | Faz 5 |
