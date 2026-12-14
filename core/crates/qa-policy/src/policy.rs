@@ -69,6 +69,10 @@ pub struct QualityPolicy {
     /// Artifact kanıtlarını (SLSA provenance, gate kanıtı) imzalayabilecek Ed25519 anahtarları.
     #[serde(default)]
     pub trusted_attestation_keys: Vec<String>,
+    /// Yerel audit kayıtlarının saklanma süresi (gün). Süresi dolan, sonuçlanmış oturumlar kararları,
+    /// olayları ve analizleriyle silinir. 0 = süresiz.
+    #[serde(default)]
+    pub audit_retention_days: u32,
 }
 
 impl QualityPolicy {
@@ -213,6 +217,7 @@ impl Default for QualityPolicy {
             allowed_agents: vec![],
             trusted_plugin_keys: vec![],
             trusted_attestation_keys: vec![],
+            audit_retention_days: 0,
         }
     }
 }
@@ -278,6 +283,7 @@ pub struct PolicyOverrides {
     pub allowed_agents: Option<Vec<String>>,
     pub trusted_plugin_keys: Option<Vec<String>>,
     pub trusted_attestation_keys: Option<Vec<String>>,
+    pub audit_retention_days: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -314,6 +320,7 @@ pub const POLICY_FIELDS: &[&str] = &[
     "allowedAgents",
     "trustedPluginKeys",
     "trustedAttestationKeys",
+    "auditRetentionDays",
 ];
 
 /// Bir override kümesini policy'ye uygular. `strict` ise kilitli alanı değiştirmek hata
@@ -370,6 +377,7 @@ fn apply(p: &mut QualityPolicy, o: &PolicyOverrides, locks: &[(String, String)],
     set!(allowed_agents, "allowedAgents");
     set!(trusted_plugin_keys, "trustedPluginKeys");
     set!(trusted_attestation_keys, "trustedAttestationKeys");
+    set!(audit_retention_days, "auditRetentionDays");
     Ok(())
 }
 

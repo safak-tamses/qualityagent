@@ -230,6 +230,12 @@ plugin çalışmaz. Kurum policy'sinde kilitleyin. Ayrıntılar: [plugins.md](pl
 Artifact kanıtlarını imzalayabilecek Ed25519 açık anahtarları (`ed25519:<hex>`); `provenance verify`
 ve `release check` bunlara güvenir. Kurum policy'sinde kilitleyin. Ayrıntılar: [lifecycle.md](lifecycle.md).
 
+### `auditRetentionDays`
+
+Yerel audit kayıtlarının saklanma süresi (gün, varsayılan 0 = süresiz). Daemon, süresi dolan
+sonuçlanmış oturumları kararları, olayları ve analizleriyle günde bir siler. Kurum policy'sinde
+kilitlenebilir. Ayrıntılar: [operations.md](operations.md).
+
 ### `runtimePermissions`
 
 Managed Runtime'ın agent'a verdiği araç izinleri. Kurum policy'sinde `locked: [runtimePermissions]`

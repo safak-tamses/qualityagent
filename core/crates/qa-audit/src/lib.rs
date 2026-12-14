@@ -141,6 +141,25 @@ impl Store {
         self.one("SELECT json FROM sessions WHERE candidate_root = ?1 ORDER BY updated_at DESC LIMIT 1", params![root])
     }
 
+    /// Saklama süresi: `before`'dan önce son güncellenen, sonuçlanmış oturumları kararları, olayları,
+    /// analizleri ve anahtar-değer kayıtlarıyla siler; oturuma bağlı olmayan eski olaylar da silinir.
+    /// Devam eden oturumlara dokunulmaz. Dönüş: (oturum, karar, olay) sayısı.
+    pub fn prune(&self, before: &str) -> Result<(usize, usize, usize), StoreError> {
+        const TERMINAL: &str = "('PROMOTED', 'BLOCKED', 'FAILED', 'CANCELLED', 'INTERRUPTED', 'CONFLICTED')";
+        self.with(|c| {
+            let tx = c.unchecked_transaction()?;
+            let ids = format!("SELECT id FROM sessions WHERE updated_at < ?1 AND state IN {TERMINAL}");
+            let d = tx.execute(&format!("DELETE FROM decisions WHERE session_id IN ({ids})"), params![before])?;
+            let e = tx.execute(&format!("DELETE FROM events WHERE session_id IN ({ids})"), params![before])?
+                + tx.execute("DELETE FROM events WHERE session_id IS NULL AND occurred_at < ?1", params![before])?;
+            tx.execute(&format!("DELETE FROM analyses WHERE session_id IN ({ids})"), params![before])?;
+            tx.execute(&format!("DELETE FROM session_kv WHERE session_id IN ({ids})"), params![before])?;
+            let s = tx.execute(&format!("DELETE FROM sessions WHERE updated_at < ?1 AND state IN {TERMINAL}"), params![before])?;
+            tx.commit()?;
+            Ok((s, d, e))
+        })
+    }
+
     pub fn list_sessions(&self, limit: u32) -> Result<Vec<QualitySession>, StoreError> {
         self.many("SELECT json FROM sessions ORDER BY updated_at DESC LIMIT ?1", params![limit])
     }
@@ -362,5 +381,42 @@ mod tests {
         let recent = st.metrics(Some("2026-11-01T00:00:00Z")).unwrap();
         assert_eq!((recent.verified_turns, recent.avg_repair_rounds), (2, 1.0));
         assert_eq!(recent.sessions, 1);
+    }
+
+    #[test]
+    fn retention_prunes_finished_sessions_only() {
+        let st = Store::in_memory().unwrap();
+        let old =
+            |state: SessionState| QualitySession { state, updated_at: Timestamp("2026-01-01T00:00:00.000000000Z".into()), ..session() };
+        let done = old(SessionState::Promoted);
+        let running = old(SessionState::Remediating);
+        let fresh = QualitySession { state: SessionState::Promoted, ..session() };
+        for s in [&done, &running, &fresh] {
+            st.upsert_session(s).unwrap();
+            st.save_decision(&GateDecision {
+                id: DecisionId::generate(),
+                session_id: s.id.clone(),
+                snapshot_id: SnapshotId("x".into()),
+                outcome: GateOutcome::Pass,
+                reasons: vec![],
+                blocking_findings: vec![],
+                evaluated_at: s.updated_at.clone(),
+            })
+            .unwrap();
+            let mut e = EventEnvelope::new(
+                EventType::GatePassed,
+                EventSource { kind: "core".into(), id: "core".into(), version: None },
+                serde_json::json!({}),
+            );
+            e.session_id = Some(s.id.clone());
+            st.record_event(&e).unwrap();
+        }
+        let (s, d, e) = st.prune("2026-06-01T00:00:00.000000000Z").unwrap();
+        assert_eq!((s, d, e), (1, 1, 1));
+        assert!(st.get_session(&done.id).unwrap().is_none());
+        assert!(st.get_session(&running.id).unwrap().is_some(), "an unfinished session is kept");
+        assert!(st.get_session(&fresh.id).unwrap().is_some());
+        assert!(st.events_for(&done.id).unwrap().is_empty());
+        assert_eq!(st.decisions_since(None).unwrap().len(), 2);
     }
 }

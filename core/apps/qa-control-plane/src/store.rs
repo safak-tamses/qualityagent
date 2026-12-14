@@ -162,6 +162,19 @@ impl Store {
 
     /// `qualityagent evidence export` belgesini alır. Oturum ve kararlar kimliğe göre güncellenir
     /// (aynı belge iki kez gönderilebilir). Dönüş: (oturum, karar) sayısı.
+    /// Saklama süresi: `before`'dan eski oturum, karar ve production olaylarını siler
+    /// (`tenant` verilirse yalnızca o kiracınınkileri). Yönetici audit kaydı ve policy sürümleri korunur.
+    pub fn prune(&self, before: &str, tenant: Option<&str>) -> Result<u64> {
+        let (scope, ps) = match tenant {
+            Some(t) => (" AND tenant_id = ?2", vec![P::from(before), P::from(t)]),
+            None => ("", vec![P::from(before)]),
+        };
+        let d = format!("DELETE FROM decisions WHERE evaluated_at < ?1{scope}");
+        let s = format!("DELETE FROM sessions WHERE updated_at < ?1{scope}");
+        let i = format!("DELETE FROM incidents WHERE occurred_at < ?1{scope}");
+        self.db.batch(&[(d.as_str(), ps.clone()), (s.as_str(), ps.clone()), (i.as_str(), ps)])
+    }
+
     pub fn ingest(&self, p: &Principal, doc: &Value) -> Result<(usize, usize)> {
         let Some(team) = &p.team else { bail!("evidence is uploaded with a team token") };
         if doc["format"] != "qualityagent-evidence/v1" {

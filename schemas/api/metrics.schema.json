@@ -40,6 +40,12 @@
         "minimum": 0
       }
     },
+    "firstTurnCleanRate": {
+      "description": "İlk turda temiz sonuç oranı: ilk kararı PASS olan oturumlar / karar alan oturumlar.",
+      "type": "number",
+      "format": "double",
+      "default": 0.0
+    },
     "outcomes": {
       "$ref": "#/$defs/OutcomeCounts"
     },
@@ -47,6 +53,19 @@
       "description": "Değişikliği ana çalışma alanına aktarılan oturumlar.",
       "type": "integer",
       "format": "uint64",
+      "minimum": 0
+    },
+    "promptToCleanAvgSecs": {
+      "type": "integer",
+      "format": "uint64",
+      "default": 0,
+      "minimum": 0
+    },
+    "promptToCleanP50Secs": {
+      "description": "Prompt'tan temiz koda süre: oturum açılışından ilk PASS/WAIVED kararına (saniye, medyan).",
+      "type": "integer",
+      "format": "uint64",
+      "default": 0,
       "minimum": 0
     },
     "providers": {
@@ -74,6 +93,12 @@
         "null"
       ]
     },
+    "strictCoverage": {
+      "description": "Strict mod kapsamı: Strict yürütülen oturumlar / bütün oturumlar.",
+      "type": "number",
+      "format": "double",
+      "default": 0.0
+    },
     "topRules": {
       "description": "En sık engelleyen kurallar (azalan).",
       "type": "array",
@@ -95,6 +120,12 @@
       "type": "integer",
       "format": "uint64",
       "minimum": 0
+    },
+    "waiverRate": {
+      "description": "Waiver oranı: WAIVED kararlar / bütün kararlar (geliştirici istisnası).",
+      "type": "number",
+      "format": "double",
+      "default": 0.0
     }
   },
   "required": [

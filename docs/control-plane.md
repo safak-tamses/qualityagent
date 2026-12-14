@@ -134,4 +134,9 @@ kurun. Parola adreste yer alıyorsa adresi ortam değişkeniyle ya da secret yö
 Zamanlar sabit genişlikli UTC olarak saklanır (`2026-12-13T09:05:01.500000000Z`); sorgular onları
 metin olarak sıralar.
 
+Saklama süresi: `serve --retention-days N` (ya da `QUALITYAGENT_CP_RETENTION_DAYS`) N günden eski
+oturum, karar ve production olaylarını günde bir siler; yönetim audit kaydı ve policy sürümleri
+korunur. Tek seferlik: `qualityagent-control-plane prune --days N`. Yedek, yükseltme ve kurtarma:
+[operations.md](operations.md).
+
 PostgreSQL senaryo testi: `QUALITYAGENT_CP_TEST_POSTGRES=postgres://… cargo test -p qa-control-plane`.

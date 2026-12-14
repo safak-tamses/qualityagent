@@ -168,6 +168,16 @@ async fn scenario(st: Arc<Store>) {
         assert!(actions.iter().any(|x| x == a), "{a} missing from {actions:?}");
     }
     assert!(!tenant.is_empty());
+
+    // Saklama süresi: kesim zamanından eski kayıtlar silinir, yalnızca verilen kiracınınkiler.
+    let (st2, t2) = (st.clone(), tenant.clone());
+    assert_eq!(tokio::task::spawn_blocking(move || st2.prune("2000-01-01T00:00:00Z", Some(&t2))).await.unwrap().unwrap(), 0);
+    let (st2, t2) = (st.clone(), tenant.clone());
+    let removed = tokio::task::spawn_blocking(move || st2.prune("9999-01-01T00:00:00Z", Some(&t2))).await.unwrap().unwrap();
+    assert!(removed >= 6, "2 sessions, their decisions and 2 incidents: {removed}");
+    let (_, _, b) = call(&app, "GET", "/v1/dashboard", Some(&admin_token), None).await;
+    let d: Value = serde_json::from_str(&b).unwrap();
+    assert!(d["teams"].as_array().unwrap().iter().all(|t| t["sessions"].as_i64().unwrap_or(0) == 0), "{d}");
 }
 
 #[test]

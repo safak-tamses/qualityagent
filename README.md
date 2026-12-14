@@ -296,6 +296,7 @@ Ayrıntılar, yakın vade öncelikleri ve ürün paketleri: [docs/roadmap.md](do
 | [Güvenlik](docs/security.md) | Tehdit modeli, güven sınırları, fail-closed tasarım |
 | [Başlangıç](docs/getting-started.md) | Kurulum, VS Code paneli, CLI, sorun giderme |
 | [Konfigürasyon](docs/configuration.md) | Policy katmanları ve tüm ayarlar |
+| [İşletim](docs/operations.md) | Kurtarma, yükseltme, saklama süresi, ölçütler |
 | [Geliştirme](docs/development.md) | Derleme, test, yeni doğrulayıcı ve agent ekleme |
 | [Entegrasyon sözleşmeleri](docs/integration-contracts.md) | `/v1` API, hook, gateway ve provider sözleşmeleri |
 | [MVP teknik tasarımı](qualityagent-sonar-first-mvp-tasarimi.md) | Sonar-first MVP tasarımı (v1.2) |

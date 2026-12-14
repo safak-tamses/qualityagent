@@ -300,6 +300,7 @@ Detailed documentation is currently in Turkish; English versions will follow.
 | [Security](docs/security.md) | Threat model, trust boundaries, fail-closed design |
 | [Getting started](docs/getting-started.md) | Installation, VS Code panel, CLI, troubleshooting |
 | [Configuration](docs/configuration.md) | Policy layers and every setting |
+| [Operations](docs/operations.md) | Recovery, upgrades, retention, metrics |
 | [Development](docs/development.md) | Building, testing, adding validators and agents |
 | [Integration contracts](docs/integration-contracts.md) | `/v1` API, hook, gateway and provider contracts |
 | [MVP technical design](qualityagent-sonar-first-mvp-tasarimi.md) | Sonar-first MVP design (v1.2) |

@@ -29,6 +29,20 @@ pub struct Metrics {
     pub auto_fix_rate: f64,
     /// Otomatik düzeltilen oturumlarda PASS'e kadar geçen ortalama FAIL turu.
     pub avg_repair_rounds: f64,
+    /// İlk turda temiz sonuç oranı: ilk kararı PASS olan oturumlar / karar alan oturumlar.
+    #[serde(default)]
+    pub first_turn_clean_rate: f64,
+    /// Prompt'tan temiz koda süre: oturum açılışından ilk PASS/WAIVED kararına (saniye, medyan).
+    #[serde(default)]
+    pub prompt_to_clean_p50_secs: u64,
+    #[serde(default)]
+    pub prompt_to_clean_avg_secs: u64,
+    /// Waiver oranı: WAIVED kararlar / bütün kararlar (geliştirici istisnası).
+    #[serde(default)]
+    pub waiver_rate: f64,
+    /// Strict mod kapsamı: Strict yürütülen oturumlar / bütün oturumlar.
+    #[serde(default)]
+    pub strict_coverage: f64,
     /// En sık engelleyen kurallar (azalan).
     pub top_rules: Vec<RuleCount>,
     /// Engelleyen bulguların kategorilere dağılımı.
@@ -155,6 +169,23 @@ impl Metrics {
         m.auto_fix_rate = ratio(m.auto_fixed_sessions, m.sessions_with_fail);
         m.avg_repair_rounds = ratio(rounds, m.auto_fixed_sessions);
 
+        let first_clean = by_session.values().filter(|ds| ds.first().is_some_and(|d| d.outcome == GateOutcome::Pass)).count() as u64;
+        m.first_turn_clean_rate = ratio(first_clean, by_session.len() as u64);
+        m.waiver_rate = ratio(m.outcomes.waived, m.verified_turns);
+        m.strict_coverage = ratio(sessions.iter().filter(|s| s.enforcement == EnforcementMode::Strict).count() as u64, m.sessions);
+        let created: BTreeMap<&str, &Timestamp> = sessions.iter().map(|s| (s.id.as_str(), &s.created_at)).collect();
+        let mut to_clean: Vec<u64> = by_session
+            .iter()
+            .filter_map(|(id, ds)| {
+                let start = created.get(id)?.parse()?;
+                let clean = ds.iter().find(|d| d.outcome.allows_promotion())?.evaluated_at.parse()?;
+                Some((clean - start).whole_seconds().max(0) as u64)
+            })
+            .collect();
+        to_clean.sort_unstable();
+        m.prompt_to_clean_p50_secs = percentile(&to_clean, 50.0);
+        m.prompt_to_clean_avg_secs = if to_clean.is_empty() { 0 } else { to_clean.iter().sum::<u64>() / to_clean.len() as u64 };
+
         let mut top: Vec<RuleCount> = rules.into_iter().map(|((provider, rule), count)| RuleCount { provider, rule, count }).collect();
         top.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.rule.cmp(&b.rule)));
         top.truncate(TOP_RULES);
@@ -247,7 +278,23 @@ mod tests {
                 raw: None,
             })
             .collect();
-        let m = Metrics::compute(None, &[], &ds, &analyses);
+        let session = |id: &str, enforcement: EnforcementMode| {
+            let mut s: QualitySession = serde_json::from_value(serde_json::json!({
+                "id": id, "repoRoot": "/r", "candidateRoot": "/r", "agent": {"adapter": "claude-code"},
+                "isolation": "snapshot-revert", "enforcement": "advisory", "baseCommit": "b", "minimumAssurance": "IDE_LOCAL",
+                "maxRepairLoops": 5, "repairCount": 0, "state": "PROMOTED",
+                "createdAt": "2026-12-01T09:59:00Z", "updatedAt": "2026-12-01T10:00:00Z"
+            }))
+            .unwrap();
+            s.enforcement = enforcement;
+            s
+        };
+        let sessions = vec![
+            session("s1", EnforcementMode::Strict),
+            session("s2", EnforcementMode::Assisted),
+            session("s3", EnforcementMode::Assisted),
+        ];
+        let m = Metrics::compute(None, &sessions, &ds, &analyses);
         assert_eq!(m.verified_turns, 6);
         assert_eq!(m.outcomes, OutcomeCounts { pass: 2, fail: 3, unknown: 1, waived: 0 });
         assert_eq!(m.catch_rate, 0.5);
@@ -259,5 +306,11 @@ mod tests {
         assert_eq!(m.unknown_reasons.get("required-provider-missing"), Some(&1));
         let l = &m.providers["sast"];
         assert_eq!((l.analyses, l.p50_ms, l.p95_ms, l.max_ms), (4, 200, 400, 400));
+        // s2 ilk turda temiz; s1 ve s3 değil.
+        assert_eq!(m.first_turn_clean_rate, 0.333);
+        // s1: 09:59:00 → 10:00:03 = 63 sn, s2: 61 sn.
+        assert_eq!((m.prompt_to_clean_p50_secs, m.prompt_to_clean_avg_secs), (61, 62));
+        assert_eq!(m.waiver_rate, 0.0);
+        assert_eq!(m.strict_coverage, 0.333);
     }
 }

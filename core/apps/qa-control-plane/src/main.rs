@@ -44,6 +44,14 @@ enum Cmd {
     Serve {
         #[arg(long, env = "QUALITYAGENT_CP_LISTEN", default_value = "127.0.0.1:8787")]
         listen: String,
+        /// Oturum, karar ve olay kayıtlarının saklanma süresi (gün); günde bir uygulanır. 0 = süresiz.
+        #[arg(long, env = "QUALITYAGENT_CP_RETENTION_DAYS", default_value_t = 0)]
+        retention_days: u32,
+    },
+    /// Saklama süresi dolan oturum, karar ve olay kayıtlarını bir kez siler (bütün kiracılar).
+    Prune {
+        #[arg(long)]
+        days: u32,
     },
     /// Kiracı oluşturur ve yönetici token'ını yazar (bir kez gösterilir).
     CreateTenant { name: String },
@@ -226,6 +234,10 @@ async fn audit(State(st): State<AppState>, Extension(p): Extension<Principal>) -
     Ok(Json(json!(blocking(&st, move |x| x.audit_log(&p.tenant, 200)).await?)))
 }
 
+fn cutoff(days: u32) -> String {
+    qa_domain::Timestamp::from_datetime(time::OffsetDateTime::now_utc() - time::Duration::days(i64::from(days))).0
+}
+
 fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
@@ -235,9 +247,23 @@ fn main() -> Result<()> {
     let st = Arc::new(Store::open(&cli.db)?);
     let shown = if cli.db.starts_with("postgres") { "PostgreSQL".to_owned() } else { cli.db.clone() };
     match cli.cmd {
-        Cmd::Serve { listen } => {
+        Cmd::Serve { listen, retention_days } => {
             let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
             rt.block_on(async move {
+                if retention_days > 0 {
+                    let st = st.clone();
+                    tokio::spawn(async move {
+                        loop {
+                            let st = st.clone();
+                            match tokio::task::spawn_blocking(move || st.prune(&cutoff(retention_days), None)).await {
+                                Ok(Ok(n)) if n > 0 => tracing::info!(rows = n, days = retention_days, "retention: old records removed"),
+                                Ok(Err(e)) => tracing::warn!(error = %e, "retention could not be applied"),
+                                _ => {}
+                            }
+                            tokio::time::sleep(std::time::Duration::from_secs(24 * 3600)).await;
+                        }
+                    });
+                }
                 let l = tokio::net::TcpListener::bind(&listen).await?;
                 tracing::info!("control plane listening on http://{listen} (database {shown}, {})", st.backend());
                 axum::serve(l, app(st))
@@ -247,6 +273,10 @@ fn main() -> Result<()> {
                     .await?;
                 anyhow::Ok(())
             })?;
+        }
+        Cmd::Prune { days } => {
+            anyhow::ensure!(days > 0, "--days must be at least 1");
+            println!("removed {} row(s) older than {days} days", st.prune(&cutoff(days), None)?);
         }
         Cmd::CreateTenant { name } => {
             let (id, token) = st.create_tenant(&name)?;

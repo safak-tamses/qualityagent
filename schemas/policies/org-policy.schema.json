@@ -23,6 +23,7 @@
         "allowUnverifiedOverride": null,
         "allowWaivers": null,
         "allowedAgents": null,
+        "auditRetentionDays": null,
         "baselineUnavailable": null,
         "blockingSeverity": null,
         "exclusions": null,
@@ -114,6 +115,14 @@
           "items": {
             "type": "string"
           }
+        },
+        "auditRetentionDays": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
         },
         "baselineUnavailable": {
           "anyOf": [

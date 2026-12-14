@@ -184,6 +184,31 @@ pub async fn serve(home: PathBuf, args: ServeArgs) -> Result<()> {
     if let Some(o) = &org {
         tracing::info!(policy = %crate::policy_cmd::describe(o), "kurum policy'si uygulanıyor");
     }
+    // Saklama süresi (kurum ya da kullanıcı policy'si): açılışta ve günde bir kez uygulanır.
+    let retention = qa_policy::resolve(&layers).map(|p| p.audit_retention_days).unwrap_or(0);
+    if retention > 0 {
+        let st = store.clone();
+        tokio::spawn(async move {
+            loop {
+                let before = crate::metrics::since_days(retention);
+                let st = st.clone();
+                match tokio::task::spawn_blocking(move || st.prune(&before)).await {
+                    Ok(Ok((s, d, e))) if s + d + e > 0 => {
+                        tracing::info!(
+                            sessions = s,
+                            decisions = d,
+                            events = e,
+                            days = retention,
+                            "saklama süresi dolan audit kayıtları silindi"
+                        )
+                    }
+                    Ok(Err(e)) => tracing::warn!(error = %e, "audit saklama süresi uygulanamadı"),
+                    _ => {}
+                }
+                tokio::time::sleep(Duration::from_secs(24 * 3600)).await;
+            }
+        });
+    }
     let mut orch = Orchestrator::new(store, providers(&args.provider, &cfg, &args), home.clone()).with_org_layers(layers);
     if let Some(t) = args.analysis_timeout.or(cfg.sonar.analysis_timeout_seconds) {
         orch = orch.with_analysis_timeout(Duration::from_secs(t));

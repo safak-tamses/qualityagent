@@ -393,6 +393,12 @@ enum EvidenceCmd {
     },
     /// Bir kanıt belgesinin özetini (ve anahtar varsa HMAC'ini) doğrular.
     Verify { file: PathBuf },
+    /// Saklama süresi dolan, sonuçlanmış oturumları yerel audit kaydından siler.
+    /// Varsayılan süre policy'deki `auditRetentionDays`'tir (daemon bunu günde bir uygular).
+    Prune {
+        #[arg(long)]
+        days: Option<u32>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -829,6 +835,18 @@ fn main() -> Result<()> {
         Cmd::Impact { path, base, tests_only } => impact(&path, &base, tests_only, json),
         Cmd::Evidence(EvidenceCmd::Export { days, repo, out }) => evidence::export(&home, repo.as_deref(), days, out.as_deref()),
         Cmd::Evidence(EvidenceCmd::Verify { file }) => evidence::verify(&file),
+        Cmd::Evidence(EvidenceCmd::Prune { days }) => {
+            let days = match days {
+                Some(d) => d,
+                None => qa_policy::resolve(&policy_cmd::base_layers(&home)?.1)?.audit_retention_days,
+            };
+            if days == 0 {
+                anyhow::bail!("no retention period: pass --days N or set auditRetentionDays in the policy");
+            }
+            let (s, d, e) = qa_audit::Store::open(&home.join("qualityagent.db"))?.prune(&metrics::since_days(days))?;
+            println!("removed {s} session(s), {d} decision(s), {e} event(s) older than {days} days");
+            Ok(())
+        }
         Cmd::Sbom { path, out } => {
             let root = qa_provider_sca::sbom::root_of(&path);
             let bom = qa_provider_sca::sbom::cyclonedx(&root, env!("CARGO_PKG_VERSION"));

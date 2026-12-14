@@ -634,6 +634,13 @@
             "type": "string"
           }
         },
+        "auditRetentionDays": {
+          "description": "Yerel audit kayıtlarının saklanma süresi (gün). Süresi dolan, sonuçlanmış oturumlar kararları,\nolayları ve analizleriyle silinir. 0 = süresiz.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
         "baselineUnavailable": {
           "$ref": "#/$defs/BaselineUnavailable"
         },

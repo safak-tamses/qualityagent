@@ -5,6 +5,10 @@ use qa_domain::Metrics;
 use std::path::Path;
 
 /// `days` gün öncesinin RFC 3339 zamanı.
+fn dur(secs: u64) -> String {
+    if secs < 120 { format!("{secs}s") } else { format!("{}m{:02}s", secs / 60, secs % 60) }
+}
+
 pub fn since_days(days: u32) -> String {
     let t = time::OffsetDateTime::now_utc() - time::Duration::days(i64::from(days));
     qa_domain::Timestamp::from_datetime(t).0
@@ -50,6 +54,12 @@ pub fn run(home: &Path, days: u32, json: bool) -> Result<()> {
         m.sessions_with_fail
     );
     println!("  avg repair rounds   {:.1}", m.avg_repair_rounds);
+    println!("  first-turn clean    {}  (sessions whose first verdict was PASS)", pct(m.first_turn_clean_rate));
+    if m.prompt_to_clean_p50_secs > 0 {
+        println!("  prompt to clean     {} median · {} average", dur(m.prompt_to_clean_p50_secs), dur(m.prompt_to_clean_avg_secs));
+    }
+    println!("  waiver rate         {}", pct(m.waiver_rate));
+    println!("  strict coverage     {}  (sessions run in strict mode)", pct(m.strict_coverage));
     if !m.top_rules.is_empty() {
         println!("  top blocking rules");
         for r in &m.top_rules {
