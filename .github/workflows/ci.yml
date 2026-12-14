@@ -4,15 +4,19 @@ on:
   push:
     branches: [main]
   pull_request:
-  # macOS (arm64) runner'ları kapasite yüzünden kuyrukta kalabiliyor; elle tetiklenir.
+  # macOS (arm64) ve Windows runner'ları elle tetiklenir (macOS kapasite yüzünden kuyrukta kalabiliyor).
   workflow_dispatch:
 
 jobs:
   rust:
     strategy:
+      fail-fast: false
       matrix:
-        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest","macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest","macos-latest","windows-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     # Control plane'in PostgreSQL senaryo testi (yalnızca Linux; servis konteynerleri orada çalışır).
     services:
       postgres:
@@ -35,7 +39,8 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # SAST kabul testleri gerçek motorla çalışır; motor yoksa bu testler atlanır.
-      - run: pipx install semgrep && echo "QA_SAST_BIN=$HOME/.local/bin/semgrep" >> "$GITHUB_ENV"
+      - if: runner.os != 'Windows'
+        run: pipx install semgrep && echo "QA_SAST_BIN=$HOME/.local/bin/semgrep" >> "$GITHUB_ENV"
       # SCA kabul testi gerçek OSV-Scanner ile (sabitlenmiş sürüm ve SHA-256).
       - if: runner.os == 'Linux'
         run: |

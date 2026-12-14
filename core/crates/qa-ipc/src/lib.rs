@@ -226,7 +226,8 @@ pub struct ApiError {
 
 /// Gizli değer okuma (MVP §16): önce ortam değişkeni (değeri `vault:<yol>#<alan>` ise Vault'tan),
 /// yoksa işletim sisteminin kimlik deposu (macOS Keychain `security`, Linux Secret Service
-/// `secret-tool`, servis adı `qualityagent`, hesap adı = değişken adı), o da yoksa
+/// `secret-tool`, servis adı `qualityagent`, hesap adı = değişken adı; Windows Credential Manager,
+/// genel kimlik bilgisi `qualityagent:<ad>`), o da yoksa
 /// `QUALITYAGENT_VAULT_PATH` yolundaki aynı adlı alan (bkz. [`vault`]). Değer hiçbir zaman config
 /// dosyasına veya komut satırı argümanına yazılmaz.
 pub fn secret(name: &str) -> Option<String> {
@@ -250,6 +251,10 @@ fn os_secret(name: &str) -> Option<String> {
         std::process::Command::new("security").args(["find-generic-password", "-s", "qualityagent", "-a", name, "-w"]).output().ok()
     } else if cfg!(target_os = "linux") {
         std::process::Command::new("secret-tool").args(["lookup", "service", "qualityagent", "account", name]).output().ok()
+    } else if cfg!(windows) && valid_secret_name(name) {
+        powershell(&format!("{WINCRED}\n$v = [QaCred]::Read('qualityagent:{name}'); if ($null -eq $v) {{ exit 1 }}; [Console]::Out.Write($v)"))
+            .output()
+            .ok()
     } else {
         None
     }?;
@@ -260,9 +265,46 @@ fn os_secret(name: &str) -> Option<String> {
 /// Gizli değeri işletim sisteminin kimlik deposuna yazar (`secret` ile okunur). Değer komut satırı
 /// argümanı olarak hiçbir sürece verilmez: macOS'ta `security -i` stdin'inden, Linux'ta
 /// `secret-tool store` stdin'inden okunur.
+fn valid_secret_name(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// Windows Credential Manager erişimi (advapi32 `CredReadW`/`CredWriteW`, PowerShell `Add-Type`).
+/// Rust tarafında `unsafe` gerekmez; değer stdin/stdout ile taşınır, komut satırında görünmez.
+const WINCRED: &str = r#"Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class QaCred {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct CREDENTIAL { public uint Flags; public uint Type; public string TargetName; public string Comment; public long LastWritten;
+    public uint CredentialBlobSize; public IntPtr CredentialBlob; public uint Persist; public uint AttributeCount; public IntPtr Attributes;
+    public string TargetAlias; public string UserName; }
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CredReadW(string target, uint type, uint flags, out IntPtr cred);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CredWriteW(ref CREDENTIAL cred, uint flags);
+  [DllImport("advapi32.dll")] static extern void CredFree(IntPtr cred);
+  public static string Read(string target) {
+    IntPtr p; if (!CredReadW(target, 1, 0, out p)) return null;
+    try { var c = (CREDENTIAL)Marshal.PtrToStructure(p, typeof(CREDENTIAL)); return Marshal.PtrToStringUni(c.CredentialBlob, (int)c.CredentialBlobSize / 2); }
+    finally { CredFree(p); }
+  }
+  public static bool Write(string target, string user, string value) {
+    var b = Encoding.Unicode.GetBytes(value); var h = Marshal.AllocHGlobal(b.Length);
+    try { Marshal.Copy(b, 0, h, b.Length);
+      var c = new CREDENTIAL { Type = 1, TargetName = target, UserName = user, CredentialBlobSize = (uint)b.Length, CredentialBlob = h, Persist = 2 };
+      return CredWriteW(ref c, 0); }
+    finally { Marshal.FreeHGlobal(h); }
+  }
+}
+'@"#;
+
+fn powershell(script: &str) -> std::process::Command {
+    let mut c = std::process::Command::new("powershell");
+    c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
+    c
+}
+
 pub fn store_secret(name: &str, value: &str) -> Result<(), String> {
     use std::io::Write;
-    if name.is_empty() || !name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') {
+    if !valid_secret_name(name) {
         return Err(format!("invalid secret name {name:?} (expected A-Z, 0-9, _)"));
     }
     // Token'lar boşluk, tırnak ya da ters bölü içermez; bunlara izin vermemek stdin komutunu güvenli tutar.
@@ -276,6 +318,11 @@ pub fn store_secret(name: &str, value: &str) -> Result<(), String> {
     } else if cfg!(target_os = "linux") {
         let mut c = std::process::Command::new("secret-tool");
         c.args(["store", &format!("--label=QualityAgent {name}"), "service", "qualityagent", "account", name]);
+        (c, value.to_owned())
+    } else if cfg!(windows) {
+        let c = powershell(&format!(
+            "{WINCRED}\n$v = [Console]::In.ReadToEnd(); if (-not [QaCred]::Write('qualityagent:{name}', '{name}', $v)) {{ [Console]::Error.Write('error: CredWrite failed'); exit 1 }}"
+        ));
         (c, value.to_owned())
     } else {
         return Err("no supported OS credential store on this platform; set the environment variable instead".into());
@@ -298,6 +345,16 @@ pub fn store_secret(name: &str, value: &str) -> Result<(), String> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    /// Windows CI'da gerçek Credential Manager ile gidiş-dönüş.
+    #[cfg(windows)]
+    #[test]
+    fn windows_credential_manager_round_trip() {
+        let name = "QA_TEST_SECRET_ROUND_TRIP";
+        super::store_secret(name, "s3cr3t-value").unwrap();
+        assert_eq!(super::os_secret(name).as_deref(), Some("s3cr3t-value"));
+        assert!(super::os_secret("QA_TEST_SECRET_MISSING").is_none());
+    }
+
     use super::*;
 
     #[test]
