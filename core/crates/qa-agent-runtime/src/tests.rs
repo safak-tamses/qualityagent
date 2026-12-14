@@ -73,7 +73,11 @@ async fn managed_runtime_repairs_in_same_conversation_and_promotes() {
     let r = drive(&orch, &llm, s, &req).await.unwrap();
     assert_eq!(r.state, SessionState::Promoted);
     assert_eq!((r.llm_calls, r.gate_rounds), (4, 2));
-    assert_eq!(std::fs::read_to_string(repo.path().join("src/f.js")).unwrap(), "export const f = (x) => Number(x);\n");
+    // Windows'ta git `core.autocrlf` promote edilen dosyayı CRLF ile yazabilir.
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join("src/f.js")).unwrap().replace("\r\n", "\n"),
+        "export const f = (x) => Number(x);\n"
+    );
     // Feedback aynı konuşmada: 3. çağrıda kullanıcı mesajı olarak gate raporu var.
     let seen = llm.seen.lock().unwrap();
     let last_user = seen[2].iter().rev().find(|m| m["role"] == "user").unwrap();
