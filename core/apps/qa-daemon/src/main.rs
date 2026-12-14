@@ -80,6 +80,10 @@ enum Cmd {
     Doctor {
         #[arg(default_value = ".")]
         path: PathBuf,
+        /// Destek paketi yazar (kontroller, etkin policy, son kararlar, günlük sonu; kaynak kod ve
+        /// secret içermez). Değer verilmezse çalışma dizinine `qualityagent-support-<zaman>.json`.
+        #[arg(long, num_args = 0..=1, default_missing_value = "")]
+        bundle: Option<PathBuf>,
     },
     /// CI/PR gate: checkout'u hedef dala göre doğrular. Çıkış: 0 PASS, 1 FAIL, 2 UNKNOWN, 3 hata.
     Ci {
@@ -646,7 +650,12 @@ fn main() -> Result<()> {
             println!("removed");
             Ok(())
         }
-        Cmd::Doctor { path } => doctor::run(&home, &path, json),
+        Cmd::Doctor { path, bundle: Some(out) } => {
+            let out = doctor::bundle(&home, &path, (!out.as_os_str().is_empty()).then_some(out.as_path()))?;
+            println!("wrote {} (no source code or secrets; review it before sending)", out.display());
+            Ok(())
+        }
+        Cmd::Doctor { path, bundle: None } => doctor::run(&home, &path, json),
         Cmd::Mcp { provider, timeout } => {
             let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
             rt.block_on(mcp::serve(&home, &provider, std::time::Duration::from_secs(timeout)))

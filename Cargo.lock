@@ -1486,6 +1486,7 @@ dependencies = [
  "qa-provider-sonar",
  "qa-remediation",
  "qa-workspace",
+ "regex",
  "rmcp",
  "schemars",
  "serde",

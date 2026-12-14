@@ -41,6 +41,26 @@ fn contains(path: &Path, needle: &str) -> bool {
 }
 
 pub fn run(home: &Path, path: &Path, json: bool) -> Result<()> {
+    let c = checks(home, path);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&c)?);
+    } else {
+        for x in &c {
+            let mark = match x.status {
+                "ok" => "✔",
+                "warn" => "!",
+                _ => "✘",
+            };
+            println!("{mark} {:<18} {}", x.name, x.detail);
+        }
+    }
+    if c.iter().any(|x| x.status == "fail") {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+fn checks(home: &Path, path: &Path) -> Vec<Check> {
     let mut c = vec![];
     match cmd_ok("git", &["--version"]) {
         Some(v) => c.push(ok("git", v)),
@@ -167,8 +187,11 @@ pub fn run(home: &Path, path: &Path, json: bool) -> Result<()> {
         }
         Err(e) => c.push(warn("daemon", e.to_string())),
     }
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    let ides = rt.block_on(qa_provider_sonar::discovery::discover());
+    let ides = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map(|rt| rt.block_on(qa_provider_sonar::discovery::discover()))
+        .unwrap_or_default();
     if ides.is_empty() {
         c.push(warn("sonarqube for ide", "no IDE bridge in ports 64120-64130 (open VS Code with SonarQube for IDE)"));
     } else {
@@ -194,21 +217,114 @@ pub fn run(home: &Path, path: &Path, json: bool) -> Result<()> {
     } else {
         c.push(warn("copilot hooks", "not installed (run `qa-hook install copilot`)"));
     }
+    c
+}
 
-    if json {
-        println!("{}", serde_json::to_string_pretty(&c)?);
-    } else {
-        for x in &c {
-            let mark = match x.status {
-                "ok" => "✔",
-                "warn" => "!",
-                _ => "✘",
-            };
-            println!("{mark} {:<18} {}", x.name, x.detail);
+/// Destek paketi: kurulum kontrolleri, etkin policy, son kararların özeti ve daemon günlüğünün sonu.
+/// Kaynak kod, prompt, bulgu mesajı ve secret içermez; token biçimleri, webhook adresleri ve ev
+/// dizini maskelenir. Kullanıcı göndermeden önce dosyayı okuyabilir (düz JSON).
+pub fn bundle(home: &Path, path: &Path, out: Option<&Path>) -> Result<std::path::PathBuf> {
+    let checks = checks(home, path);
+    let root = qa_workspace::Git::new(path).toplevel().unwrap_or_else(|_| path.to_owned());
+    let policy = crate::policy_cmd::base_layers(home)
+        .ok()
+        .map(|(_, mut l)| {
+            if let Ok(p) = ProjectConfig::load(&root) {
+                l.push(p.to_layer());
+            }
+            l
+        })
+        .and_then(|l| qa_policy::resolve(&l).ok())
+        .map(|p| serde_json::to_value(p).unwrap_or_default());
+    let decisions = qa_audit::Store::open(&home.join("qualityagent.db"))
+        .and_then(|s| s.decisions_since(Some(&crate::metrics::since_days(7))))
+        .map(|ds| {
+            ds.iter()
+                .rev()
+                .take(50)
+                .map(|d| {
+                    serde_json::json!({
+                        "session": d.session_id.as_str(),
+                        "outcome": d.outcome,
+                        "at": d.evaluated_at.0,
+                        "rules": d.blocking_findings.iter().map(|f| f.source.rule_id.as_str()).collect::<Vec<_>>(),
+                        "reasons": qa_orchestrator::reasons_text(d),
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let log = std::fs::read_to_string(home.join("daemon.log")).unwrap_or_default();
+    let tail: Vec<&str> = log.lines().rev().take(300).collect::<Vec<_>>().into_iter().rev().collect();
+    let doc = serde_json::json!({
+        "format": "qualityagent-support/v1",
+        "generatedAt": qa_domain::Timestamp::now().0,
+        "version": env!("CARGO_PKG_VERSION"),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "checks": checks,
+        "effectivePolicy": policy,
+        "recentDecisions": decisions,
+        "daemonLogTail": tail,
+    });
+    let text = redact(&serde_json::to_string_pretty(&doc)?, home);
+    let out = out.map(Path::to_owned).unwrap_or_else(|| {
+        std::path::PathBuf::from(format!("qualityagent-support-{}.json", qa_domain::Timestamp::now().0.replace([':', '.'], "-")))
+    });
+    std::fs::write(&out, text)?;
+    Ok(out)
+}
+
+/// Token biçimleri, URL'lerdeki yol/sorgu ve kullanıcı ev dizini maskelenir.
+pub fn redact(text: &str, home: &Path) -> String {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+        [
+            r"qacp_[0-9a-f]{16,}",
+            r"\bsq[apu]_[0-9a-zA-Z]{20,}",
+            r"\bgh[pousr]_[0-9A-Za-z]{20,}",
+            r"\bxox[abpr]-[0-9A-Za-z-]{10,}",
+            r"\bsk-[A-Za-z0-9_-]{20,}",
+            r"\bAKIA[0-9A-Z]{16}\b",
+            r#"(?i)(bearer)(\s+)[^\s"',]+"#,
+            r#"(?i)(token|secret|password|authorization)(["']?\s*[:=]\s*["']?)[^\s"',]+"#,
+        ]
+        .iter()
+        .filter_map(|p| Regex::new(p).ok())
+        .collect()
+    });
+    static URL: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r#"(https?://[^/\s"']+)(/[^\s"']*)?"#).ok());
+    let mut s = text.to_owned();
+    for (i, p) in PATTERNS.iter().enumerate() {
+        // Son iki desen anahtarı korur, yalnızca değeri maskeler.
+        let keep_key = i + 2 >= PATTERNS.len();
+        s = if keep_key { p.replace_all(&s, "$1$2[redacted]").into_owned() } else { p.replace_all(&s, "[redacted]").into_owned() };
+    }
+    if let Some(u) = URL.as_ref() {
+        s = u.replace_all(&s, |c: &regex::Captures| if c.get(2).is_some() { format!("{}/…", &c[1]) } else { c[0].to_owned() }).into_owned();
+    }
+    if let Some(user_home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let h = user_home.to_string_lossy();
+        if h.len() > 1 {
+            s = s.replace(h.as_ref(), "~");
         }
     }
-    if c.iter().any(|x| x.status == "fail") {
-        std::process::exit(1);
+    let _ = home;
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn redaction_hides_tokens_urls_and_home() {
+        let s = super::redact(
+            r#"token: qacp_0123456789abcdef0123 url=https://hooks.slack.com/services/T0/B0/xyz auth Bearer abc.def SONAR sqp_0123456789abcdefghijklmn password=hunter2"#,
+            std::path::Path::new("/x"),
+        );
+        for leaked in ["0123456789abcdef0123", "T0/B0", "abc.def", "sqp_0123", "hunter2"] {
+            assert!(!s.contains(leaked), "{leaked} leaked: {s}");
+        }
+        assert!(s.contains("https://hooks.slack.com/…"));
     }
-    Ok(())
 }

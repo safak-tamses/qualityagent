@@ -129,3 +129,16 @@ locked: [notifications]
 
 Control plane yönetim kayıtları: `GET /v1/audit?since=<seq>` ([control-plane.md](control-plane.md#api)).
 
+
+## 7. Destek paketi
+
+```bash
+qualityagent doctor --bundle                    # ./qualityagent-support-<zaman>.json
+qualityagent doctor --bundle /tmp/support.json .
+```
+
+Paket düz JSON'dur ve şunları içerir: sürüm, işletim sistemi, `doctor` kontrolleri, etkin policy, son
+7 günün en fazla 50 gate kararı (oturum, sonuç, kural kimlikleri, gerekçe) ve `daemon.log`'un son
+300 satırı. Kaynak kod, prompt ve bulgu mesajı içermez. Token biçimleri (`qacp_`, `sqp_`, `ghp_`,
+`xox…`, `sk-`, `AKIA…`, `token=`/`password=`/`Bearer` değerleri), URL yolları ve kullanıcının ev
+dizini maskelenir. Göndermeden önce dosyayı okuyun.

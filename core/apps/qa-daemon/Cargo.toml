@@ -39,6 +39,7 @@ qa-provider-sonar.workspace = true
 qa-workspace.workspace = true
 qa-remediation.workspace = true
 schemars.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
