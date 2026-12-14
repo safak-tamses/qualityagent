@@ -101,8 +101,9 @@ fn run(l: &Launch, root: &Path, files: &[&str], timeout: Duration) -> Result<Run
             })
         }
         Err(_) => {
-            #[cfg(unix)]
-            {
+            if cfg!(windows) {
+                let _ = std::process::Command::new("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).status();
+            } else {
                 let _ = std::process::Command::new("kill").arg("-9").arg(pid.to_string()).status();
             }
             Ok(Run { code: None, stdout: String::new(), stderr: format!("timed out after {}s", timeout.as_secs()), took: timeout })

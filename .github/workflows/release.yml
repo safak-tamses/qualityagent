@@ -1,0 +1,124 @@
+# Sürüm: `v*` etiketi push edilince ikilileri derler, paketler ve GitHub Release'e yükler.
+#
+#   git tag v0.2.0 && git push origin v0.2.0
+#
+# Yayından önce QualityAgent kendi sürüm hazırlığını denetler (`qualityagent release check`).
+# Her dosyanın SHA-256'sı SHA256SUMS'ta; GitHub (Sigstore) build provenance'ı ve, kanıt anahtarı
+# tanımlıysa, QualityAgent'ın kendi SLSA + gate kanıtı (`qualityagent.intoto.jsonl`) eklenir.
+# macOS ikilileri APPLE_* secret'ları tanımlıysa imzalanır ve notarize edilir (docs/owner-actions.md #1).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, deb: amd64 }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, deb: arm64 }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Adım koşullarında secret'ların varlığı iş düzeyindeki env ile sınanır.
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }} -p qa-daemon -p qa-hook -p qa-control-plane
+      - name: Sign and notarize (macOS)
+        if: runner.os == 'macOS' && env.APPLE_TEAM_ID != ''
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          kc="$RUNNER_TEMP/qa.keychain-db"; pw="$(openssl rand -hex 16)"
+          echo "$APPLE_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc"
+          identity="$(security find-identity -v -p codesigning "$kc" | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
+          dir="target/${{ matrix.target }}/release"
+          for b in qualityagent qa-hook qualityagent-control-plane; do
+            codesign --force --options runtime --timestamp --sign "$identity" "$dir/$b"
+          done
+          ditto -c -k "$dir/qualityagent" "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+      - name: Package
+        run: |
+          set -euo pipefail
+          v="${GITHUB_REF_NAME#v}"; t="${{ matrix.target }}"; dir="target/$t/release"; mkdir -p dist
+          name="qualityagent-$v-$t"; mkdir -p "$name"
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
+          for b in qualityagent qa-hook qualityagent-control-plane; do cp "$dir/$b$ext" "$name/"; done
+          cp README.en.md "$name/README.md"
+          if [ "$RUNNER_OS" = Windows ]; then 7z a -tzip "dist/$name.zip" "$name" >/dev/null; else tar czf "dist/$name.tar.gz" "$name"; fi
+          if [ -n "${{ matrix.deb }}" ]; then scripts/package-deb.sh "$v" "${{ matrix.deb }}" "$dir" dist; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      QUALITYAGENT_ATTESTATION_KEY: ${{ secrets.QUALITYAGENT_ATTESTATION_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Release readiness (QualityAgent dogfooding)
+        run: |
+          set -euo pipefail
+          tar xzf dist/qualityagent-*-x86_64-unknown-linux-gnu.tar.gz -C "$RUNNER_TEMP"
+          qa="$(ls -d "$RUNNER_TEMP"/qualityagent-*-x86_64-unknown-linux-gnu)/qualityagent"
+          echo "QA=$qa" >> "$GITHUB_ENV"
+          pipx install semgrep >/dev/null
+          prev="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+          if [ -z "$prev" ]; then echo "first release: no previous tag to compare with"; exit 0; fi
+          git config --global user.name ci && git config --global user.email ci@localhost
+          "$qa" release check --from "$prev" --require secrets,sast --provider secrets,sast
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
+      - name: QualityAgent attestation
+        if: env.QUALITYAGENT_ATTESTATION_KEY != ''
+        run: |
+          set -euo pipefail
+          prev="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -1)"
+          "$QA" ci --base "$prev" --require secrets,sast --provider secrets,sast --json > "$RUNNER_TEMP/gate.json" || true
+          "$QA" provenance attest dist/*.tar.gz dist/*.zip dist/*.deb --gate "$RUNNER_TEMP/gate.json" -o dist/qualityagent.intoto.jsonl
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "QualityAgent $GITHUB_REF_NAME" --generate-notes --verify-tag

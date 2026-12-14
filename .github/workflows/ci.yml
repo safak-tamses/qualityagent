@@ -37,7 +37,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: git config --global user.name ci && git config --global user.email ci@localhost
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets --keep-going -- -D warnings
       # SAST kabul testleri gerçek motorla çalışır; motor yoksa bu testler atlanır.
       - if: runner.os != 'Windows'
         run: pipx install semgrep && echo "QA_SAST_BIN=$HOME/.local/bin/semgrep" >> "$GITHUB_ENV"
@@ -56,6 +56,12 @@ jobs:
           tar -xzf "$RUNNER_TEMP/trivy.tgz" -C "$RUNNER_TEMP" trivy
           echo "QA_TRIVY_BIN=$RUNNER_TEMP/trivy" >> "$GITHUB_ENV"
       - run: cargo test --workspace
+      # Sürüm iş akışının Debian paketleme betiği (release.yml) her push'ta denenir.
+      - if: runner.os == 'Linux'
+        run: |
+          cargo build -p qa-daemon -p qa-hook -p qa-control-plane
+          scripts/package-deb.sh 0.0.0~ci amd64 target/debug "$RUNNER_TEMP/deb"
+          dpkg-deb --info "$RUNNER_TEMP"/deb/*.deb && dpkg-deb --contents "$RUNNER_TEMP"/deb/*.deb
 
   vscode-extension:
     runs-on: ubuntu-latest
