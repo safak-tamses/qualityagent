@@ -16,6 +16,7 @@ mod doctor;
 mod evidence;
 mod mcp;
 mod metrics;
+mod notes;
 mod plugin_cmd;
 mod policy_cmd;
 mod provenance;
@@ -185,6 +186,9 @@ enum Cmd {
     /// Production telemetrisinden geri besleme: olayları dosyalara, commit'lere ve oturumlara bağlar.
     #[command(subcommand)]
     Telemetry(TelemetryCmd),
+    /// AI kodunun izlenebilirliği: commit'lere atıf notu (git notes), satır düzeyinde blame, AI payı raporu.
+    #[command(subcommand)]
+    Notes(NotesCmd),
     /// Sürüm hazırlığı: gate, waiver'lar, changelog, artifact kanıtları.
     #[command(subcommand)]
     Release(ReleaseCmd),
@@ -276,6 +280,41 @@ enum TelemetryCmd {
         path: PathBuf,
         #[arg(long)]
         file: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum NotesCmd {
+    /// Commit'e AI atıf notu yazar (`refs/notes/qualityagent`): hangi dosyayı hangi agent, hangi
+    /// gate'ten geçmiş oturumda yazdı.
+    Add {
+        #[arg(default_value = "HEAD")]
+        rev: String,
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+        #[arg(long)]
+        quiet: bool,
+    },
+    /// Commit'in atıf notu.
+    Show {
+        #[arg(default_value = "HEAD")]
+        rev: String,
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+    },
+    /// Dosyanın satırları: commit ve (varsa) satırı yazan agent ile oturum.
+    Blame { file: PathBuf },
+    /// Aralıktaki commit'lerde eklenen satırların AI payı, agent başına (ör. `v1.2.0..HEAD`).
+    Report {
+        #[arg(default_value = "HEAD")]
+        range: String,
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+    },
+    /// Her commit'ten sonra notu otomatik ekleyen git `post-commit` hook'unu kurar.
+    InstallHook {
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
     },
 }
 
@@ -681,6 +720,77 @@ fn main() -> Result<()> {
         }),
         Cmd::Waiver(WaiverCmd::List { path }) => waiver::list(&home, &path, json),
         Cmd::Metrics { days } => metrics::run(&home, days, json),
+        Cmd::Notes(c) => {
+            let root_of = |p: &Path| qa_workspace::Git::new(p).toplevel().context("not a git repository");
+            match c {
+                NotesCmd::Add { rev, path, quiet } => {
+                    let root = root_of(&path)?;
+                    match notes::add(&home, &root, &rev)? {
+                        Some(n) if json => println!("{}", serde_json::to_string_pretty(&n)?),
+                        Some(n) => {
+                            for s in n["sessions"].as_array().into_iter().flatten() {
+                                println!(
+                                    "{} {} ({}): {}",
+                                    s["agent"].as_str().unwrap_or("?"),
+                                    s["sessionId"].as_str().unwrap_or("?"),
+                                    s["outcome"].as_str().unwrap_or("?"),
+                                    s["files"].as_array().map(|f| f.len()).unwrap_or(0).to_string() + " file(s)"
+                                );
+                            }
+                        }
+                        None if !quiet => println!("no gated AI session matches the files of {rev}; no note written"),
+                        None => {}
+                    }
+                }
+                NotesCmd::Show { rev, path } => {
+                    let root = root_of(&path)?;
+                    let n = notes::read_note(&root, &rev).ok_or_else(|| anyhow::anyhow!("{rev} has no QualityAgent note"))?;
+                    println!("{}", serde_json::to_string_pretty(&n)?);
+                }
+                NotesCmd::Blame { file } => {
+                    let abs = std::fs::canonicalize(&file).with_context(|| file.display().to_string())?;
+                    let root = root_of(abs.parent().unwrap_or(Path::new(".")))?;
+                    let root = std::fs::canonicalize(&root)?;
+                    let rel = abs.strip_prefix(&root).context("file is outside the repository")?.to_string_lossy().replace('\\', "/");
+                    let rows = notes::blame(&root, &rel)?;
+                    if json {
+                        let v: Vec<serde_json::Value> = rows
+                            .iter()
+                            .map(|(n, c, w, _)| serde_json::json!({"line": n, "commit": c, "agent": w.as_ref().map(|x| &x.0), "sessionId": w.as_ref().map(|x| &x.1)}))
+                            .collect();
+                        println!("{}", serde_json::to_string_pretty(&v)?);
+                    } else {
+                        for (n, c, w, code) in rows {
+                            let who = w.map(|(a, _)| a).unwrap_or_else(|| "-".into());
+                            println!("{n:>5} {c} {who:<16} {code}");
+                        }
+                    }
+                }
+                NotesCmd::Report { range, path } => {
+                    let r = notes::report(&root_of(&path)?, &range)?;
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&r)?);
+                    } else {
+                        println!(
+                            "{range}: {} commit(s), {} with a QualityAgent note; {} of {} added lines by gated AI sessions ({:.0}%)",
+                            r["commits"],
+                            r["annotatedCommits"],
+                            r["aiAddedLines"],
+                            r["addedLines"],
+                            r["aiShare"].as_f64().unwrap_or(0.0) * 100.0
+                        );
+                        for (a, n) in r["byAgent"].as_object().into_iter().flatten() {
+                            println!("  {a:<18} {n} line(s)");
+                        }
+                    }
+                }
+                NotesCmd::InstallHook { path } => {
+                    let hook = notes::install_hook(&root_of(&path)?, &std::env::current_exe()?)?;
+                    println!("installed {}; share notes with: git push origin refs/notes/{}", hook.display(), notes::NOTES_REF);
+                }
+            }
+            Ok(())
+        }
         Cmd::Telemetry(TelemetryCmd::Import { file, path, out }) => {
             let root = qa_workspace::Git::new(&path).toplevel().context("not a git repository")?;
             let text = if file == "-" {

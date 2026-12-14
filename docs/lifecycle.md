@@ -101,3 +101,36 @@ agent dosyayı silerek kuralı atlatamaz.
 Kanıt paketi (`qualityagent evidence export --repo`) olayları içerir. Control plane dashboard'u
 takım başına `productionIncidents`, `escapedDefects`, `escapeRate` (kaçan hata / promote edilen
 oturum) ve `escapedByAgent` gösterir.
+
+## 4. AI kodunun izlenebilirliği (`notes`)
+
+Hangi kodu hangi agent yazdı, o kod doğrulandı mı? QualityAgent bunu commit'lere git notu olarak
+yazar (`refs/notes/qualityagent`). Commit'in değiştirdiği her dosya, commit'ten önceki 7 gün içinde
+o dosyayı gate'ten geçiren oturumla eşleştirilir. Yalnızca **gate'ten geçmiş** (PASS/WAIVED)
+değişiklik "AI" olarak işaretlenir; doğrulanmamış AI kodu bu kanıtı alamaz.
+
+```bash
+qualityagent notes install-hook          # her commit'ten sonra notu ekler (post-commit)
+qualityagent notes add HEAD              # elle
+qualityagent notes show HEAD
+qualityagent notes blame src/pay.js      # satır, commit, satırı yazan agent
+qualityagent notes report v1.2.0..HEAD   # eklenen satırların AI payı, agent başına
+git push origin refs/notes/qualityagent  # notları paylaşmak için
+```
+
+Not biçimi (`qualityagent-attribution/v1`):
+
+```json
+{
+  "format": "qualityagent-attribution/v1",
+  "commit": "9f1c…",
+  "sessions": [
+    {"sessionId": "qs_…", "agent": "claude-code", "outcome": "PASS", "gatedAt": "2026-12-14T09:12:03Z",
+     "files": ["src/pay.js", "src/pay.test.js"]}
+  ],
+  "otherFiles": ["README.md"]
+}
+```
+
+Eşleşme dosya ve zaman üzerinden yapılır: aynı dosyada aynı commit'e giren insan düzenlemesi de
+o oturuma yazılır. Hook mevcut bir `post-commit` hook'u varsa onu silmez, sonuna ekler.
