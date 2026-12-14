@@ -21,7 +21,11 @@ async fn call(app: &Router, method: &str, path: &str, token: Option<&str>, body:
 }
 
 fn evidence(sessions: Value) -> String {
-    let mut doc = json!({"format": "qualityagent-evidence/v1", "sessions": sessions});
+    let mut doc = json!({"format": "qualityagent-evidence/v1", "sessions": sessions, "repository": {"path": "/home/dev/shop"},
+        "productionIncidents": [
+            {"id": "sentry:1", "title": "TypeError", "path": "src/pay.js", "occurredAt": store::now(),
+             "attribution": {"sessionId": "qs_2", "agent": "cursor"}},
+            {"id": "sentry:2", "title": "Timeout", "path": "src/db.js", "occurredAt": store::now(), "attribution": null}]});
     let digest = store::sha256(&store::canonical(&doc));
     doc["integrity"] = json!({"algorithm": "sha256", "digest": digest});
     doc.to_string()
@@ -96,6 +100,10 @@ async fn scenario(st: Arc<Store>) {
         (Some("payments"), Some(2), Some(2), Some(1))
     );
     assert_eq!(t["autoFixRate"], 1.0);
+    // Production'a kaçan hata: oturuma bağlanan olay; bağlanmayan yalnızca olay sayısına girer.
+    assert_eq!((t["productionIncidents"].as_i64(), t["escapedDefects"].as_i64()), (Some(2), Some(1)));
+    assert_eq!(t["escapeRate"], 0.5);
+    assert_eq!(t["escapedByAgent"], json!({"cursor": 1}));
     assert_eq!(t["topRules"][0]["rule"], "javascript:S1523");
     // Başka kiracının yöneticisi bu verileri görmez.
     let (_, _, b) = call(&app, "GET", "/v1/dashboard", Some(&other_admin), None).await;

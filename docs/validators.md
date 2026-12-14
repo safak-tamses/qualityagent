@@ -375,6 +375,21 @@ operations:
 
 Denetimler belgenin doğruluğunu değil varlığını zorlar; içerik kod incelemesinin konusudur.
 
+## 2i. Production hotspot'ları (`hotspots`)
+
+```yaml
+hotspots:
+  minIncidents: 1                 # varsayılan
+  file: .qualityagent/hotspots.json
+```
+
+| Kural | Ne zaman |
+|---|---|
+| `hotspot:untested-change` | Production olayı kaynağı bir dosya değişti ve onu import eden testlerden hiçbiri aynı değişiklikte değişmedi |
+
+Liste `qualityagent telemetry import` ile üretilir ve değişikliğin taban sürümünden okunur
+([lifecycle.md](lifecycle.md#3-production-telemetrisinden-geri-besleme)).
+
 ## 3. Bağımlılıklar: SCA ve SBOM
 
 ### `sca` doğrulayıcısı

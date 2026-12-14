@@ -382,15 +382,28 @@ pub struct PendingMarker {
     pub at: Timestamp,
 }
 
-/// `.qualityagent/` ve agent hook dosyalarını kullanıcının dosyalarını değiştirmeden yerel exclude'a
-/// ekler. Hook dosyaları exclude'da olmazsa session diff'ine girip promote'ta ana repoya uygulanır.
+/// QualityAgent'ın depoda tuttuğu çalışma zamanı dosyalarını ve agent hook dosyalarını,
+/// kullanıcının dosyalarını değiştirmeden yerel exclude'a ekler. Hook dosyaları exclude'da olmazsa
+/// session diff'ine girip promote'ta ana repoya uygulanır. `.qualityagent/config.yaml`,
+/// `hotspots.json` gibi paylaşılan dosyalar commit'lenebilir kalır.
 fn ensure_local_exclude(repo_root: &Path) -> Result<()> {
+    /// Eski sürümlerin eklediği, bütün dizini dışlayan satır.
+    const LEGACY: &str = ".qualityagent/";
     let git = Git::new(repo_root);
     let p = PathBuf::from(git.run(&["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"])?.trim());
-    let cur = std::fs::read_to_string(&p).unwrap_or_default();
-    let wanted: Vec<String> =
-        std::iter::once(".qualityagent/".to_owned()).chain(qa_workspace::AGENT_HOOK_FILES.iter().map(|f| format!("/{f}"))).collect();
+    let original = std::fs::read_to_string(&p).unwrap_or_default();
+    let mut cur: String = original.lines().filter(|l| l.trim() != LEGACY).map(|l| format!("{l}\n")).collect();
+    if original.lines().count() == cur.lines().count() {
+        cur = original.clone();
+    }
+    let wanted: Vec<String> = [format!("/{SESSIONS_DIR}/"), format!("/{}", qa_ipc::gate_switch::SWITCH_FILE)]
+        .into_iter()
+        .chain(qa_workspace::AGENT_HOOK_FILES.iter().map(|f| format!("/{f}")))
+        .collect();
     let missing: Vec<&String> = wanted.iter().filter(|w| !cur.lines().any(|l| l.trim() == w.as_str())).collect();
+    if cur != original && missing.is_empty() {
+        std::fs::write(&p, &cur)?;
+    }
     if !missing.is_empty() {
         if let Some(d) = p.parent() {
             std::fs::create_dir_all(d)?;
@@ -508,6 +521,9 @@ pub fn with_validators(
     }
     if let Some(t) = cfg.test_requirement.as_ref().filter(|t| !t.sources.is_empty()) {
         reg.register(qa_provider_test_required::build(t));
+    }
+    if let Some(h) = &cfg.hotspots {
+        reg.register(Arc::new(qa_provider_hotspots::HotspotsProvider::new(h.clone())));
     }
     reg
 }

@@ -728,6 +728,14 @@
             ]
           }
         },
+        "trustedAttestationKeys": {
+          "description": "Artifact kanıtlarını (SLSA provenance, gate kanıtı) imzalayabilecek Ed25519 anahtarları.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "trustedPluginKeys": {
           "description": "Doğrulayıcı plugin'lerini imzalayabilecek Ed25519 açık anahtarları (`ed25519:<hex>`).",
           "type": "array",

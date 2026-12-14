@@ -262,7 +262,7 @@ Cline. Bu testlerde bulunan üç fail-open açığı kapatıldı. Kanıtlar:
 
 ```mermaid
 flowchart LR
-    F0["Faz 0<br/>Sözleşmeler ve<br/>doğrulama"]:::done --> F1["Faz 1<br/>Core<br/>Foundation"]:::done --> F2["Faz 2<br/>Sonar-first<br/>MVP"]:::done --> F3["Faz 3<br/>Agent ve IDE<br/>adapter'ları"]:::done --> F4["Faz 4<br/>Quality<br/>Agents"]:::done --> F5["Faz 5<br/>Security &<br/>Enterprise"]:::done --> F6["Faz 6<br/>Test, mimari,<br/>operasyon"]:::done --> F7["Faz 7<br/>Enterprise<br/>Control Plane"]:::done --> F8["Faz 8<br/>Agent SDK ve<br/>ekosistem"]:::done --> F9["Faz 9<br/>Lifecycle<br/>governance"]:::todo
+    F0["Faz 0<br/>Sözleşmeler ve<br/>doğrulama"]:::done --> F1["Faz 1<br/>Core<br/>Foundation"]:::done --> F2["Faz 2<br/>Sonar-first<br/>MVP"]:::done --> F3["Faz 3<br/>Agent ve IDE<br/>adapter'ları"]:::done --> F4["Faz 4<br/>Quality<br/>Agents"]:::done --> F5["Faz 5<br/>Security &<br/>Enterprise"]:::done --> F6["Faz 6<br/>Test, mimari,<br/>operasyon"]:::done --> F7["Faz 7<br/>Enterprise<br/>Control Plane"]:::done --> F8["Faz 8<br/>Agent SDK ve<br/>ekosistem"]:::done --> F9["Faz 9<br/>Lifecycle<br/>governance"]:::done
 
     classDef done fill:#2da44e,color:#fff,stroke:#2da44e
     classDef active fill:#bf8700,color:#fff,stroke:#bf8700
@@ -278,7 +278,7 @@ flowchart LR
 | 6 | Test, mimari ve operasyon: test zorunluluğu, regresyon seçimi, etki grafiği, performans, migration, SLO/runbook | ✅ Tamamlandı |
 | 7 | Kurum control plane'i: çok kiracılı sunucu (SQLite/PostgreSQL), web console, policy rollout, özel agent kaydı, trend dashboard'u | ✅ Tamamlandı |
 | 8 | Genişletilebilir platform: Provider SDK v1, Agent SDK (Python/TypeScript), imzalı plugin'ler, registry, uyumluluk test seti, izin sandbox'ı | ✅ Tamamlandı |
-| 9 | Prompt'tan production'a: PR/merge gate ✅ ([ci.md](docs/ci.md)), release readiness, provenance | 🟡 |
+| 9 | Prompt'tan production'a: PR/merge gate ve CI/CD adapter'ları ([ci.md](docs/ci.md)), artifact provenance, release readiness, production telemetrisiyle geri besleme ([lifecycle.md](docs/lifecycle.md)) | ✅ Tamamlandı |
 
 Ayrıntılar, yakın vade öncelikleri ve ürün paketleri: [docs/roadmap.md](docs/roadmap.md).
 

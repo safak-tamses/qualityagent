@@ -203,12 +203,36 @@ impl Store {
                 nd += 1;
             }
         }
+        // Production olayları (`qualityagent telemetry import`); oturuma bağlananlar gate'ten kaçan hatalardır.
+        let repo = doc["repository"]["path"].as_str().map(repo_name).unwrap_or_default();
+        let received = now();
+        let mut ni = 0;
+        for i in doc["productionIncidents"].as_array().into_iter().flatten() {
+            let Some(id) = i["id"].as_str().filter(|s| !s.is_empty()) else { continue };
+            let at = i["occurredAt"].as_str().map(qa_domain::Timestamp::normalize).unwrap_or_else(|| received.clone());
+            stmts.push((
+                "INSERT INTO incidents (tenant_id, team, id, repo, path, title, session_id, agent, occurred_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT (tenant_id, id) DO UPDATE SET session_id = excluded.session_id, agent = excluded.agent",
+                vec![
+                    p.tenant.as_str().into(),
+                    team.into(),
+                    format!("{repo}:{id}").into(),
+                    repo.clone().into(),
+                    s_str(&i["path"]),
+                    s_str(&i["title"]),
+                    s_str(&i["attribution"]["sessionId"]),
+                    s_str(&i["attribution"]["agent"]),
+                    at.into(),
+                ],
+            ));
+            ni += 1;
+        }
         self.db.batch(&stmts)?;
         self.audit(
             &p.tenant,
             &p.actor(),
             "evidence.ingested",
-            &json!({"sessions": ns, "decisions": nd, "digest": doc["integrity"]["digest"]}),
+            &json!({"sessions": ns, "decisions": nd, "incidents": ni, "digest": doc["integrity"]["digest"]}),
         )?;
         Ok((ns, nd))
     }
@@ -376,6 +400,16 @@ impl Store {
                 }
             }
         }
+        let mut escaped_by_agent: BTreeMap<String, i64> = BTreeMap::new();
+        let mut incidents = 0;
+        for r in self.db.rows("SELECT agent FROM incidents WHERE tenant_id = ?1 AND team = ?2 AND occurred_at >= ?3", &k())? {
+            incidents += 1;
+            let agent = r.s(0);
+            if !agent.is_empty() {
+                *escaped_by_agent.entry(agent).or_insert(0) += 1;
+            }
+        }
+        let escaped: i64 = escaped_by_agent.values().sum();
         let mut top: Vec<(String, i64)> = rules.into_iter().collect();
         top.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         top.truncate(10);
@@ -388,6 +422,10 @@ impl Store {
             "catchRate": ratio(caught, sessions),
             "autoFixRate": ratio(fixed, caught),
             "avgRepairRounds": rounds,
+            "productionIncidents": incidents,
+            "escapedDefects": escaped,
+            "escapeRate": ratio(escaped, promoted),
+            "escapedByAgent": escaped_by_agent,
             "outcomes": outcomes,
             "weekly": weekly.into_iter().map(|(w, o)| json!({"week": w, "outcomes": o})).collect::<Vec<_>>(),
             "topRules": top.into_iter().map(|(r, n)| json!({"rule": r, "count": n})).collect::<Vec<_>>(),

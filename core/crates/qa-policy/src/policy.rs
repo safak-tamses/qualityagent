@@ -66,6 +66,9 @@ pub struct QualityPolicy {
     /// Doğrulayıcı plugin'lerini imzalayabilecek Ed25519 açık anahtarları (`ed25519:<hex>`).
     #[serde(default)]
     pub trusted_plugin_keys: Vec<String>,
+    /// Artifact kanıtlarını (SLSA provenance, gate kanıtı) imzalayabilecek Ed25519 anahtarları.
+    #[serde(default)]
+    pub trusted_attestation_keys: Vec<String>,
 }
 
 impl QualityPolicy {
@@ -209,6 +212,7 @@ impl Default for QualityPolicy {
             runtime_permissions: RuntimePermissions::default(),
             allowed_agents: vec![],
             trusted_plugin_keys: vec![],
+            trusted_attestation_keys: vec![],
         }
     }
 }
@@ -273,6 +277,7 @@ pub struct PolicyOverrides {
     pub runtime_permissions: Option<RuntimePermissions>,
     pub allowed_agents: Option<Vec<String>>,
     pub trusted_plugin_keys: Option<Vec<String>>,
+    pub trusted_attestation_keys: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -308,6 +313,7 @@ pub const POLICY_FIELDS: &[&str] = &[
     "runtimePermissions",
     "allowedAgents",
     "trustedPluginKeys",
+    "trustedAttestationKeys",
 ];
 
 /// Bir override kümesini policy'ye uygular. `strict` ise kilitli alanı değiştirmek hata
@@ -363,6 +369,7 @@ fn apply(p: &mut QualityPolicy, o: &PolicyOverrides, locks: &[(String, String)],
     set!(runtime_permissions, "runtimePermissions");
     set!(allowed_agents, "allowedAgents");
     set!(trusted_plugin_keys, "trustedPluginKeys");
+    set!(trusted_attestation_keys, "trustedAttestationKeys");
     Ok(())
 }
 

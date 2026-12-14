@@ -107,7 +107,7 @@ joker karakterdir. Liste boşsa her agent kabul edilir.
 | `GET /v1/me` | herhangi | Kiracı, takım, yönetici mi |
 | `POST /v1/evidence` | takım | `qualityagent evidence export` belgesi |
 | `GET /v1/policy?repo=` | herhangi | Rollout'un seçtiği policy (YAML); `x-policy-version`, `x-policy-sha256` |
-| `GET /v1/dashboard?days=` | herhangi | Takım trendleri (yönetici: bütün takımlar) |
+| `GET /v1/dashboard?days=` | herhangi | Takım trendleri (yönetici: bütün takımlar): oturum, yakalama, otomatik düzeltme, production olayları ve gate'ten kaçan hatalar (`escapedDefects`, `escapeRate`, `escapedByAgent`; [lifecycle.md](lifecycle.md#3-production-telemetrisinden-geri-besleme)) |
 | `GET /v1/teams` | yönetici | Takımlar |
 | `POST`/`DELETE /v1/teams/{team}/tokens` | yönetici | Token ver / takımın token'larını iptal et |
 | `GET`/`POST /v1/policies` | yönetici | Sürümler / yeni sürüm (gövde: YAML) |

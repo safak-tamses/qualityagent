@@ -118,6 +118,16 @@ fn session_entry(s: &QualitySession, ds: &[GateDecision]) -> Value {
     })
 }
 
+/// Depodaki `qualityagent telemetry import` sonucu (yoksa boş).
+fn incidents(root: &Path) -> Vec<Value> {
+    let Ok(text) = std::fs::read_to_string(root.join(qa_provider_hotspots::DEFAULT_FILE)) else { return vec![] };
+    let Ok(f) = serde_json::from_str::<qa_provider_hotspots::HotspotFile>(&text) else { return vec![] };
+    f.incidents
+        .iter()
+        .map(|i| json!({"id": i.id, "title": i.title, "path": i.path, "line": i.line, "occurredAt": i.occurred_at, "commit": i.commit, "attribution": i.attribution}))
+        .collect()
+}
+
 /// Kanıt belgesini üretir (bütünlük alanı hariç içerik + bütünlük).
 pub fn build(store: &qa_audit::Store, home: &Path, repo: Option<&Path>, days: u32) -> Result<Value> {
     let since = (days > 0).then(|| crate::metrics::since_days(days));
@@ -156,6 +166,7 @@ pub fn build(store: &qa_audit::Store, home: &Path, repo: Option<&Path>, days: u3
         "effectivePolicy": policy,
         "controls": controls(&sessions),
         "sessions": sessions.iter().map(|(s, d)| session_entry(s, d)).collect::<Vec<_>>(),
+        "productionIncidents": repo_root.as_ref().map(|r| incidents(r)).unwrap_or_default(),
     });
     Ok(seal(content))
 }

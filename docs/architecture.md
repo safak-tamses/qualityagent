@@ -288,14 +288,18 @@ flowchart LR
 | `~/.qualityagent/pending/` | Core'a ulaşılamadığında hook'un bıraktığı işaretler | Core açılınca oturum `INTERRUPTED` olur |
 | `~/.qualityagent/bin/` | SonarQube MCP Server jar'ı | Daemon otomatik bulur |
 | `<repo>/.qualityagent/gate.json` | Panelin gate anahtarı: `{enabled, agent}` | `.git/info/exclude` ile gizlenir |
-| `<repo>/.qualityagent/config.yaml` | Repo policy katmanı | |
+| `<repo>/.qualityagent/config.yaml` | Repo policy katmanı | Commit'lenir |
+| `<repo>/.qualityagent/hotspots.json` | Production olayları (`qualityagent telemetry import`) | Commit'lenir; `hotspots` gate'i taban sürümden okur |
 | `<repo>/.qualityagent/sessions/<id>/candidate` | Strict oturumun worktree'si | PASS'te promote, sonra temizlenir |
 | `<repo>/.qualityagent/sessions/<id>/candidate.patch` | BLOCK olan değişikliğin saklanan patch'i | Kullanıcı isterse elle uygular |
 | `refs/qualityagent/snapshots/<id>` | Assisted oturumun başlangıç snapshot commit'i | GC'den korunur |
 | OS anahtar zinciri (`qualityagent` servisi) | `SONARQUBE_TOKEN`, LLM API anahtarları | Hiçbir zaman dosyaya ya da argümana yazılmaz |
 
-`.qualityagent/` dizini `.gitignore` yerine `.git/info/exclude` ile gizlenir. SonarQube for IDE,
-`.gitignore`'daki dosyaları sessizce analiz dışı bıraktığı için bu ayrım zorunludur.
+Çalışma zamanı dosyaları (`.qualityagent/sessions/`, `.qualityagent/gate.json`) ve agent hook
+dosyaları `.gitignore` yerine `.git/info/exclude` ile gizlenir. SonarQube for IDE, `.gitignore`'daki
+dosyaları sessizce analiz dışı bıraktığı için bu ayrım zorunludur. Paylaşılan dosyalar
+(`config.yaml`, `hotspots.json`) commit'lenebilir kalır. Eski sürümlerin eklediği, bütün dizini
+dışlayan `.qualityagent/` satırı bir sonraki oturumda kaldırılır.
 
 ## 9. Çalışma zamanı süreçleri
 

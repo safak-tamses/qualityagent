@@ -18,13 +18,16 @@ mod mcp;
 mod metrics;
 mod plugin_cmd;
 mod policy_cmd;
+mod provenance;
+mod release;
 mod schema;
 mod serve;
 mod server;
 mod setup;
+mod telemetry;
 mod waiver;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use client::Client;
 use qa_domain::{IsolationStrategy, QualitySession};
@@ -176,6 +179,15 @@ enum Cmd {
         #[arg(long)]
         tests_only: bool,
     },
+    /// Artifact kanıtı: SLSA provenance + kalite gate kararı (in-toto, DSSE, Ed25519).
+    #[command(subcommand)]
+    Provenance(ProvenanceCmd),
+    /// Production telemetrisinden geri besleme: olayları dosyalara, commit'lere ve oturumlara bağlar.
+    #[command(subcommand)]
+    Telemetry(TelemetryCmd),
+    /// Sürüm hazırlığı: gate, waiver'lar, changelog, artifact kanıtları.
+    #[command(subcommand)]
+    Release(ReleaseCmd),
     /// İmzalı doğrulayıcı plugin'leri: anahtar, imza, paket, kurulum, registry, uyumluluk testi.
     #[command(subcommand)]
     Plugin(PluginCmd),
@@ -209,6 +221,93 @@ enum PolicyCmd {
         /// Beklenen SHA-256 (önerilir).
         #[arg(long)]
         sha256: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProvenanceCmd {
+    /// Artifact'lar için imzalı kanıt üretir (`.intoto.jsonl`).
+    Attest {
+        /// Build çıktıları.
+        #[arg(required = true)]
+        artifacts: Vec<PathBuf>,
+        /// HEAD için `qualityagent ci --json` çıktısı.
+        #[arg(long)]
+        gate: PathBuf,
+        /// Ed25519 özel anahtar dosyası (`qualityagent plugin keygen`); yoksa `QUALITYAGENT_ATTESTATION_KEY`.
+        #[arg(long)]
+        key: Option<PathBuf>,
+        #[arg(short, long, default_value = "qualityagent.intoto.jsonl")]
+        out: PathBuf,
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+    },
+    /// Kanıtı doğrular: imza, artifact özeti, commit ve gate kararı.
+    Verify {
+        #[arg(required = true)]
+        artifacts: Vec<PathBuf>,
+        #[arg(long)]
+        bundle: Vec<PathBuf>,
+        /// Beklenen commit (ön ek olabilir).
+        #[arg(long)]
+        commit: Option<String>,
+        /// Ek güvenilen anahtar (policy'deki `trustedAttestationKeys`'e ek).
+        #[arg(long)]
+        trust: Vec<String>,
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+enum TelemetryCmd {
+    /// Hata olaylarını (Sentry dışa aktarımı ya da genel JSON/JSON Lines) içe aktarır; `-` = stdin.
+    Import {
+        file: String,
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+        /// Hotspot dosyası (varsayılan `<depo>/.qualityagent/hotspots.json`).
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Hotspot dosyaları ve gate'ten kaçan hataların agent başına özeti.
+    Report {
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+        #[arg(long)]
+        file: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ReleaseCmd {
+    /// HEAD'in sürüme hazır olup olmadığını denetler. Çıkış: 0 hazır, 1 hazır değil, 2 kanıt eksik.
+    Check {
+        /// Önceki sürüm (etiket ya da commit).
+        #[arg(long)]
+        from: String,
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        #[arg(long, default_value = "auto")]
+        provider: String,
+        #[arg(long)]
+        require: Option<String>,
+        #[arg(long)]
+        profile: Option<String>,
+        #[arg(long)]
+        artifact: Vec<PathBuf>,
+        /// Kanıt dosyaları (`qualityagent provenance attest`).
+        #[arg(long)]
+        bundle: Vec<PathBuf>,
+        #[arg(long)]
+        trust: Vec<String>,
+        /// Bu kadar gün içinde dolacak waiver'lar uyarıdır.
+        #[arg(long, default_value_t = 14)]
+        warn_days: i64,
+        #[arg(long, default_value_t = 600)]
+        timeout: u64,
+        #[arg(long, env = "QUALITYAGENT_ORG_POLICY")]
+        org_policy: Option<String>,
     },
 }
 
@@ -576,6 +675,146 @@ fn main() -> Result<()> {
         }),
         Cmd::Waiver(WaiverCmd::List { path }) => waiver::list(&home, &path, json),
         Cmd::Metrics { days } => metrics::run(&home, days, json),
+        Cmd::Telemetry(TelemetryCmd::Import { file, path, out }) => {
+            let root = qa_workspace::Git::new(&path).toplevel().context("not a git repository")?;
+            let text = if file == "-" {
+                let mut s = String::new();
+                std::io::Read::read_to_string(&mut std::io::stdin(), &mut s)?;
+                s
+            } else {
+                std::fs::read_to_string(&file).with_context(|| file.clone())?
+            };
+            let out = out.unwrap_or_else(|| root.join(qa_provider_hotspots::DEFAULT_FILE));
+            let r = telemetry::import(&home, &root, &text, &out)?;
+            println!(
+                "{} incident(s): {} mapped to repository files ({} new), {} escaped after a QualityAgent gate → {}",
+                r.total,
+                r.resolved,
+                r.added,
+                r.escaped,
+                out.display()
+            );
+            println!("enable the gate feedback in .qualityagent/config.yaml:  hotspots: {{}}");
+            Ok(())
+        }
+        Cmd::Telemetry(TelemetryCmd::Report { path, file }) => {
+            let root = qa_workspace::Git::new(&path).toplevel().context("not a git repository")?;
+            let f = file.unwrap_or_else(|| root.join(qa_provider_hotspots::DEFAULT_FILE));
+            let h: qa_provider_hotspots::HotspotFile =
+                serde_json::from_str(&std::fs::read_to_string(&f).with_context(|| f.display().to_string())?)?;
+            let r = telemetry::report(&h);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&r)?);
+            } else {
+                println!("{} incident(s), {} escaped after a QualityAgent gate", r["incidents"], r["escapedAfterGate"]);
+                for (agent, n) in r["byAgent"].as_object().into_iter().flatten() {
+                    println!("  {agent}: {n}");
+                }
+                for x in r["files"].as_array().into_iter().flatten() {
+                    println!(
+                        "  {:<40} {} incident(s), {} after gate",
+                        x["path"].as_str().unwrap_or(""),
+                        x["incidents"],
+                        x["escapedAfterGate"]
+                    );
+                }
+            }
+            Ok(())
+        }
+        Cmd::Provenance(ProvenanceCmd::Attest { artifacts, gate, key, out, path }) => {
+            let private = match key {
+                Some(k) => std::fs::read_to_string(&k).with_context(|| k.display().to_string())?,
+                None => std::env::var("QUALITYAGENT_ATTESTATION_KEY").context("--key or QUALITYAGENT_ATTESTATION_KEY is required")?,
+            };
+            let gate: serde_json::Value = serde_json::from_slice(&std::fs::read(&gate).with_context(|| gate.display().to_string())?)?;
+            let root = qa_workspace::Git::new(&path).toplevel().context("not a git repository")?;
+            let env = |k: &str| std::env::var(k).ok();
+            let started = qa_domain::Timestamp::now().0;
+            let envs = provenance::attest(&provenance::AttestInput {
+                root: &root,
+                artifacts: &artifacts,
+                gate: &gate,
+                private_hex: private.trim(),
+                env: &env,
+                started,
+            })?;
+            provenance::write_bundle(&out, &envs)?;
+            println!(
+                "{} written: SLSA provenance + quality gate ({}) for {} artifact(s)",
+                out.display(),
+                gate["decision"]["outcome"].as_str().unwrap_or("?"),
+                artifacts.len()
+            );
+            Ok(())
+        }
+        Cmd::Provenance(ProvenanceCmd::Verify { artifacts, bundle, commit, trust, path }) => {
+            let root = qa_workspace::Git::new(&path).toplevel().unwrap_or(path);
+            let keys = provenance::trusted_keys(&home, &root, &trust)?;
+            let mut envs = vec![];
+            for b in &bundle {
+                envs.extend(provenance::read_bundle(b)?);
+            }
+            let v = provenance::verify(&envs, &artifacts, &keys, commit.as_deref())?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else {
+                for x in v {
+                    println!(
+                        "OK {} sha256:{} commit {} gate {} builder {}",
+                        x.artifact,
+                        &x.sha256[..16],
+                        &x.commit[..x.commit.len().min(12)],
+                        x.outcome,
+                        x.builder
+                    );
+                }
+            }
+            Ok(())
+        }
+        Cmd::Release(ReleaseCmd::Check {
+            from,
+            path,
+            provider,
+            require,
+            profile,
+            artifact,
+            bundle,
+            trust,
+            warn_days,
+            timeout,
+            org_policy,
+        }) => {
+            let ci = ci::CiArgs {
+                path: &path,
+                base: &from,
+                provider: &provider,
+                require: require.as_deref(),
+                profile: profile.as_deref(),
+                sarif: None,
+                gitlab_codequality: None,
+                junit: None,
+                summary: None,
+                timeout_secs: timeout,
+                json,
+                org_policy: org_policy.as_deref(),
+            };
+            let code = match release::check(&home, &release::Args { ci, artifacts: &artifact, bundles: &bundle, trust: &trust, warn_days })
+            {
+                Ok(r) => {
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&r)?);
+                    } else {
+                        release::print(&r);
+                    }
+                    r.exit_code()
+                }
+                Err(e) => {
+                    eprintln!("error: {e:#}");
+                    3
+                }
+            };
+            std::process::exit(code);
+        }
         Cmd::Plugin(PluginCmd::Keygen { out }) => plugin_cmd::keygen(&out),
         Cmd::Plugin(PluginCmd::Sign { dir, key }) => plugin_cmd::sign(&dir, &key),
         Cmd::Plugin(PluginCmd::Verify { dir, trust }) => plugin_cmd::verify(&home, &dir, &trust),

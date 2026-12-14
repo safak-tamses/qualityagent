@@ -23,6 +23,7 @@ qa-provider-api-compat.workspace = true
 qa-provider-threat-model.workspace = true
 qa-provider-migrations.workspace = true
 qa-plugin.workspace = true
+qa-provider-hotspots.workspace = true
 anyhow.workspace = true
 qa-provider-performance.workspace = true
 qa-provider-operations.workspace = true

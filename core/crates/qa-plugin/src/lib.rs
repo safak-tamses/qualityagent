@@ -145,6 +145,25 @@ fn read_manifest(dir: &Path) -> Result<Manifest> {
     serde_json::from_slice(&text).with_context(|| format!("invalid {MANIFEST}"))
 }
 
+/// Bir mesajı imzalar: (açık anahtar `ed25519:<hex>`, ham imza). Plugin dışında da kullanılır
+/// (ör. artifact kanıtları).
+pub fn sign_bytes(private_hex: &str, msg: &[u8]) -> Result<(String, Vec<u8>)> {
+    let kp = key_pair(private_hex)?;
+    Ok((format!("{KEY_PREFIX}{}", hex::encode(kp.public_key().as_ref())), kp.sign(msg).as_ref().to_vec()))
+}
+
+/// `key` güvenilen anahtarlardan biriyse ve imza geçerliyse `Ok`.
+pub fn verify_bytes(key: &str, msg: &[u8], sig: &[u8], trusted: &[String]) -> Result<()> {
+    if trusted.is_empty() {
+        bail!("no trusted keys are configured");
+    }
+    if !trusted.iter().any(|k| k.trim() == key) {
+        bail!("signed by {key}, which is not a trusted key");
+    }
+    let pk = hex::decode(key.strip_prefix(KEY_PREFIX).context("unknown key type")?)?;
+    UnparsedPublicKey::new(&ED25519, pk).verify(msg, sig).map_err(|_| anyhow::anyhow!("signature is invalid"))
+}
+
 /// Dosya özetlerini manifest'e yazar ve imzalar.
 pub fn sign(dir: &Path, private_hex: &str) -> Result<Manifest> {
     let mut m = read_manifest(dir)?;

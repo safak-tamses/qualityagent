@@ -1463,6 +1463,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "base64",
  "clap",
  "hex",
  "qa-agent-runtime",
@@ -1476,6 +1477,7 @@ dependencies = [
  "qa-policy",
  "qa-provider",
  "qa-provider-command",
+ "qa-provider-hotspots",
  "qa-provider-iac",
  "qa-provider-sast",
  "qa-provider-sca",
@@ -1608,6 +1610,7 @@ dependencies = [
  "qa-provider-architecture",
  "qa-provider-command",
  "qa-provider-coverage",
+ "qa-provider-hotspots",
  "qa-provider-migrations",
  "qa-provider-operations",
  "qa-provider-performance",
@@ -1736,6 +1739,21 @@ dependencies = [
  "qa-policy",
  "qa-provider",
  "regex",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "qa-provider-hotspots"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "qa-domain",
+ "qa-impact",
+ "qa-policy",
+ "qa-provider",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
 ]

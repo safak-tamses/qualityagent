@@ -109,7 +109,7 @@ async function load() {
     for (const t of d.teams) {
       const card = el("div", null, { class: "card" }); card.appendChild(el("h3", t.team));
       const k = el("div", null, { class: "kpis" });
-      for (const [v, l] of [[t.sessions, "sessions"], [pct(t.catchRate), "caught"], [pct(t.autoFixRate), "auto-fixed"], [t.avgRepairRounds.toFixed(1), "repair rounds"]]) {
+      for (const [v, l] of [[t.sessions, "sessions"], [pct(t.catchRate), "caught"], [pct(t.autoFixRate), "auto-fixed"], [t.avgRepairRounds.toFixed(1), "repair rounds"], [t.escapedDefects ?? 0, "escaped to production"]]) {
         const c = el("div", null, { class: "kpi" }); c.appendChild(el("b", v)); c.appendChild(el("span", l)); k.appendChild(c);
       }
       card.appendChild(k); card.appendChild(chart(t.weekly));

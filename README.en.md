@@ -265,7 +265,7 @@ Cline. These tests uncovered three fail-open gaps, all of which are closed. Evid
 
 ```mermaid
 flowchart LR
-    F0["Phase 0<br/>Contracts and<br/>validation"]:::done --> F1["Phase 1<br/>Core<br/>foundation"]:::done --> F2["Phase 2<br/>Sonar-first<br/>MVP"]:::done --> F3["Phase 3<br/>Agent and IDE<br/>adapters"]:::done --> F4["Phase 4<br/>Quality<br/>agents"]:::done --> F5["Phase 5<br/>Security &<br/>enterprise"]:::done --> F6["Phase 6<br/>Test, architecture,<br/>operations"]:::done --> F7["Phase 7<br/>Enterprise<br/>control plane"]:::done --> F8["Phase 8<br/>Agent SDK and<br/>ecosystem"]:::done --> F9["Phase 9<br/>Lifecycle<br/>governance"]:::todo
+    F0["Phase 0<br/>Contracts and<br/>validation"]:::done --> F1["Phase 1<br/>Core<br/>foundation"]:::done --> F2["Phase 2<br/>Sonar-first<br/>MVP"]:::done --> F3["Phase 3<br/>Agent and IDE<br/>adapters"]:::done --> F4["Phase 4<br/>Quality<br/>agents"]:::done --> F5["Phase 5<br/>Security &<br/>enterprise"]:::done --> F6["Phase 6<br/>Test, architecture,<br/>operations"]:::done --> F7["Phase 7<br/>Enterprise<br/>control plane"]:::done --> F8["Phase 8<br/>Agent SDK and<br/>ecosystem"]:::done --> F9["Phase 9<br/>Lifecycle<br/>governance"]:::done
 
     classDef done fill:#2da44e,color:#fff,stroke:#2da44e
     classDef active fill:#bf8700,color:#fff,stroke:#bf8700
@@ -281,7 +281,7 @@ flowchart LR
 | 6 | Testing, architecture and operations: test requirement, regression selection, impact graph, performance, migrations, SLO/runbook | ✅ Done |
 | 7 | Enterprise control plane: multi-tenant server (SQLite/PostgreSQL), web console, policy rollout, private agent registry, trend dashboard | ✅ Done |
 | 8 | Extensible platform: Provider SDK v1, Agent SDK (Python/TypeScript), signed plugins, registry, conformance suite, permission sandbox | ✅ Done |
-| 9 | From prompt to production: PR/merge gate ✅ ([ci.md](docs/ci.md)), release readiness, provenance | 🟡 |
+| 9 | From prompt to production: PR/merge gate and CI/CD adapters ([ci.md](docs/ci.md)), artifact provenance, release readiness, production telemetry feedback ([lifecycle.md](docs/lifecycle.md)) | ✅ Done |
 
 Details, near-term priorities and product tiers: [docs/roadmap.md](docs/roadmap.md).
 

@@ -15,6 +15,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+#[derive(Clone, Copy)]
 pub struct CiArgs<'a> {
     pub path: &'a Path,
     pub base: &'a str,
@@ -73,7 +74,64 @@ pub fn registry(spec: &str, home: &Path) -> ProviderRegistry {
     reg
 }
 
+/// Gate'in sonucu ve değerlendirildiği bağlam.
+pub struct Gated {
+    pub root: std::path::PathBuf,
+    pub base: String,
+    pub report: qa_orchestrator::ci::CiReport,
+    pub policy: qa_policy::QualityPolicy,
+    pub providers: Vec<String>,
+}
+
 pub fn run(home: &Path, a: CiArgs<'_>) -> Result<i32> {
+    let g = gate(home, &a)?;
+    let (report, policy) = (&g.report, &g.policy);
+    if let Some(path) = a.sarif {
+        std::fs::write(path, serde_json::to_vec_pretty(&qa_orchestrator::ci::sarif(report))?)
+            .with_context(|| format!("write {}", path.display()))?;
+    }
+    let write = |path: &Path, bytes: &[u8]| std::fs::write(path, bytes).with_context(|| format!("write {}", path.display()));
+    if let Some(path) = a.gitlab_codequality {
+        write(path, &serde_json::to_vec_pretty(&qa_orchestrator::ci_formats::gitlab_code_quality(report))?)?;
+    }
+    if let Some(path) = a.junit {
+        write(path, qa_orchestrator::ci_formats::junit(report).as_bytes())?;
+    }
+    let md = qa_orchestrator::ci_formats::markdown(report);
+    if let Some(path) = a.summary {
+        write(path, md.as_bytes())?;
+    } else if let Some(p) = std::env::var_os("GITHUB_STEP_SUMMARY").filter(|p| !p.is_empty()) {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(&p) {
+            let _ = writeln!(f, "{md}");
+        }
+    }
+    if a.json {
+        println!("{}", serde_json::to_string_pretty(&json_report(&g))?);
+    } else {
+        print_summary(report, &policy.profile, &g.providers);
+    }
+    Ok(report.exit_code())
+}
+
+/// `qualityagent ci --json` çıktısı (provenance kanıtının girdisi).
+pub fn json_report(g: &Gated) -> serde_json::Value {
+    let r = &g.report;
+    let findings: Vec<_> =
+        r.findings.iter().map(|c| serde_json::json!({"finding": c.finding, "blocking": c.blocking, "reason": c.reason})).collect();
+    serde_json::json!({
+        "headCommit": qa_workspace::Git::new(&g.root).head().ok(),
+        "baseCommit": r.base_commit,
+        "profile": g.policy.profile,
+        "changedFiles": r.changed_files,
+        "decision": r.decision,
+        "findings": findings,
+        "providers": r.providers.iter().map(|o| serde_json::json!({"id": o.provider_id, "health": o.health, "error": o.error})).collect::<Vec<_>>(),
+    })
+}
+
+/// Gate'i değerlendirir; rapor yazmaz.
+pub fn gate(home: &Path, a: &CiArgs<'_>) -> Result<Gated> {
     let root = qa_workspace::Git::new(a.path).toplevel().context("not a git repository")?;
     let detected;
     let a = if a.base == "auto" {
@@ -82,9 +140,9 @@ pub fn run(home: &Path, a: CiArgs<'_>) -> Result<i32> {
         };
         eprintln!("{system}: comparing with {base}");
         detected = base;
-        CiArgs { base: &detected, ..a }
+        CiArgs { base: &detected, ..*a }
     } else {
-        a
+        CiArgs { ..*a }
     };
     let org = match a.org_policy {
         Some(src) => {
@@ -115,44 +173,8 @@ pub fn run(home: &Path, a: CiArgs<'_>) -> Result<i32> {
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     let report = rt.block_on(qa_orchestrator::ci::run(&root, a.base, &reg, &policy, Duration::from_secs(a.timeout_secs)))?;
 
-    if let Some(path) = a.sarif {
-        std::fs::write(path, serde_json::to_vec_pretty(&qa_orchestrator::ci::sarif(&report))?)
-            .with_context(|| format!("write {}", path.display()))?;
-    }
-    let write = |path: &Path, bytes: &[u8]| std::fs::write(path, bytes).with_context(|| format!("write {}", path.display()));
-    if let Some(path) = a.gitlab_codequality {
-        write(path, &serde_json::to_vec_pretty(&qa_orchestrator::ci_formats::gitlab_code_quality(&report))?)?;
-    }
-    if let Some(path) = a.junit {
-        write(path, qa_orchestrator::ci_formats::junit(&report).as_bytes())?;
-    }
-    let md = qa_orchestrator::ci_formats::markdown(&report);
-    if let Some(path) = a.summary {
-        write(path, md.as_bytes())?;
-    } else if let Some(p) = std::env::var_os("GITHUB_STEP_SUMMARY").filter(|p| !p.is_empty()) {
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(&p) {
-            let _ = writeln!(f, "{md}");
-        }
-    }
-    if a.json {
-        let findings: Vec<_> =
-            report.findings.iter().map(|c| serde_json::json!({"finding": c.finding, "blocking": c.blocking, "reason": c.reason})).collect();
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&serde_json::json!({
-                "baseCommit": report.base_commit,
-                "changedFiles": report.changed_files,
-                "decision": report.decision,
-                "findings": findings,
-                "providers": report.providers.iter().map(|o| serde_json::json!({"id": o.provider_id, "health": o.health, "error": o.error})).collect::<Vec<_>>(),
-            }))?
-        );
-    } else {
-        let required = if policy.required_providers.is_empty() { reg.ids() } else { policy.required_providers.clone() };
-        print_summary(&report, &policy.profile, &required);
-    }
-    Ok(report.exit_code())
+    let providers = if policy.required_providers.is_empty() { reg.ids() } else { policy.required_providers.clone() };
+    Ok(Gated { root, base: a.base.to_owned(), report, policy, providers })
 }
 
 fn print_summary(r: &qa_orchestrator::ci::CiReport, profile: &str, required: &[String]) {

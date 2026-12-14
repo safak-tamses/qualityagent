@@ -137,7 +137,7 @@ flowchart TB
     F6["<b>Faz 6</b><br/>Test, mimari ve<br/>operasyon zekâsı"]:::done
     F7["<b>Faz 7</b><br/>Enterprise<br/>Control Plane"]:::done
     F8["<b>Faz 8</b><br/>Agent Ecosystem<br/>ve SDK"]:::done
-    F9["<b>Faz 9</b><br/>Lifecycle-wide<br/>Quality Governance"]:::todo
+    F9["<b>Faz 9</b><br/>Lifecycle-wide<br/>Quality Governance"]:::done
     F0 --> F1 --> F2 --> F3 --> F4 --> F5 --> F6 --> F7 --> F8 --> F9
 
     classDef done fill:#2da44e,color:#fff,stroke:#2da44e
@@ -156,7 +156,7 @@ flowchart TB
 | **6** | Statik kontrolün ötesi | Test zorunluluğu ✅ (`test-required`), entegrasyon/sözleşme/E2E testleri doğrulayıcı olarak ✅, regresyon seçimi ✅ (`{affectedTests}`), performans ✅, DB/migration ✅ (`migrations`), SLO ve runbook ✅ (`operations`), değişiklik etki grafiği ✅ (`qa-impact`, `qualityagent impact`) | ✅ |
 | **7** | Çok takım ve çok repo yönetimi | Çok kiracılı control plane ✅ (`qualityagent-control-plane`: kiracı/takım token'ları, kanıt toplama, audit), PostgreSQL deposu ✅ (SQLite varsayılan), web console ✅, policy rollout ✅ (kararlı/canary, takım ve depo yüzdesi), özel agent kaydı ✅ (kilitli `allowedAgents`), kalite trend dashboard'u ✅ | ✅ |
 | **8** | Genişletilebilir platform | Provider SDK v1 ✅ (`qualityagent-v1`), stabil Agent SDK ✅ (`qualityagent-agent/v1`, Python ve TypeScript), plugin imzalama ✅ (Ed25519, kilitli `trustedPluginKeys`), registry ✅ (JSON dizini, özet doğrulamalı paketler), uyumluluk test seti ✅ (`qualityagent plugin test`), plugin izin sandbox'ı ✅ (macOS `sandbox-exec`, Linux `bwrap`) | ✅ |
-| **9** | Prompt'tan production'a kalite kanıtı | PR/merge gate ✅ (`qualityagent ci`, GitHub Action, SARIF; öne alındı); CI/CD adapter'ları, release readiness, artifact provenance, production telemetrisiyle geri besleme kaldı | 🟡 |
+| **9** | Prompt'tan production'a kalite kanıtı | PR/merge gate ✅ (`qualityagent ci`, GitHub Action, SARIF), CI/CD adapter'ları ✅ (GitLab Code Quality, JUnit, Azure Pipelines, Jenkins, Bitbucket; `--base auto`), artifact provenance ✅ (SLSA v1 + gate kanıtı, in-toto/DSSE, Ed25519), release readiness ✅ (`qualityagent release check`), production telemetrisiyle geri besleme ✅ (`telemetry import`, `hotspots` gate'i, control plane `escapeRate`) | ✅ |
 
 ### Hedef mimari (Faz 7+)
 

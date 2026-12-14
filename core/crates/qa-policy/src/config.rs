@@ -204,6 +204,25 @@ pub struct ProjectConfig {
     /// Değişen kaynak koda dokunan bir test zorunluluğu (provider `test-required`).
     #[serde(default)]
     pub test_requirement: Option<TestRequirementConfig>,
+    /// Production olaylarının kaynağı olan dosyalar testsiz değiştirilemez (provider `hotspots`,
+    /// liste `qualityagent telemetry import` ile üretilir).
+    #[serde(default)]
+    pub hotspots: Option<HotspotsConfig>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HotspotsConfig {
+    /// Olay listesi (köke göre). Varsayılan `.qualityagent/hotspots.json`. Değişikliğin taban
+    /// sürümünden okunur.
+    #[serde(default)]
+    pub file: Option<String>,
+    /// Bir dosyanın hotspot sayılması için gereken olay sayısı (varsayılan 1).
+    #[serde(default)]
+    pub min_incidents: Option<u32>,
+    /// Test dosyaları (glob). Boşsa yaygın düzenler.
+    #[serde(default)]
+    pub tests: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

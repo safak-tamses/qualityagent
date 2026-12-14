@@ -97,6 +97,31 @@ async fn at04_clean_change_is_promoted_in_strict_mode() {
 }
 
 #[tokio::test]
+async fn only_runtime_files_are_excluded_so_shared_config_can_be_committed() {
+    let e = env();
+    // Eski sürümün eklediği geniş satır taşınır.
+    let exclude = e.repo.path().join(".git/info/exclude");
+    fs::write(&exclude, "# local\n.qualityagent/\n").unwrap();
+    let _s = worktree_session(&e, "ex1");
+    let text = fs::read_to_string(&exclude).unwrap();
+    assert!(!text.lines().any(|l| l == ".qualityagent/"), "{text}");
+    assert!(text.contains("# local"), "user lines are kept");
+    let ignored = |p: &str| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(e.repo.path())
+            .args(["check-ignore", "-q", "--no-index", p])
+            .status()
+            .unwrap()
+            .success()
+    };
+    assert!(ignored(".qualityagent/sessions/x/feature.js"));
+    assert!(ignored(".qualityagent/gate.json"));
+    assert!(!ignored(".qualityagent/config.yaml"), "repository configuration is shared through git");
+    assert!(!ignored(".qualityagent/hotspots.json"));
+}
+
+#[tokio::test]
 async fn at05_at06_issue_goes_back_to_same_session_and_fix_passes() {
     let e = env();
     let s = worktree_session(&e, "c2");

@@ -190,6 +190,12 @@ Ayrıntılar: [validators.md §2f](validators.md#2f-performans-performance).
 Değişen kaynak dosyalar için test zorunluluğu (`sources`, `tests`).
 Ayrıntılar: [validators.md §2g](validators.md#2g-test-zorunluluğu-test-required).
 
+### `hotspots`
+
+Production olaylarının kaynağı olan dosyalar testsiz değiştirilemez (`file`, `minIncidents`, `tests`).
+Ayrıntılar: [validators.md §2i](validators.md#2i-production-hotspotları-hotspots) ve
+[lifecycle.md](lifecycle.md#3-production-telemetrisinden-geri-besleme).
+
 ### `operations`
 
 Runbook ve SLO kapsamı (`runbook`, `slo`).
@@ -218,6 +224,11 @@ Control plane kullanılıyorsa liste oradaki agent kaydından gelir ([control-pl
 
 Doğrulayıcı plugin'lerini imzalayabilecek Ed25519 açık anahtarları (`ed25519:<hex>`). Boşsa hiçbir
 plugin çalışmaz. Kurum policy'sinde kilitleyin. Ayrıntılar: [plugins.md](plugins.md).
+
+### `trustedAttestationKeys`
+
+Artifact kanıtlarını imzalayabilecek Ed25519 açık anahtarları (`ed25519:<hex>`); `provenance verify`
+ve `release check` bunlara güvenir. Kurum policy'sinde kilitleyin. Ayrıntılar: [lifecycle.md](lifecycle.md).
 
 ### `runtimePermissions`
 

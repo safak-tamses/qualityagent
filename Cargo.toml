@@ -37,6 +37,7 @@ members = [
     "providers/performance",
     "providers/operations",
     "providers/test-required",
+    "providers/hotspots",
     "core/apps/qa-control-plane",
     "core/crates/qa-plugin",
     "core/crates/qa-impact",
@@ -78,6 +79,7 @@ qa-provider-migrations = { path = "providers/migrations" }
 qa-provider-performance = { path = "providers/performance" }
 qa-provider-operations = { path = "providers/operations" }
 qa-provider-test-required = { path = "providers/test-required" }
+qa-provider-hotspots = { path = "providers/hotspots" }
 qa-impact = { path = "core/crates/qa-impact" }
 qa-plugin = { path = "core/crates/qa-plugin" }
 qa-llm-gateway = { path = "adapters/llm-gateway" }
@@ -88,6 +90,7 @@ async-trait = "0.1"
 axum = "0.8"
 futures-util = "0.3"
 clap = { version = "4", features = ["derive", "env"] }
+base64 = "0.23"
 hex = "0.4"
 rand = "0.9"
 regex = "1"

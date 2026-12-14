@@ -62,6 +62,18 @@
         "type": "string"
       }
     },
+    "hotspots": {
+      "description": "Production olaylarının kaynağı olan dosyalar testsiz değiştirilemez (provider `hotspots`,\nliste `qualityagent telemetry import` ile üretilir).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HotspotsConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "llmGateway": {
       "$ref": "#/$defs/LlmGatewayConfig",
       "default": {
@@ -468,6 +480,38 @@
         "test",
         "other"
       ]
+    },
+    "HotspotsConfig": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Olay listesi (köke göre). Varsayılan `.qualityagent/hotspots.json`. Değişikliğin taban\nsürümünden okunur.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "minIncidents": {
+          "description": "Bir dosyanın hotspot sayılması için gereken olay sayısı (varsayılan 1).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
+        "tests": {
+          "description": "Test dosyaları (glob). Boşsa yaygın düzenler.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "LlmGatewayConfig": {
       "type": "object",
