@@ -197,3 +197,48 @@ fn rollout_buckets_are_stable_and_proportional() {
     assert_eq!(Rollout { stable: Some(3), canary: None, percent: 100, teams: vec![] }.version_for("t", "x", "y"), Some(3));
     assert_eq!(Rollout::default().version_for("t", "x", "y"), None);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sso_admins_sign_in_with_id_tokens() {
+    use crate::oidc::tests::{ISSUER, Idp, cfg};
+    let idp = Idp::new();
+    let mut st = Store::in_memory().unwrap();
+    st.oidc = crate::oidc::Verifier::new(idp.fetcher());
+    let st = Arc::new(st);
+    let (_, admin_token) = st.create_tenant("acme").unwrap();
+    let team_token = {
+        let p = st.authenticate(&admin_token).unwrap().unwrap();
+        st.team_token(&p, "payments").unwrap()
+    };
+    let app = app(st.clone());
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let id_token = |email: &str| {
+        idp.token(json!({"iss": ISSUER, "aud": "qacp", "exp": now + 600, "sub": "u", "email": email, "email_verified": true}))
+    };
+
+    // SSO yokken ID token kabul edilmez.
+    let (s, _, _) = call(&app, "GET", "/v1/me", Some(&id_token("ada@acme.com")), None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, _, _) = call(&app, "PUT", "/v1/sso", Some(&team_token), Some(serde_json::to_string(&cfg()).unwrap())).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "team tokens cannot configure SSO");
+    let (s, _, b) = call(&app, "PUT", "/v1/sso", Some(&admin_token), Some(serde_json::to_string(&cfg()).unwrap())).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+
+    let (s, _, b) = call(&app, "GET", "/v1/me", Some(&id_token("ada@acme.com")), None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(serde_json::from_str::<Value>(&b).unwrap()["admin"], true);
+    let (s, _, _) = call(&app, "GET", "/v1/me", Some(&id_token("eve@evil.com")), None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED, "not an admin by the binding");
+
+    // SSO yöneticisinin işlemleri audit'e kimliğiyle yazılır.
+    call(&app, "POST", "/v1/teams/web/tokens", Some(&id_token("ada@acme.com")), None).await;
+    let (_, _, b) = call(&app, "GET", "/v1/audit", Some(&admin_token), None).await;
+    let log: Vec<Value> = serde_json::from_str(&b).unwrap();
+    assert_eq!(log[0]["actor"], "sso:ada@acme.com");
+    assert_eq!(log[0]["action"], "team-token.created");
+
+    let (s, _, b) = call(&app, "GET", "/v1/sso/login?tenant=acme", None, None).await;
+    assert_eq!(s, StatusCode::OK);
+    let v: Value = serde_json::from_str(&b).unwrap();
+    assert_eq!((v["clientId"].as_str(), v["authorizationEndpoint"].as_str()), (Some("qacp"), Some("https://idp.example/authorize")));
+}

@@ -24,6 +24,8 @@ pub struct Principal {
     pub tenant: String,
     /// Takım token'ı ise takım; yönetici token'ında `None`.
     pub team: Option<String>,
+    /// SSO ile giren yöneticinin kimliği (e-posta); token ile girişte `None`.
+    pub user: Option<String>,
 }
 
 impl Principal {
@@ -31,7 +33,11 @@ impl Principal {
         self.team.is_none()
     }
     pub fn actor(&self) -> String {
-        self.team.as_ref().map_or_else(|| "admin".to_owned(), |t| format!("team:{t}"))
+        match (&self.user, &self.team) {
+            (Some(u), _) => format!("sso:{u}"),
+            (None, Some(t)) => format!("team:{t}"),
+            (None, None) => "admin".to_owned(),
+        }
     }
 }
 
@@ -58,16 +64,17 @@ impl Rollout {
 
 pub struct Store {
     db: Db,
+    pub oidc: crate::oidc::Verifier,
 }
 
 impl Store {
     /// `postgres://…` bağlantı adresi ya da SQLite dosya yolu.
     pub fn open(target: &str) -> Result<Self> {
-        Ok(Self { db: Db::open(target)? })
+        Ok(Self { db: Db::open(target)?, oidc: Default::default() })
     }
 
     pub fn in_memory() -> Result<Self> {
-        Ok(Self { db: Db::sqlite_in_memory()? })
+        Ok(Self { db: Db::sqlite_in_memory()?, oidc: Default::default() })
     }
 
     pub fn backend(&self) -> &'static str {
@@ -158,10 +165,61 @@ impl Store {
     }
 
     pub fn authenticate(&self, token: &str) -> Result<Option<Principal>> {
-        Ok(self
-            .db
-            .one("SELECT tenant_id, team FROM tokens WHERE hash = ?1 AND revoked = 0", &[sha256(token).into()])?
-            .map(|r| Principal { tenant: r.s(0), team: r.os(1) }))
+        Ok(self.db.one("SELECT tenant_id, team FROM tokens WHERE hash = ?1 AND revoked = 0", &[sha256(token).into()])?.map(|r| Principal {
+            tenant: r.s(0),
+            team: r.os(1),
+            user: None,
+        }))
+    }
+
+    /// OIDC ID token'ıyla giriş: `iss` ile eşleşen kiracı bağlamalarından biri token'ı doğrular
+    /// ve kullanıcıyı yönetici kabul ederse yönetici kimliği.
+    pub fn authenticate_sso(&self, token: &str) -> Result<Option<Principal>> {
+        let Some(iss) = crate::oidc::peek(token).and_then(|c| c["iss"].as_str().map(|s| s.trim_end_matches('/').to_owned())) else {
+            return Ok(None);
+        };
+        for r in self.db.rows("SELECT tenant_id, json FROM sso WHERE issuer = ?1", &[iss.into()])? {
+            let Ok(cfg) = serde_json::from_str::<crate::oidc::SsoConfig>(&r.s(1)) else { continue };
+            match self.oidc.verify(token, &cfg) {
+                Ok(claims) => {
+                    if let Some(user) = cfg.admit(&claims) {
+                        return Ok(Some(Principal { tenant: r.s(0), team: None, user: Some(user) }));
+                    }
+                }
+                Err(e) => tracing::debug!(error = %e, "sso token rejected"),
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn sso(&self, tenant: &str) -> Result<Option<crate::oidc::SsoConfig>> {
+        Ok(match self.db.one("SELECT json FROM sso WHERE tenant_id = ?1", &[tenant.into()])? {
+            Some(r) => Some(serde_json::from_str(&r.s(0))?),
+            None => None,
+        })
+    }
+
+    pub fn set_sso(&self, p: &Principal, cfg: Option<&crate::oidc::SsoConfig>) -> Result<()> {
+        self.db.exec("DELETE FROM sso WHERE tenant_id = ?1", &[p.tenant.as_str().into()])?;
+        if let Some(c) = cfg {
+            c.validate()?;
+            self.db.exec(
+                "INSERT INTO sso (tenant_id, issuer, json) VALUES (?1, ?2, ?3)",
+                &[p.tenant.as_str().into(), c.issuer.trim_end_matches('/').into(), serde_json::to_string(c)?.into()],
+            )?;
+        }
+        self.audit(&p.tenant, &p.actor(), if cfg.is_some() { "sso.configured" } else { "sso.removed" }, &json!({"sso": cfg}))
+    }
+
+    /// Konsolun PKCE girişi için herkese açık bilgi (secret yok).
+    pub fn sso_login_info(&self, tenant_name: &str) -> Result<Option<Value>> {
+        let Some(id) = self.tenant_by_name(tenant_name)? else { return Ok(None) };
+        let Some(cfg) = self.sso(&id)? else { return Ok(None) };
+        let d = self.oidc.discovery(&cfg.issuer)?;
+        Ok(Some(json!({
+            "issuer": cfg.issuer, "clientId": cfg.client_id,
+            "authorizationEndpoint": d["authorization_endpoint"], "tokenEndpoint": d["token_endpoint"],
+        })))
     }
 
     pub fn teams(&self, tenant: &str) -> Result<Vec<String>> {

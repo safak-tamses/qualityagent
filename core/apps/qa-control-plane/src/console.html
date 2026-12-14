@@ -35,6 +35,8 @@
   <label>Days <select id="days"><option>7</option><option selected>30</option><option>90</option><option>365</option></select></label>
   <input id="token" type="password" placeholder="Bearer token" size="40" autocomplete="off">
   <button id="connect">Connect</button>
+  <input id="ssoTenant" placeholder="tenant" size="10">
+  <button id="sso">Sign in with SSO</button>
 </header>
 <main>
   <p id="who" class="muted">Paste an admin or team token. It is kept only in this browser tab.</p>
@@ -144,7 +146,35 @@ $("saveAgents").onclick = act(() => api("/agents", { method: "PUT", headers: { "
   body: JSON.stringify(Object.fromEntries($("agents").value.split("\n").map((s) => s.trim()).filter(Boolean).map((a) => [a, null]))) }));
 $("issueToken").onclick = act(async () => { const r = await api("/teams/" + encodeURIComponent($("newTeam").value.trim()) + "/tokens", { method: "POST" });
   $("issued").textContent = "Token for " + r.team + " (shown once): " + r.token; });
-if (token) load();
+// SSO: Authorization Code + PKCE (public client; secret yok). ID token Bearer olarak kullanılır.
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+$("sso").onclick = act(async () => {
+  const tenant = $("ssoTenant").value.trim();
+  const r = await fetch("/v1/sso/login?tenant=" + encodeURIComponent(tenant));
+  if (!r.ok) throw new Error("SSO is not configured for this tenant");
+  const info = await r.json();
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  sessionStorage.setItem("qacp-sso", JSON.stringify({ info, verifier, state }));
+  const q = new URLSearchParams({ response_type: "code", client_id: info.clientId, redirect_uri: location.origin + "/", scope: "openid email profile",
+    state, code_challenge: b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))), code_challenge_method: "S256" });
+  location.assign(info.authorizationEndpoint + "?" + q);
+});
+async function finishSso() {
+  const p = new URLSearchParams(location.search);
+  const saved = JSON.parse(sessionStorage.getItem("qacp-sso") || "null");
+  if (!p.get("code") || !saved) return;
+  sessionStorage.removeItem("qacp-sso");
+  history.replaceState(null, "", "/");
+  if (p.get("state") !== saved.state) { $("error").textContent = "SSO state mismatch"; return; }
+  const r = await fetch(saved.info.tokenEndpoint, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "authorization_code", code: p.get("code"), redirect_uri: location.origin + "/",
+      client_id: saved.info.clientId, code_verifier: saved.verifier }) });
+  const t = await r.json();
+  if (!t.id_token) { $("error").textContent = "SSO sign-in failed"; return; }
+  token = t.id_token; sessionStorage.setItem("qacp-token", token); $("token").value = "";
+}
+finishSso().then(() => { if (token) load(); });
 </script>
 </body>
 </html>

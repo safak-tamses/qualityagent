@@ -13,6 +13,9 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+base64.workspace = true
+ring = "0.17"
+ureq.workspace = true
 axum.workspace = true
 clap.workspace = true
 hex.workspace = true

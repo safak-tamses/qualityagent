@@ -10,6 +10,7 @@
 //! - Yönetici işlemleri control plane'in kendi audit kaydına yazılır.
 
 mod db;
+mod oidc;
 mod store;
 
 use anyhow::Result;
@@ -94,6 +95,7 @@ async fn auth(State(st): State<AppState>, mut req: Request, next: Next) -> Respo
     let token =
         req.headers().get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).map(str::to_owned);
     let found = match token {
+        Some(t) if oidc::looks_like_jwt(&t) => Some(blocking(&st, move |s| s.authenticate_sso(&t)).await),
         Some(t) => Some(blocking(&st, move |s| s.authenticate(&t)).await),
         None => None,
     };
@@ -119,10 +121,12 @@ pub fn app(st: AppState) -> Router {
         .route("/rollout", get(rollout).put(set_rollout))
         .route("/agents", get(agents).put(set_agents))
         .route("/audit", get(audit))
+        .route("/sso", get(sso_get).put(sso_put).delete(sso_delete))
         .layer(axum::middleware::from_fn_with_state(st.clone(), auth))
         .layer(DefaultBodyLimit::max(32 << 20));
     Router::new()
         .route("/", get(|| async { Html(CONSOLE) }))
+        .route("/v1/sso/login", get(sso_login))
         .route("/v1/health", get(|| async { Json(json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")})) }))
         .nest("/v1", api)
         .with_state(st)
@@ -227,6 +231,42 @@ async fn set_agents(
     let n = a.len();
     blocking(&st, move |x| x.set_agents(&p, &a)).await?;
     Ok(Json(json!({"agents": n})))
+}
+
+async fn sso_get(State(st): State<AppState>, Extension(p): Extension<Principal>) -> ApiResult<Json<Value>> {
+    admin(&p)?;
+    Ok(Json(json!(blocking(&st, move |x| x.sso(&p.tenant)).await?)))
+}
+
+async fn sso_put(
+    State(st): State<AppState>,
+    Extension(p): Extension<Principal>,
+    Json(cfg): Json<oidc::SsoConfig>,
+) -> ApiResult<Json<Value>> {
+    admin(&p)?;
+    cfg.validate().map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let out = json!(cfg);
+    blocking(&st, move |x| x.set_sso(&p, Some(&cfg))).await?;
+    Ok(Json(out))
+}
+
+async fn sso_delete(State(st): State<AppState>, Extension(p): Extension<Principal>) -> ApiResult<Json<Value>> {
+    admin(&p)?;
+    blocking(&st, move |x| x.set_sso(&p, None)).await?;
+    Ok(Json(json!({"removed": true})))
+}
+
+#[derive(Deserialize)]
+struct SsoLoginQuery {
+    tenant: String,
+}
+
+/// Herkese açık: konsolun SSO girişi için issuer ve client id (secret içermez).
+async fn sso_login(State(st): State<AppState>, Query(q): Query<SsoLoginQuery>) -> ApiResult<Json<Value>> {
+    match blocking(&st, move |x| x.sso_login_info(&q.tenant)).await? {
+        Some(v) => Ok(Json(v)),
+        None => Err(ApiError(StatusCode::NOT_FOUND, "no SSO for this tenant".into())),
+    }
 }
 
 #[derive(Deserialize)]

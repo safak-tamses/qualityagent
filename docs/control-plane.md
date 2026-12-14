@@ -99,6 +99,34 @@ joker karakterdir. Liste boşsa her agent kabul edilir.
 `allowedAgents` kontrol planı olmadan da kullanılabilir: kurum policy dosyasına yazıp
 `locked` listesine ekleyin.
 
+## SSO (OIDC)
+
+Yöneticiler kurumun kimlik sağlayıcısıyla (Okta, Entra ID, Google Workspace, Keycloak…) girer. IdP'de
+bir **public / SPA** uygulaması kaydedin: redirect URI control plane'in kök adresi (`https://qacp.acme.internal/`),
+akış Authorization Code + PKCE, kapsam `openid email profile`. Sonra bağlamayı yönetici token'ıyla
+tanımlayın:
+
+```bash
+curl -X PUT https://qacp.acme.internal/v1/sso -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' -d '{
+  "issuer": "https://acme.okta.com",
+  "clientId": "0oa1b2c3",
+  "adminDomains": ["acme.com"],
+  "adminGroups": ["qa-admins"],
+  "adminEmails": ["sec-lead@acme.com"]
+}'
+```
+
+- Konsolda kiracı adını yazıp **Sign in with SSO**'ya basılır; ID token tarayıcı sekmesinde tutulur ve
+  API'ye Bearer olarak gönderilir. Aynı token betiklerden de kullanılabilir.
+- Doğrulama: `iss` ve `aud` bağlamayla eşleşmeli, imza issuer'ın JWKS anahtarıyla (RS256 / ES256)
+  doğrulanmalı, `exp`/`nbf` geçerli olmalı (60 sn tolerans). `alg: none` ve HMAC reddedilir. JWKS 1 saat
+  önbelleklenir; bilinmeyen `kid` bir kez yeniden çekilir.
+- Yönetici sayılmak için `email_verified` yanlış olmamalı ve e-posta / alan adı / grup kurallarından
+  biri sağlanmalıdır. Grup claim'i `groupsClaim` ile değiştirilebilir (varsayılan `groups`).
+- SSO ile yapılan işlemler audit'e `sso:<e-posta>` olarak yazılır.
+- Yönetici token'ları acil durum erişimi olarak çalışmaya devam eder; takımların daemon'ları takım
+  token'ı kullanır. Bağlamayı kaldırmak: `DELETE /v1/sso`.
+
 ## API
 
 | Yöntem ve yol | Token | Açıklama |
@@ -113,6 +141,8 @@ joker karakterdir. Liste boşsa her agent kabul edilir.
 | `GET`/`POST /v1/policies` | yönetici | Sürümler / yeni sürüm (gövde: YAML) |
 | `GET`/`PUT /v1/rollout` | yönetici | `{stable, canary, percent, teams}` |
 | `GET`/`PUT /v1/agents` | yönetici (`GET`: herhangi) | `{adapter: not}` |
+| `GET` / `PUT` / `DELETE /v1/sso` | yönetici | Kiracının OIDC bağlaması |
+| `GET /v1/sso/login?tenant=<ad>` | — | Konsol girişi için issuer, client id ve uç noktalar (secret içermez) |
 | `GET /v1/audit` | yönetici | Son 200 yönetim kaydı; `?since=<seq>` ile o kayıttan sonrakiler eskiden yeniye (en çok 1000; SIEM toplayıcısı kaldığı yerden devam eder) |
 
 ## Depolama
