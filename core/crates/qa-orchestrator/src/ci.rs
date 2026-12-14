@@ -272,10 +272,19 @@ pub fn sarif(report: &CiReport) -> serde_json::Value {
         .map(|c| {
             let f = &c.finding;
             rules.entry(f.source.rule_id.clone()).or_insert_with(|| {
+                // GitHub code scanning `security` ve `external/cwe/cwe-N` etiketlerini tanır.
+                let mut tags = vec![];
+                if let Some(c) = qa_findings::compliance::cwe(f) {
+                    tags.push("security".to_owned());
+                    tags.push(format!("external/cwe/{}", c.to_ascii_lowercase()));
+                    if let Some(o) = qa_findings::compliance::owasp(&c) {
+                        tags.push(format!("external/owasp/{}", o.split(' ').next().unwrap_or(o).to_ascii_lowercase()));
+                    }
+                }
                 serde_json::json!({
                     "id": f.source.rule_id,
                     "shortDescription": {"text": f.source.rule_id},
-                    "properties": {"provider": f.source.provider, "tool": f.source.tool},
+                    "properties": {"provider": f.source.provider, "tool": f.source.tool, "tags": tags},
                 })
             });
             let mut region = serde_json::json!({});

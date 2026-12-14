@@ -1469,6 +1469,7 @@ dependencies = [
  "qa-agent-runtime",
  "qa-audit",
  "qa-domain",
+ "qa-findings",
  "qa-impact",
  "qa-ipc",
  "qa-llm-gateway",
@@ -1520,6 +1521,7 @@ dependencies = [
  "qa-policy",
  "regex",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
 ]
 

@@ -190,6 +190,26 @@ ifadesi kanıtıyla birlikte değerlendirilir:
 | QA-2 | Doğrulamadan geçmeyen değişiklik promote edilmedi | Karar sayıları ve sonuç dağılımı |
 | QA-3 | İstisnalar açık, süreli ve taban sürümden okunan waiver'lardı | WAIVED ile promote edilen oturumlar |
 
+Kontroller `frameworks` alanında denetim çerçevelerine eşlenir. Bu eşleme denetçinin değerlendirmesine
+girdidir, uyumluluk beyanı değildir:
+
+| Çerçeve | Madde | Kontroller |
+|---|---|---|
+| SOC 2 (2017 TSC) | CC8.1 değişiklik yönetimi | QA-1, QA-2, QA-3 |
+| SOC 2 (2017 TSC) | CC7.1 zafiyet tespiti | QA-2 |
+| ISO/IEC 27001:2022 | A.8.25 güvenli geliştirme yaşam döngüsü | QA-1, QA-2 |
+| ISO/IEC 27001:2022 | A.8.28 güvenli kodlama | QA-2 |
+| ISO/IEC 27001:2022 | A.8.29 geliştirme ve kabulde güvenlik testi | QA-1, QA-2 |
+| ISO/IEC 27001:2022 | A.8.32 değişiklik yönetimi | QA-1, QA-3 |
+| NIST SSDF (SP 800-218) | PW.7 / PW.8 | QA-1, QA-2 |
+| EU AI Act / ISO/IEC 42001 | insan gözetimi, kayıt tutma | QA-1, QA-3 |
+
+Engelleyen her bulgu CWE'si ve OWASP Top 10 (2021) ya da OWASP LLM Top 10 (2025) kategorisiyle
+etiketlenir (`cwe`, `owasp`, `owaspLlm`). `securityFindings` CWE ve OWASP kategorisine göre sayıları
+verir. Eşleme deterministik bir tablodur (`qa-findings/src/compliance.rs`); SAST kuralının kendi CWE
+alanı varsa o kullanılır. Aynı etiketler `qualityagent ci --sarif` çıktısındaki kurallara da
+`security` ve `external/cwe/cwe-N` olarak eklenir; GitHub code scanning bunlarla filtreler.
+
 - **Bütünlük:** içeriğin kanonik JSON'unun (sıralı anahtarlar) SHA-256 özeti. `QUALITYAGENT_EVIDENCE_KEY`
   secret'ı varsa (ortam, anahtar zinciri ya da Vault) HMAC-SHA256 ile de imzalanır. `verify` her iki
   değeri yeniden hesaplar; tek bir alanın değişmesi doğrulamayı bozar.

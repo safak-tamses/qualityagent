@@ -6,6 +6,8 @@
 //! (multiset) mantığıyla yapılır: aynı kuraldan iki issue varken biri
 //! eklendiyse fazlası "yeni" sayılır.
 
+pub mod compliance;
+
 use qa_domain::{BaselineMatch, ChangeSet, Finding};
 use qa_policy::{BaselineUnavailable, NewIssuePolicy, QualityPolicy};
 use regex::Regex;

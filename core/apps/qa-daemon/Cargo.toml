@@ -24,6 +24,7 @@ qa-provider-hotspots.workspace = true
 base64.workspace = true
 time.workspace = true
 qa-domain.workspace = true
+qa-findings.workspace = true
 qa-ipc.workspace = true
 qa-llm-gateway.workspace = true
 qa-orchestrator.workspace = true

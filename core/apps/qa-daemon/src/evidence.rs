@@ -93,6 +93,34 @@ pub fn controls(sessions: &[(QualitySession, Vec<GateDecision>)]) -> Value {
     ])
 }
 
+/// QualityAgent kontrollerinin denetim çerçevelerine eşlemesi. Kanıt bir denetçinin değerlendirmesine
+/// girdidir; uyumluluk beyanı değildir.
+pub fn frameworks() -> Value {
+    json!([
+        {"framework": "SOC 2 (2017 TSC)", "criterion": "CC8.1", "title": "Change management: changes are authorized, tested and approved before implementation", "controls": ["QA-1", "QA-2", "QA-3"]},
+        {"framework": "SOC 2 (2017 TSC)", "criterion": "CC7.1", "title": "Detection of vulnerabilities and configuration changes", "controls": ["QA-2"]},
+        {"framework": "ISO/IEC 27001:2022", "criterion": "A.8.25", "title": "Secure development life cycle", "controls": ["QA-1", "QA-2"]},
+        {"framework": "ISO/IEC 27001:2022", "criterion": "A.8.28", "title": "Secure coding", "controls": ["QA-2"]},
+        {"framework": "ISO/IEC 27001:2022", "criterion": "A.8.29", "title": "Security testing in development and acceptance", "controls": ["QA-1", "QA-2"]},
+        {"framework": "ISO/IEC 27001:2022", "criterion": "A.8.32", "title": "Change management", "controls": ["QA-1", "QA-3"]},
+        {"framework": "NIST SSDF (SP 800-218)", "criterion": "PW.7 / PW.8", "title": "Review and test code for vulnerabilities before release", "controls": ["QA-1", "QA-2"]},
+        {"framework": "EU AI Act / ISO/IEC 42001", "criterion": "Human oversight, record-keeping", "title": "AI-generated changes are logged and gated; exceptions are explicit", "controls": ["QA-1", "QA-3"]},
+    ])
+}
+
+/// Engellenen güvenlik bulguları: CWE ve OWASP kategorisine göre sayılar.
+fn security_summary(sessions: &[(QualitySession, Vec<GateDecision>)]) -> Value {
+    let (mut by_cwe, mut by_owasp): (BTreeMap<String, usize>, BTreeMap<String, usize>) = Default::default();
+    for f in sessions.iter().flat_map(|(_, d)| d.iter()).flat_map(|d| d.blocking_findings.iter()) {
+        let Some(c) = qa_findings::compliance::cwe(f) else { continue };
+        if let Some(o) = qa_findings::compliance::owasp(&c).or_else(|| qa_findings::compliance::owasp_llm(&c)) {
+            *by_owasp.entry(o.to_owned()).or_default() += 1;
+        }
+        *by_cwe.entry(c).or_default() += 1;
+    }
+    json!({"byCwe": by_cwe, "byOwasp": by_owasp})
+}
+
 fn session_entry(s: &QualitySession, ds: &[GateDecision]) -> Value {
     json!({
         "id": s.id.as_str(),
@@ -111,9 +139,15 @@ fn session_entry(s: &QualitySession, ds: &[GateDecision]) -> Value {
             "outcome": outcome(d.outcome),
             "evaluatedAt": d.evaluated_at.0,
             "reasons": qa_orchestrator::reasons_text(d),
-            "blockingFindings": d.blocking_findings.iter().map(|f| json!({
-                "rule": f.source.rule_id, "provider": f.source.provider, "path": f.location.path, "line": f.location.start_line, "severity": f.severity,
-            })).collect::<Vec<_>>(),
+            "blockingFindings": d.blocking_findings.iter().map(|f| {
+                let cwe = qa_findings::compliance::cwe(f);
+                json!({
+                    "rule": f.source.rule_id, "provider": f.source.provider, "path": f.location.path, "line": f.location.start_line, "severity": f.severity,
+                    "cwe": cwe,
+                    "owasp": cwe.as_deref().and_then(qa_findings::compliance::owasp),
+                    "owaspLlm": cwe.as_deref().and_then(qa_findings::compliance::owasp_llm),
+                })
+            }).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
     })
 }
@@ -165,6 +199,8 @@ pub fn build(store: &qa_audit::Store, home: &Path, repo: Option<&Path>, days: u3
         "organizationPolicy": org.as_ref().map(|o| json!({"name": o.file.name, "version": o.file.version, "sha256": o.sha256, "locked": o.file.locked})),
         "effectivePolicy": policy,
         "controls": controls(&sessions),
+        "frameworks": frameworks(),
+        "securityFindings": security_summary(&sessions),
         "sessions": sessions.iter().map(|(s, d)| session_entry(s, d)).collect::<Vec<_>>(),
         "productionIncidents": repo_root.as_ref().map(|r| incidents(r)).unwrap_or_default(),
     });
@@ -341,6 +377,10 @@ mod tests {
         assert_eq!(outcomes, ["FAIL", "PASS"]);
         assert_eq!(doc["controls"][0]["result"], "satisfied");
         assert_eq!(doc["controls"][1]["evidence"]["blockingDecisions"], 1);
+        let f = &doc["sessions"][0]["decisions"][0]["blockingFindings"][0];
+        assert_eq!((f["cwe"].as_str(), f["owasp"].as_str()), (Some("CWE-95"), Some("A03:2021 Injection")));
+        assert_eq!(doc["securityFindings"]["byOwasp"]["A03:2021 Injection"], 1);
+        assert!(doc["frameworks"].as_array().unwrap().iter().any(|m| m["criterion"] == "CC8.1"));
         assert_eq!(check(&doc, None), Verdict::Intact { hmac_verified: false });
     }
 }
