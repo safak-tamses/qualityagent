@@ -211,10 +211,31 @@ Hedeflenen ticari paketleme (taslak):
 | **Kaçak oranı** | PASS alan ama sonradan CI ya da sunucu analizinde bulgu çıkan değişikliklerin oranı |
 | **Ek gecikme** | Agent turu başına gate'in eklediği süre (p50 / p95) |
 | **UNKNOWN oranı** | Kanıt eksikliği yüzünden karar verilemeyen doğrulamalar; altyapı sağlığının göstergesi |
+| **İlk turda temiz** | İlk kararı PASS olan oturumların oranı |
+| **Prompt'tan temiz koda süre** | Oturum açılışından ilk PASS/WAIVED kararına (medyan, ortalama) |
+| **Waiver oranı** | Geliştirici istisnasıyla geçen kararların oranı |
+| **Strict kapsamı** | Strict modda yürütülen oturumların oranı |
 
 Kaçak oranı dışındaki ölçütler yerel audit kayıtlarından hesaplanır: `qualityagent metrics`
 (`--json` ile makine okunur; şema `schemas/api/metrics.schema.json`). Ölçümler kod ya da bulgu
-mesajı içermez. Kaçak oranı sonraki CI/sunucu analizinin sonucunu gerektirir; control plane ile gelir.
+mesajı içermez. Kaçak oranı production olaylarıyla control plane dashboard'unda hesaplanır
+(`escapeRate`, [lifecycle.md](lifecycle.md)). Tanımlar: [operations.md](operations.md#5-ölçütler).
+
+### Platform tamamlanma ölçütleri (plan §24)
+
+| Ölçüt | Durum |
+|---|---|
+| En az iki agent ailesi, iki IDE aynı Core | ✅ Claude Code ve GitHub Copilot (VS Code), ACP agent'ları, OpenAI-compatible istemciler, Managed Runtime; Cursor ⚠ ve Copilot CLI doğrulaması sahipte; VS Code ve IntelliJ |
+| ACP ve MCP; sınırlar belgeli | ✅ `qualityagent acp`, `qualityagent mcp`, `protocol: mcp` doğrulayıcı ([integrations.md](integrations.md)) |
+| Yerel model runtime | ✅ Managed Runtime + Ollama ([getting-started.md](getting-started.md)) |
+| Capability discovery ve güvence seviyesi | ✅ adapter tanımlayıcıları, `minimumAssurance` |
+| Ortak bulgu modeli; yeni/legacy ayrımı; bağımsız doğrulama; fail-closed; strict promotion | ✅ |
+| Agent manifest, SDK, registry, plugin izinleri, timeout/budget/health | ✅ ([plugins.md](plugins.md), [agent-sdk.md](agent-sdk.md)) |
+| RBAC, audit, secret, policy hiyerarşisi, waiver | ✅ |
+| Merkezi yönetim + yerel yürütme; multi-tenant izolasyon testi | ✅ control plane (SQLite ve PostgreSQL senaryo testi) |
+| Veri residency ve saklama süresi | ✅ `auditRetentionDays`, control plane `--retention-days` |
+| Kurtarma ve yükseltme stratejisi | ✅ [operations.md](operations.md) |
+| Dağıtım (imzalı sürüm, marketplace) | ⏳ sahip adımları: [owner-actions.md](owner-actions.md) |
 
 ## 8. Açık riskler
 
