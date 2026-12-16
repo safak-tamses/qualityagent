@@ -9,6 +9,7 @@
 //! - `qualityagent schema --out schemas/` — sözleşmelerin JSON Schema'ları
 
 mod acp;
+mod campaign;
 mod ci;
 mod client;
 mod cp;
@@ -26,6 +27,7 @@ mod schema;
 mod serve;
 mod server;
 mod setup;
+mod suggest;
 mod telemetry;
 mod waiver;
 
@@ -194,6 +196,9 @@ enum Cmd {
     /// AI kodunun izlenebilirliği: commit'lere atıf notu (git notes), satır düzeyinde blame, AI payı raporu.
     #[command(subcommand)]
     Notes(NotesCmd),
+    /// Güvenlik borcu kampanyası: eski bulguları gruplar halinde agent'a düzeltme görevi olarak verir.
+    #[command(subcommand)]
+    Campaign(CampaignCmd),
     /// Sürüm hazırlığı: gate, waiver'lar, changelog, artifact kanıtları.
     #[command(subcommand)]
     Release(ReleaseCmd),
@@ -230,6 +235,14 @@ enum PolicyCmd {
         /// Beklenen SHA-256 (önerilir).
         #[arg(long)]
         sha256: Option<String>,
+    },
+    /// Audit kayıtlarından policy önerileri: ölü ya da tekrar eden waiver'lar, zorlamaya hazır
+    /// `reportOnly` kuralları, agent'ın düzeltemediği kurallar. Hiçbir şeyi değiştirmez.
+    Suggest {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        #[arg(long, default_value_t = 30)]
+        days: u32,
     },
 }
 
@@ -285,6 +298,46 @@ enum TelemetryCmd {
         path: PathBuf,
         #[arg(long)]
         file: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum CampaignCmd {
+    /// Depodaki eski bulguları seçilen kurala göre bulur ve dosya gruplarına böler.
+    Plan {
+        /// Kampanya adı (harf, rakam, - ve _).
+        name: String,
+        /// Kural glob'u ya da provider kimliği (birden fazla verilebilir), ör. `javascript:S4790`, `osv:*`.
+        #[arg(long, required = true)]
+        rule: Vec<String>,
+        /// Yalnızca bu yol glob'undaki dosyalar.
+        #[arg(long)]
+        only: Option<String>,
+        /// Grup başına en fazla dosya.
+        #[arg(long, default_value_t = 5)]
+        batch_files: usize,
+        #[arg(long, default_value = "auto")]
+        provider: String,
+        #[arg(long, default_value_t = 600)]
+        timeout: u64,
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+    },
+    /// İlk açık grubun agent'a verilecek görev metni.
+    Next {
+        name: String,
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+    },
+    /// Açık grupları yeniden analiz eder; bulgusu kalmayan grupları kapatır.
+    Status {
+        name: String,
+        #[arg(long, default_value = "auto")]
+        provider: String,
+        #[arg(long, default_value_t = 600)]
+        timeout: u64,
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
     },
 }
 
@@ -666,6 +719,7 @@ fn main() -> Result<()> {
         }
         Cmd::Policy(PolicyCmd::Show { path }) => policy_cmd::show(&home, &path, json),
         Cmd::Policy(PolicyCmd::Pull { url, sha256 }) => policy_cmd::pull(&home, &url, sha256.as_deref()),
+        Cmd::Policy(PolicyCmd::Suggest { path, days }) => suggest::run(&home, &path, days, json),
         Cmd::Ci { base, path, provider, require, profile, sarif, gitlab_codequality, junit, summary, timeout, org_policy } => {
             let code = match ci::run(
                 &home,
@@ -730,6 +784,22 @@ fn main() -> Result<()> {
         }),
         Cmd::Waiver(WaiverCmd::List { path }) => waiver::list(&home, &path, json),
         Cmd::Metrics { days } => metrics::run(&home, days, json),
+        Cmd::Campaign(CampaignCmd::Plan { name, rule, only, batch_files, provider, timeout, path }) => campaign::run_plan(
+            &home,
+            campaign::PlanArgs {
+                path: &path,
+                name: &name,
+                rules: &rule,
+                path_glob: only.as_deref(),
+                files_per_batch: batch_files,
+                provider: &provider,
+                timeout: std::time::Duration::from_secs(timeout),
+            },
+        ),
+        Cmd::Campaign(CampaignCmd::Next { name, path }) => campaign::run_next(&path, &name),
+        Cmd::Campaign(CampaignCmd::Status { name, provider, timeout, path }) => {
+            campaign::run_status(&home, &path, &name, &provider, std::time::Duration::from_secs(timeout), json)
+        }
         Cmd::Notes(c) => {
             let root_of = |p: &Path| qa_workspace::Git::new(p).toplevel().context("not a git repository");
             match c {

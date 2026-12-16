@@ -49,8 +49,8 @@ zararlı paket); (3) agent'ın kendisi (MCP sunucuları, skill'ler, talimat dosy
 | K8 | **Teşhis paketi**: `qualityagent doctor --bundle` ile secret ve kaynak kod içermeyen destek paketi | Kurumsal destek standardı | Maskeleme testli | §21.4 | P2 | ✅ `doctor --bundle` |
 | K9 | **Agent maliyeti**: gateway üzerinden token kullanımı oturuma yazılır; metriklerde agent başına token ve maliyet | Codacy Verity maliyet kontrolü | Bütçe aşımı policy ile turu durdurur | §21.2, §13 | P2 | ✅ gateway `usage`, `maxRepairTokens`, metrics `tokens` |
 | K10 | **SSO (OIDC)**: control plane yöneticileri için OIDC ID token doğrulaması, grup → rol eşlemesi | Kurumsal standart | | §15.4 | P2 | ✅ `/v1/sso`, konsol PKCE girişi |
-| K11 | **Triage hafızası / kural madenciliği**: tekrar eden waiver'lardan policy önerisi | Semgrep memories, Qodo Rules Miner | Öneri; uygulama yine insan onaylı waiver/policy ile | §12 | P3 | — |
-| K12 | **Güvenlik borcu kampanyası**: legacy bulguları gruplar halinde agent'a düzeltme görevi olarak vermek | GitHub security campaigns | Her grup aynı gate'ten geçer | §13 | P3 | — |
+| K11 | **Triage hafızası / kural madenciliği**: tekrar eden waiver'lardan policy önerisi | Semgrep memories, Qodo Rules Miner | Öneri; uygulama yine insan onaylı waiver/policy ile | §12 | P3 | ✅ `policy suggest` |
+| K12 | **Güvenlik borcu kampanyası**: legacy bulguları gruplar halinde agent'a düzeltme görevi olarak vermek | GitHub security campaigns | Her grup aynı gate'ten geçer | §13 | P3 | ✅ `campaign plan/next/status` |
 | K13 | **Cross-repo etki** | Qodo, CodeRabbit | | §6.1.4 | P3 | — |
 
 **Kapsam dışı bırakılanlar:** kendi LLM'imizle kod üretmek (AI CodeFix benzeri öneri motoru). QualityAgent düzeltmeyi

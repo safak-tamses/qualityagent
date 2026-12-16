@@ -134,3 +134,24 @@ Not biçimi (`qualityagent-attribution/v1`):
 
 Eşleşme dosya ve zaman üzerinden yapılır: aynı dosyada aynı commit'e giren insan düzenlemesi de
 o oturuma yazılır. Hook mevcut bir `post-commit` hook'u varsa onu silmez, sonuna ekler.
+
+## 5. Güvenlik borcu kampanyası (`campaign`)
+
+Gate yalnızca yeni sorunları engeller; depodaki eski bulgular kalır. Kampanya bu borcu parçalara
+böler ve agent'a sırayla düzeltme görevi olarak verir. Her parça normal bir agent oturumunda
+yapılır ve aynı gate'ten geçer: düzeltme yeni bir sorun ekleyemez.
+
+```bash
+qualityagent campaign plan weak-hash --rule 'javascript:S4790' --rule 'python:S4790' --batch-files 5
+qualityagent campaign next weak-hash      # ilk açık grubun görev metni → agent'a verin
+qualityagent campaign status weak-hash    # açık grupları yeniden analiz eder, düzelenleri kapatır
+```
+
+- `--rule` kural glob'u ya da provider kimliğidir (`osv:*`, `secrets`, `qa:no-eval`). `--only` yol
+  glob'u ile kapsamı daraltır. Policy'deki `exclusions` uygulanır.
+- Plan `.qualityagent/campaigns/<ad>.json`'a yazılır; dosya depoya commit edilebilir, böylece takım
+  ilerlemeyi görür.
+- `status` bir doğrulayıcı çalışmazsa hata verir ve hiçbir grubu kapatmaz: kanıt olmadan "düzeldi"
+  denmez.
+- `qualityagent policy suggest`, süresi yaklaşan ya da tekrar eden waiver'lar ve `reportOnly`
+  birikimi için kampanyayı önerir.

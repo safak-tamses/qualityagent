@@ -1468,6 +1468,7 @@ dependencies = [
  "axum",
  "base64",
  "clap",
+ "globset",
  "hex",
  "qa-agent-runtime",
  "qa-audit",

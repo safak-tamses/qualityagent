@@ -142,3 +142,22 @@ Paket düz JSON'dur ve şunları içerir: sürüm, işletim sistemi, `doctor` ko
 300 satırı. Kaynak kod, prompt ve bulgu mesajı içermez. Token biçimleri (`qacp_`, `sqp_`, `ghp_`,
 `xox…`, `sk-`, `AKIA…`, `token=`/`password=`/`Bearer` değerleri), URL yolları ve kullanıcının ev
 dizini maskelenir. Göndermeden önce dosyayı okuyun.
+
+## 8. Policy önerileri (`policy suggest`)
+
+```bash
+qualityagent policy suggest --days 30
+```
+
+Audit kayıtlarından ve waiver dosyasından öneri üretir; hiçbir şeyi değiştirmez. Öneriyi uygulamak
+yine code review'dan geçen bir waiver ya da policy değişikliğidir.
+
+| Tür | Sinyal | Öneri |
+|---|---|---|
+| `waiver-unused` | Etkin waiver dönem içinde hiçbir karara uymadı | Kaldır (ölü istisna) |
+| `waiver-expiring` | Kullanılan waiver 14 gün içinde bitiyor | Bulguları kampanyayla düzelt ya da onaylı yenile |
+| `waiver-recurring` | Bir waiver 5+ oturumu geçirdi ya da aynı kurala 2+ waiver var | Kod tabanı kararı: düzelt ya da `reportOnly` |
+| `report-only-ready` | 10+ turda `reportOnly` kuralları hiç engellemezdi | Zorlamaya geç |
+| `report-only-backlog` | `reportOnly` kuralı engellerdi | Zorlamadan önce kampanyayla temizle |
+| `agent-cannot-fix` | 2+ oturum bu kural açıkken PASS'e ulaşmadan bitti | Kurala özel düzeltme rehberi yaz ya da kuralı incele |
+
