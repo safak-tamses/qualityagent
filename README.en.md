@@ -7,7 +7,7 @@
 **No AI-generated change reaches your codebase without passing independent verification.**
 
 [![CI](https://github.com/safak-tamses/qualityagent/actions/workflows/ci.yml/badge.svg)](https://github.com/safak-tamses/qualityagent/actions/workflows/ci.yml)
-![Stage](https://img.shields.io/badge/stage-MVP%20(Sonar--first)-blue)
+![Stage](https://img.shields.io/badge/stage-v0.1%20pre--release-blue)
 ![Core](https://img.shields.io/badge/core-Rust%202024-orange)
 ![IDE](https://img.shields.io/badge/IDE-VS%20Code%20%7C%20IntelliJ-6f42c1)
 ![Agents](https://img.shields.io/badge/agents-Claude%20%7C%20Copilot%20%7C%20Local%20LLM-555)
@@ -18,7 +18,8 @@
 [Platform](#the-platform) ·
 [Architecture](#platform-architecture) ·
 [Agent catalog](#agent-catalog) ·
-[Working today: the MVP](#working-today-the-sonar-first-mvp) ·
+[Working today](#working-today) ·
+[Enterprise features](#enterprise-features) ·
 [Roadmap](docs/roadmap.md) ·
 [Documentation](#documentation)
 
@@ -208,22 +209,23 @@ guarantee it cannot deliver. Details: [docs/integrations.md](docs/integrations.m
 
 ---
 
-## Working today: the Sonar-first MVP
+## Working today
 
-The first vertical slice of the platform is **complete and verified with real tools**. The MVP
-runs the whole Core end to end (sessions, isolation, policy, gate, repair loop, promotion,
-audit) and uses **SonarQube for IDE** as its first validator. More validators plug into the same
-provider interface without changes to the Core.
+All ten phases of the platform plan (Phases 0–9) and the enterprise decision list (K1–K13) are
+**complete**: 272 Rust tests, with fmt, clippy `-D warnings` and tests in CI on every commit. The
+Core that began as the Sonar-first MVP now runs 17 built-in validators, the enterprise control
+plane and an evidence chain from prompt to release. Next up: **the v0.1 release and real-world
+verification** ([roadmap](docs/roadmap.md), visual version: `docs/roadmap.html`).
 
-| | Platform target | In the MVP today |
+| | Platform target | Today |
 |---|---|---|
-| Validators | 73 agents, deterministic and AI | SonarQube for IDE (through the official MCP Server) ✅ |
+| Validators | 73 agents, deterministic and AI | SonarQube for IDE, secrets, SAST, SCA + SBOM, dependency admission, agent guard, container/IaC, architecture, API compatibility, coverage, test requirement, migrations, performance, operations, threat model, hotspots; external `qualityagent-v1` / SARIF / MCP validators ✅. AI specialist agents planned |
 | Coding agents | All major agent families, ACP, MCP | Claude Code (chat + CLI), Copilot (VS Code + CLI), Cursor ⚠, ACP agents (`qualityagent acp`), MCP (`qualityagent mcp`, `protocol: mcp` validators), OpenAI-compatible clients, Managed Runtime ✅ |
 | Enforcement | Strict / Assisted / Advisory | All three ✅ |
-| Policy | Platform → enterprise → team → repo → session | Layers and locks ✅; central distribution planned |
-| User interface | IDE + web console | VS Code panel ✅, IntelliJ ✅, CLI ✅ |
-| Audit | Central, evidence export | Local SQLite ✅ |
-| Deployment | Local / hybrid / enterprise / CI | Local ✅ |
+| Policy | Platform → enterprise → team → repo → session | Layers and locks, enterprise policy (MDM / `policy pull`), control plane rollout, report-only rollout (`reportOnly`) ✅ |
+| User interface | IDE + web console | VS Code panel ✅, IntelliJ ✅, CLI ✅, web console + SSO (OIDC) ✅ |
+| Audit | Central, evidence export | Local SQLite, control plane (SQLite/PostgreSQL), evidence bundle mapped to SOC 2 / ISO 27001 / NIST SSDF, webhooks and SIEM feed, AI attribution in git notes ✅ |
+| Deployment | Local / hybrid / enterprise / CI | Local ✅, CI/CD (GitHub, GitLab, Azure, Jenkins, Bitbucket) ✅, control plane ✅; signed release and marketplaces are [owner steps](docs/owner-actions.md) |
 
 ### Supported agents
 
@@ -266,6 +268,7 @@ Cline. These tests uncovered three fail-open gaps, all of which are closed. Evid
 ```mermaid
 flowchart LR
     F0["Phase 0<br/>Contracts and<br/>validation"]:::done --> F1["Phase 1<br/>Core<br/>foundation"]:::done --> F2["Phase 2<br/>Sonar-first<br/>MVP"]:::done --> F3["Phase 3<br/>Agent and IDE<br/>adapters"]:::done --> F4["Phase 4<br/>Quality<br/>agents"]:::done --> F5["Phase 5<br/>Security &<br/>enterprise"]:::done --> F6["Phase 6<br/>Test, architecture,<br/>operations"]:::done --> F7["Phase 7<br/>Enterprise<br/>control plane"]:::done --> F8["Phase 8<br/>Agent SDK and<br/>ecosystem"]:::done --> F9["Phase 9<br/>Lifecycle<br/>governance"]:::done
+    F9 --> F10["Phase 10<br/>Enterprise scale<br/>K1–K13"]:::done --> F11["Phase 11<br/>v0.1 release and<br/>field verification"]:::active --> F12["Phase 12<br/>Catalog expansion<br/>AI specialists"]:::todo --> F13["Phase 13<br/>Enterprise<br/>operations"]:::todo
 
     classDef done fill:#2da44e,color:#fff,stroke:#2da44e
     classDef active fill:#bf8700,color:#fff,stroke:#bf8700
@@ -282,8 +285,34 @@ flowchart LR
 | 7 | Enterprise control plane: multi-tenant server (SQLite/PostgreSQL), web console, policy rollout, private agent registry, trend dashboard | ✅ Done |
 | 8 | Extensible platform: Provider SDK v1, Agent SDK (Python/TypeScript), signed plugins, registry, conformance suite, permission sandbox | ✅ Done |
 | 9 | From prompt to production: PR/merge gate and CI/CD adapters ([ci.md](docs/ci.md)), artifact provenance, release readiness, production telemetry feedback ([lifecycle.md](docs/lifecycle.md)) | ✅ Done |
+| 10 | Enterprise scale: 13 decisions from the market comparison ([enterprise-gap-analysis.md](docs/enterprise-gap-analysis.md)) | ✅ Done |
+| 11 | v0.1 release: signed packages, marketplaces, verification with Cursor, ACP, Copilot CLI, Windows and a real PR ([owner-actions.md](docs/owner-actions.md)) | 🟡 Current |
+| 12 | Catalog expansion: AI specialist agents (code review, root cause, test design), mutation and flaky tests, accessibility, data privacy | ⏳ Planned |
+| 13 | Enterprise operations: SCIM, high availability, licensing and usage metering, server-side analysis provider | ⏳ Planned |
 
 Details, near-term priorities and product tiers: [docs/roadmap.md](docs/roadmap.md).
+Visual roadmap: [docs/roadmap.html](docs/roadmap.html) (`python3 -m http.server 3001 --directory docs`).
+
+## Enterprise features
+
+We compared similar products (Sonar, Snyk, Codacy, Qodo, Semgrep, Checkmarx, GitHub, CodeRabbit,
+Endor Labs, Veracode, Apiiro, Git AI) and implemented the resulting decision list:
+
+| # | Feature | Command / setting |
+|---|---|---|
+| K1 | Dependency admission: allow/deny lists, typosquats, packages missing from the registry or too new, malicious packages (OSV `MAL-`) | `dependencies` |
+| K2 | Agent guard: invisible Unicode, agent configuration files, unapproved MCP servers and model endpoints | `agent-guard` |
+| K3 | Guidance before the prompt: the effective policy and the rules that block most often in this repo are added to the first prompt | `promptGuidance` |
+| K4 | Gradual enforcement: a rule reports first, then blocks | `reportOnly` |
+| K5 | AI attribution: which agent wrote which commit, with the gate decision, in git notes | `qualityagent notes` |
+| K6 | Notifications (webhook, Slack, file; HMAC-signed) and an audit feed for SIEM | `notifications`, `/v1/audit?since=` |
+| K7 | CWE and OWASP tags on findings; SOC 2, ISO 27001, NIST SSDF and EU AI Act mapping in the evidence bundle | `qualityagent evidence` |
+| K8 | Support bundle without secrets or source code | `qualityagent doctor --bundle` |
+| K9 | Token usage for gateway turns and a repair budget | `maxRepairTokens`, `qualityagent metrics` |
+| K10 | SSO for the control plane (OIDC; Okta, Entra ID, Google) | `/v1/sso` |
+| K11 | Policy suggestions from audit records | `qualityagent policy suggest` |
+| K12 | Campaigns that have the agent fix legacy findings batch by batch | `qualityagent campaign` |
+| K13 | Impact of a library change on consumer repositories (advisory) | `qualityagent impact --consumer` |
 
 ## Documentation
 
@@ -293,6 +322,9 @@ Detailed documentation is currently in Turkish; English versions will follow.
 |---|---|
 | [Platform plan](qualityagent-ultimate-platform-plan.md) | Product vision and end-to-end system plan |
 | [Roadmap](docs/roadmap.md) | Current phase, next steps, platform phases, product tiers |
+| [Visual roadmap](docs/roadmap.html) | Where we are, what comes next and agent catalog coverage on one page |
+| [Enterprise comparison](docs/enterprise-gap-analysis.md) | Market research, the K1–K13 decision list, sources |
+| [Owner actions](docs/owner-actions.md) | Work that needs an account, a certificate or a decision |
 | [Architecture](docs/architecture.md) | System context, components, crates, data flow, deployment |
 | [Quality loop](docs/quality-loop.md) | Validation pipeline, gate decision, baseline, repair loop, state machine |
 | [Integrations](docs/integrations.md) | Per-agent flows, isolation, enforcement modes |
@@ -303,6 +335,9 @@ Detailed documentation is currently in Turkish; English versions will follow.
 | [Operations](docs/operations.md) | Recovery, upgrades, retention, metrics |
 | [Development](docs/development.md) | Building, testing, adding validators and agents |
 | [Integration contracts](docs/integration-contracts.md) | `/v1` API, hook, gateway and provider contracts |
+| [Control plane](docs/control-plane.md) | Multi-tenant server, web console, SSO, policy rollout, audit feed |
+| [Lifecycle](docs/lifecycle.md) | Provenance, release readiness, production feedback, AI attribution, campaigns |
+| [Plugins](docs/plugins.md) and [Agent SDK](docs/agent-sdk.md) | Signed validator plugins, registry, sandbox; Python/TypeScript SDK |
 | [MVP technical design](qualityagent-sonar-first-mvp-tasarimi.md) | Sonar-first MVP design (v1.2) |
 | [ADRs](docs/adr/) | Architecture decision records |
 | [Phase 0 results](docs/phase0-results.md) | Evidence from validation with real tools |
@@ -312,9 +347,9 @@ Detailed documentation is currently in Turkish; English versions will follow.
 ```text
 core/crates/       Platform Core: domain, policy, session, workspace, findings, provider SPI,
                    gate, remediation, audit, ipc, orchestrator, agent runtime
-core/apps/         qualityagent daemon + CLI
-adapters/          Coding agent adapters: hooks (Claude, Copilot), LLM Gateway
-providers/         Validators: sonar-ide-bridge (MVP); more plug into the same SPI
+core/apps/         qualityagent daemon + CLI, qualityagent-control-plane
+adapters/          Coding agent adapters: hooks (Claude, Copilot, Cursor), LLM Gateway, CI templates
+providers/         Validators: sonar-ide-bridge, secrets, sast, sca, dependencies, agent-guard, iac, …
 extensions/        VS Code (TypeScript) and IntelliJ (Kotlin) extensions
 schemas/           JSON Schema contracts generated from the Rust types
 agents/manifests/  Agent manifests

@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QualityAgent — Yol haritası</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #1c2128; --muted: #5b6470; --line: #e1e4e8;
+    --done: #1a7f37; --done-bg: #dafbe1; --now: #9a6700; --now-bg: #fff8c5;
+    --todo: #57606a; --todo-bg: #eef1f4; --idea: #6639ba; --idea-bg: #f3eefe;
+    --part: #bc4c00; --part-bg: #fff1e5; --accent: #0969da;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --card: #161b22; --ink: #e6edf3; --muted: #8d96a0; --line: #30363d;
+      --done: #3fb950; --done-bg: #12261e; --now: #d29922; --now-bg: #272115;
+      --todo: #8d96a0; --todo-bg: #1f242c; --idea: #a371f7; --idea-bg: #1f1830;
+      --part: #f0883e; --part-bg: #2a1c10; --accent: #4493f8;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--ink); }
+  main { max-width: 1180px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 40px 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .stat b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .bar { height: 6px; background: var(--todo-bg); border-radius: 3px; margin-top: 8px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--done); }
+
+  /* faz şeridi */
+  .track { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; position: relative; }
+  .ph { border-radius: 8px; padding: 10px 10px; min-height: 92px; font-size: 13px; overflow-wrap: anywhere; border: 1px solid transparent; }
+  .ph .n { font-weight: 700; font-size: 13px; }
+  .ph.done { background: var(--done-bg); color: var(--ink); border-color: color-mix(in srgb, var(--done) 35%, transparent); }
+  .ph.now { background: var(--now-bg); border: 2px solid var(--now); }
+  .ph.todo { background: var(--todo-bg); color: var(--muted); }
+  .ph .tag { display: block; margin-top: 6px; font-size: 11px; font-weight: 600; }
+  .ph.done .tag { color: var(--done); } .ph.now .tag { color: var(--now); } .ph.todo .tag { color: var(--todo); }
+  .here { text-align: center; font-weight: 700; color: var(--now); font-size: 12px; }
+  @media (max-width: 900px) { .track { grid-template-columns: repeat(4, 1fr); } }
+
+  /* kanban */
+  .cols { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  @media (max-width: 900px) { .cols { grid-template-columns: 1fr 1fr; } }
+  .col h3 { margin: 0 0 4px; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+  .col p.hint { margin: 0 0 10px; color: var(--muted); font-size: 12.5px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .item { border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 6px; padding: 8px 10px;
+          margin-bottom: 8px; background: var(--card); font-size: 13.5px; }
+  .item small { display: block; color: var(--muted); margin-top: 2px; }
+  .who { float: right; font-size: 11px; padding: 1px 6px; border-radius: 9px; background: var(--todo-bg); color: var(--muted); }
+  .who.dev { background: var(--idea-bg); color: var(--idea); }
+
+  /* K listesi */
+  .kgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .k { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--card); }
+  .k .id { font-weight: 700; color: var(--done); margin-right: 6px; }
+  .k code { font-size: 12px; background: var(--todo-bg); padding: 1px 5px; border-radius: 4px; }
+  .k .pr { float: right; font-size: 11px; color: var(--muted); }
+
+  /* katalog */
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+  .legend span { display: inline-flex; gap: 6px; align-items: center; }
+  .area { margin-bottom: 14px; }
+  .area h4 { margin: 0 0 6px; font-size: 14px; display: flex; justify-content: space-between; }
+  .area h4 em { font-style: normal; color: var(--muted); font-weight: 400; font-size: 12.5px; }
+  .cells { display: flex; flex-wrap: wrap; gap: 5px; }
+  .cell { font-size: 12px; padding: 4px 8px; border-radius: 5px; cursor: default; }
+  .cell.d { background: var(--done-bg); color: var(--done); }
+  .cell.p { background: var(--part-bg); color: var(--part); }
+  .cell.t { background: var(--todo-bg); color: var(--todo); }
+  .sq { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: 12.5px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>QualityAgent yol haritası</h1>
+  <p class="sub">Durum: 16 Aralık 2026 · sürüm 0.1, yayın öncesi · kaynak: <a href="roadmap.md">roadmap.md</a>, <a href="owner-actions.md">owner-actions.md</a>, <a href="enterprise-gap-analysis.md">enterprise-gap-analysis.md</a></p>
+
+  <div class="stats" id="stats"></div>
+
+  <h2>Fazlar: neredeyiz</h2>
+  <div class="card">
+    <div class="track" id="track"></div>
+  </div>
+
+  <h2>Yapılanlar, şimdi, sırada, yapılabilecekler</h2>
+  <div class="cols" id="cols"></div>
+
+  <h2>Kurumsal ölçek karar listesi (Faz 10)</h2>
+  <div class="kgrid" id="kgrid"></div>
+
+  <h2>Agent kataloğu kapsamı (plan §6, 73 agent)</h2>
+  <div class="card">
+    <div class="legend">
+      <span><i class="sq" style="background:var(--done)"></i>Var: ayrı doğrulayıcı ya da komut</span>
+      <span><i class="sq" style="background:var(--part)"></i>Kısmi: mevcut bir motorun kurallarıyla kapsanıyor</span>
+      <span><i class="sq" style="background:var(--todo)"></i>Yok</span>
+    </div>
+    <div id="catalog"></div>
+  </div>
+
+  <h2>Açık riskler ve sınırlar</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>Konu</th><th>Durum</th><th>Azaltma / sonraki adım</th></tr></thead>
+      <tbody id="risks"></tbody>
+    </table>
+  </div>
+
+  <footer>Bu sayfa depodaki belgelerden elle derlenmiştir; tek kaynak <code>docs/roadmap.md</code>'dir.
+    Yerelde açmak için: <code>python3 -m http.server 3001 --directory docs</code> → <code>http://localhost:3001/roadmap.html</code></footer>
+</main>
+
+<script>
+const phases = [
+  ["0", "Sözleşmeler ve doğrulama", "done"],
+  ["1", "Core Foundation", "done"],
+  ["2", "Sonar-first MVP", "done"],
+  ["3", "Agent ve IDE adapter'ları", "done"],
+  ["4", "Quality Agents", "done"],
+  ["5", "Security & Enterprise", "done"],
+  ["6", "Test, mimari, operasyon", "done"],
+  ["7", "Enterprise Control Plane", "done"],
+  ["8", "Agent SDK ve ekosistem", "done"],
+  ["9", "Lifecycle governance", "done"],
+  ["10", "Kurumsal ölçek K1–K13", "done"],
+  ["11", "v0.1 sürümü ve saha doğrulaması", "now"],
+  ["12", "Katalog genişletme, AI uzmanlar", "todo"],
+  ["13", "Kurumsal operasyon", "todo"],
+];
+
+const columns = [
+  { title: "Tamamlandı", color: "var(--done)", hint: "Faz 0–10, main'de, CI yeşil", items: [
+    ["Core ve kalite döngüsü", "Oturum, izolasyon, fail-closed gate, repair loop, promotion, audit"],
+    ["Agent entegrasyonları", "Claude Code, Copilot (VS Code + CLI), ACP, MCP, LLM Gateway, Managed Runtime; Cursor ⚠"],
+    ["17 yerleşik doğrulayıcı", "Sonar, secrets, SAST, SCA/SBOM, IaC, mimari, API, coverage, test, migration…"],
+    ["Control plane", "Çok kiracılı, web console, rollout, PostgreSQL, SSO"],
+    ["Ekosistem", "Provider SDK, Agent SDK (Python/TS), imzalı plugin'ler, sandbox"],
+    ["Yaşam döngüsü", "6 CI sistemi, SLSA provenance, release readiness, production geri beslemesi"],
+    ["Kurumsal ölçek", "K1–K13: bağımlılık kabulü, agent koruması, SIEM, uyum eşlemesi, kampanyalar…"],
+  ]},
+  { title: "Şimdi: Faz 11", color: "var(--now)", hint: "v0.1 sürümü; çoğu hesap ya da karar istiyor", items: [
+    ["Sürüm etiketi v0.1.0", "release.yml hazır; etiketi siz atarsınız", "Sahip"],
+    ["macOS imzalama, notarization", "Apple Developer hesabı", "Sahip"],
+    ["VS Code ve JetBrains Marketplace", "Yayıncı hesapları, token'lar", "Sahip"],
+    ["Gerçek ortam doğrulamaları", "Cursor, ACP editörü, Copilot CLI, Windows eklentisi, IntelliJ paneli, gerçek PR", "Sahip"],
+    ["Control plane kurulumu + SSO kaydı", "Sunucu, TLS, IdP'de SPA uygulaması", "Sahip"],
+    ["SSO tablosunun PostgreSQL testi", "Yalnızca SQLite'ta test edildi", "Geliştirme"],
+    ["Windows CI matrisi (K1–K13)", "gh workflow run ci --ref main", "Geliştirme"],
+  ]},
+  { title: "Sırada: kararlar", color: "var(--todo)", hint: "Sürümden önce ya da hemen sonra", items: [
+    ["Lisans kararı", "Kapalı kaynak, BSL ya da açık çekirdek + ticari", "Sahip"],
+    ["serde_yaml yerine bakımlı kütüphane", "serde_yaml_ng ya da serde-saphyr", "Sahip"],
+    ["Plugin ve kanıt anahtarlarının saklanması", "HSM, KMS ya da CI secret", "Sahip"],
+    ["Bildirim ve SIEM hedefleri", "Slack, webhook, Splunk / Elastic / Sentinel", "Sahip"],
+    ["Production hata kaynağı", "Sentry → telemetry import", "Sahip"],
+  ]},
+  { title: "Yapılabilecekler: Faz 12–13", color: "var(--idea)", hint: "Öneri; plan §6 ve §24'ten", items: [
+    ["AI uzman agent'lar", "Code review, kök neden, test tasarımı; danışma düzeyinde, karar yine gate'te", "Geliştirme"],
+    ["Mutation ve flaky test", "Testlerin yakalama gücü, kararsız test tespiti", "Geliştirme"],
+    ["Erişilebilirlik ve veri gizliliği", "axe ile a11y, PII / loglama kontrolleri", "Geliştirme"],
+    ["Kubernetes ve bulut posture", "Manifest RBAC, network policy, bulut konfigürasyonu", "Geliştirme"],
+    ["Sunucu tarafı Sonar provider'ı", "SonarQube Server/Cloud; yerel analizin dar kaldığı sınıflar", "Geliştirme"],
+    ["SCIM, yüksek erişilebilirlik", "Kullanıcı/takım eşitleme, control plane HA", "Geliştirme"],
+    ["Lisans ve kullanım ölçümü", "Ürün paketleri: Developer / Team / Enterprise", "Geliştirme"],
+  ]},
+];
+
+const decisions = [
+  ["K1", "Bağımlılık kabulü", "Typosquat, registry'de olmayan ya da çok yeni paket, zararlı paket (OSV MAL-)", "dependencies", "P1"],
+  ["K2", "Agent koruması", "Görünmez Unicode, agent ayar dosyaları, izinsiz MCP ve model adresi", "agent-guard", "P1"],
+  ["K3", "Prompt öncesi rehberlik", "Etkin policy ve en sık engelleyen kurallar ilk prompt'a eklenir", "promptGuidance", "P1"],
+  ["K4", "Kademeli zorlama", "Kural önce raporlar, sonra engeller", "reportOnly", "P1"],
+  ["K5", "AI atfı", "Hangi commit'i hangi agent yazdı, gate kararıyla git notes'ta", "qualityagent notes", "P1"],
+  ["K6", "Bildirim ve SIEM", "Webhook, Slack, dosya; HMAC imzalı; audit akışı", "/v1/audit?since=", "P2"],
+  ["K7", "Uyum eşlemesi", "CWE, OWASP; SOC 2, ISO 27001, NIST SSDF, EU AI Act", "qualityagent evidence", "P2"],
+  ["K8", "Destek paketi", "Secret ve kaynak kod içermez", "doctor --bundle", "P2"],
+  ["K9", "Token bütçesi", "Gateway turlarında kullanım, düzeltme bütçesi", "maxRepairTokens", "P2"],
+  ["K10", "SSO (OIDC)", "Okta, Entra ID, Google; konsolda PKCE girişi", "/v1/sso", "P2"],
+  ["K11", "Policy önerileri", "Kullanılmayan, süresi dolan, tekrar eden waiver'lar", "policy suggest", "P3"],
+  ["K12", "Güvenlik borcu kampanyası", "Eski bulgular gruplar halinde agent'a", "campaign", "P3"],
+  ["K13", "Depolar arası etki", "Kütüphane değişikliği → tüketici depolar (tavsiye)", "impact --consumer", "P3"],
+];
+
+// d: var, p: kısmi, t: yok
+const catalog = [
+  ["Governance, requirements & risk", [
+    ["Project Profiler", "p"], ["Policy & Standards", "d"], ["Requirements & Acceptance", "t"], ["Change Impact", "d"],
+    ["Threat Modeling", "d"], ["Architecture Review", "p"], ["Compliance & Evidence", "d"], ["Data Privacy", "t"]]],
+  ["Code quality & architecture", [
+    ["Static Code Quality (Sonar)", "d"], ["Language Lint", "d"], ["Formatting", "d"], ["Complexity & Duplication", "p"],
+    ["Architecture Conformance", "d"], ["API Compatibility", "d"], ["Code Review", "t"], ["Error Handling", "p"], ["Concurrency & Resource", "p"]]],
+  ["Application security & DevSecOps", [
+    ["SAST", "d"], ["SCA", "d"], ["Secret Detection", "d"], ["DAST", "d"], ["API Security", "p"], ["IAST", "t"],
+    ["Container", "d"], ["IaC", "d"], ["Kubernetes", "p"], ["Cloud Posture", "t"], ["Cryptography", "p"], ["Fuzz Testing", "t"],
+    ["Authorization", "t"], ["Vulnerability Triage", "p"], ["SBOM & License", "d"]]],
+  ["Test engineering", [
+    ["Build & Compile", "d"], ["Unit Test", "d"], ["Integration Test", "d"], ["Contract Testing", "d"], ["API Functional", "d"],
+    ["E2E/UI", "d"], ["Regression Selection", "d"], ["Coverage", "d"], ["Mutation Testing", "t"], ["Flaky Test", "t"],
+    ["Test Data", "t"], ["Performance", "d"], ["Resilience & Chaos", "t"], ["Accessibility", "t"], ["Cross-browser & Device", "t"], ["Localization", "t"]]],
+  ["Database & data", [
+    ["Database Migration", "d"], ["SQL & Query Performance", "t"], ["Data Contract & Schema", "p"], ["Data Quality", "t"]]],
+  ["Build, release & supply chain", [
+    ["Build Reproducibility", "t"], ["Artifact Integrity", "d"], ["Dependency Policy", "d"], ["Release Readiness", "d"],
+    ["Environment Drift", "t"], ["Deployment Safety", "t"], ["Changelog & Versioning", "t"]]],
+  ["Documentation & DX", [
+    ["Documentation Consistency", "t"], ["API Documentation", "t"], ["ADR", "t"], ["Onboarding & DX", "p"]]],
+  ["Operations & reliability", [
+    ["Observability", "p"], ["SLO & Reliability", "d"], ["Logging & Audit", "p"], ["Runbook Readiness", "d"], ["Cost & Resource", "t"]]],
+  ["Teknolojiye özel", [
+    ["Mobile", "t"], ["Frontend", "t"], ["Backend Service", "t"], ["AI/ML Model Quality", "t"], ["LLM App Security", "p"]]],
+];
+
+const risks = [
+  ["Cursor ve ACP gerçek ortamda doğrulanmadı", "⚠ Adapter ve testler hazır", "Sahip adımı #12, #13"],
+  ["SSO gerçek IdP ve PostgreSQL ile denenmedi", "⚠ Sahte IdP ve SQLite ile test edildi", "IdP kaydı (#21); PostgreSQL senaryo testi"],
+  ["Depolar arası etki yalnızca tavsiye", "Bilinçli tasarım", "Gate kararına girmez; tüketici deposu ayrıca gate'ten geçer"],
+  ["Hook tabanlı agent'lar token kullanımı bildirmiyor", "Sınır", "Token bütçesi yalnızca gateway üzerinden geçen turlarda"],
+  ["Yerel IDE analizi sunucu analizinden dar", "Azaltıldı", "connected mode, minimumAssurance; Faz 13'te sunucu provider'ı"],
+  ["VS Code agent hooks Preview", "İzleniyor", "doctor kontrolleri, sürüm uyumluluk matrisi"],
+  ["serde_yaml bakımsız", "Karar bekliyor", "serde_yaml_ng ya da serde-saphyr (#10)"],
+];
+
+const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
+const esc = s => s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+
+// istatistikler
+const all = catalog.flatMap(a => a[1]);
+const nd = all.filter(x => x[1] === "d").length, np = all.filter(x => x[1] === "p").length;
+const done = phases.filter(p => p[2] === "done").length;
+[
+  [`${done} / ${phases.length}`, "faz tamamlandı", done / phases.length],
+  ["13 / 13", "kurumsal karar (K1–K13)", 1],
+  ["272", "Rust testi, CI yeşil", null],
+  ["17", "yerleşik doğrulayıcı", null],
+  [`${nd} + ${np}`, `katalog: var + kısmi (${all.length} agent)`, (nd + np / 2) / all.length],
+].forEach(([v, l, f]) => {
+  const c = el("div", "card stat", `<b>${v}</b><span>${l}</span>`);
+  if (f != null) c.append(el("div", "bar", `<i style="width:${Math.round(f * 100)}%"></i>`));
+  document.getElementById("stats").append(c);
+});
+
+// faz şeridi
+const track = document.getElementById("track");
+phases.forEach(([n, name, st]) => {
+  const tag = st === "done" ? "✓ Tamamlandı" : st === "now" ? "● Şu an" : "Planlı";
+  const wrap = el("div");
+  wrap.append(el("div", `ph ${st}`, `<div class="n">Faz ${n}</div>${esc(name)}<div class="tag">${tag}</div>`));
+  if (st === "now") wrap.append(el("div", "here", "▲ buradayız"));
+  track.append(wrap);
+});
+
+// kolonlar
+const cols = document.getElementById("cols");
+columns.forEach(c => {
+  const col = el("div", "col");
+  col.append(el("h3", null, `<i class="dot" style="background:${c.color}"></i>${c.title}`));
+  col.append(el("p", "hint", c.hint));
+  c.items.forEach(([t, d, who]) => {
+    const it = el("div", "item");
+    it.style.setProperty("--c", c.color);
+    it.innerHTML = (who ? `<span class="who ${who === "Geliştirme" ? "dev" : ""}">${who}</span>` : "") + `${esc(t)}<small>${esc(d)}</small>`;
+    col.append(it);
+  });
+  cols.append(col);
+});
+
+// K listesi
+const kg = document.getElementById("kgrid");
+decisions.forEach(([id, t, d, cmd, pr]) => {
+  kg.append(el("div", "k", `<span class="pr">${pr} · ✅</span><span class="id">${id}</span><b>${esc(t)}</b><div style="color:var(--muted);font-size:13px;margin:4px 0">${esc(d)}</div><code>${esc(cmd)}</code>`));
+});
+
+// katalog
+const cat = document.getElementById("catalog");
+catalog.forEach(([area, items]) => {
+  const a = el("div", "area");
+  const d = items.filter(x => x[1] === "d").length, p = items.filter(x => x[1] === "p").length;
+  a.append(el("h4", null, `${esc(area)}<em>${d} var · ${p} kısmi · ${items.length - d - p} yok</em>`));
+  const cells = el("div", "cells");
+  items.forEach(([n, s]) => {
+    const c = el("span", `cell ${s}`, esc(n));
+    c.title = { d: "Var", p: "Kısmi", t: "Yok" }[s];
+    cells.append(c);
+  });
+  a.append(cells);
+  cat.append(a);
+});
+
+// riskler
+const rb = document.getElementById("risks");
+risks.forEach(r => rb.append(el("tr", null, r.map(x => `<td>${esc(x)}</td>`).join(""))));
+</script>
+</body>
+</html>
