@@ -86,6 +86,21 @@ tam test seti yine çalışmalıdır.
 `qualityagent impact [--base origin/main] [--tests-only] [--json]` aynı hesabı gösterir: değişen
 dosyalar, mesafeleriyle etkilenen dosyalar ve seçilen testler.
 
+**Depolar arası etki.** Kütüphane deposundaki değişikliğin, paketi kullanan diğer depolardaki etkisi:
+
+```bash
+qualityagent impact --base origin/main --consumer ../checkout-web --consumer ../billing-api
+```
+
+Paket kimliği manifestlerden okunur (`package.json` `name`, `pyproject.toml` proje adı, `go.mod`
+`module`, `Cargo.toml` paket adı). Değişen dosyalar modül yollarına çevrilir (`src/card.ts` →
+`@acme/pay/card`, `acme_pay/card.py` → `acme_pay.card`, `card/card.go` → `<module>/card`,
+`src/card.rs` → `acme_pay::card`). Tüketici depolarda değişen modülü import eden dosyalar
+**direct**, yalnızca paketin başka bir modülünü import edenler **package** olarak listelenir.
+Eşleme import yollarına dayanır; yeniden dışa aktarma ve dinamik import görülmez. Sonuç tavsiye
+niteliğindedir ve gate kararına girmez; tüketici depoların testlerini hangi sırayla çalıştıracağınızı
+seçmek için kullanın.
+
 ## 2. Harici doğrulayıcı sözleşmesi (`qualityagent-v1`)
 
 İmzalı, sandbox'ta çalışan ve registry'den kurulan dağıtılabilir doğrulayıcılar için bkz.

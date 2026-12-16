@@ -10,6 +10,8 @@
 //! Çözülemeyen import (paket, dinamik yol) grafiğe girmez: etki analizi bir alt sınırdır. Bu yüzden
 //! regresyon seçimi yalnızca hızlandırma içindir; CI'da tam test seti çalıştırılmalıdır.
 
+pub mod consumers;
+
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use regex::Regex;
 use serde::Serialize;

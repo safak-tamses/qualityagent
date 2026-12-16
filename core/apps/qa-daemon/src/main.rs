@@ -186,6 +186,10 @@ enum Cmd {
         /// Yalnızca test dosyalarını satır satır yazar (test aracına argüman olarak vermek için).
         #[arg(long)]
         tests_only: bool,
+        /// Bu deponun paketini kullanan başka bir deponun yerel kopyası (birden fazla verilebilir):
+        /// değişen modülleri import eden dosyalar listelenir.
+        #[arg(long)]
+        consumer: Vec<PathBuf>,
     },
     /// Artifact kanıtı: SLSA provenance + kalite gate kararı (in-toto, DSSE, Ed25519).
     #[command(subcommand)]
@@ -1022,7 +1026,10 @@ fn main() -> Result<()> {
         Cmd::Plugin(PluginCmd::Test { dir }) => plugin_cmd::test(&dir, json),
         Cmd::Cp(CpCmd::Push { url, repo, days }) => cp::push(&home, &url, repo.as_deref(), days),
         Cmd::Cp(CpCmd::PullPolicy { url, path }) => cp::pull_policy(&home, &url, &path),
-        Cmd::Impact { path, base, tests_only } => impact(&path, &base, tests_only, json),
+        Cmd::Impact { path, base, tests_only, consumer } if !consumer.is_empty() && !tests_only => {
+            cross_repo_impact(&path, &base, &consumer, json)
+        }
+        Cmd::Impact { path, base, tests_only, .. } => impact(&path, &base, tests_only, json),
         Cmd::Evidence(EvidenceCmd::Export { days, repo, out }) => evidence::export(&home, repo.as_deref(), days, out.as_deref()),
         Cmd::Evidence(EvidenceCmd::Verify { file }) => evidence::verify(&file),
         Cmd::Evidence(EvidenceCmd::Prune { days }) => {
@@ -1078,14 +1085,46 @@ fn main() -> Result<()> {
     }
 }
 
-/// `qualityagent impact`: `base` ile çalışma ağacı arasındaki değişikliğin etkisi.
-fn impact(path: &Path, base: &str, tests_only: bool, json: bool) -> Result<()> {
-    let root = qa_workspace::Git::new(path).toplevel()?;
-    let git = qa_workspace::Git::new(&root);
+fn changed_since(root: &Path, base: &str) -> Result<Vec<String>> {
+    let git = qa_workspace::Git::new(root);
     let mut changed: std::collections::BTreeSet<String> =
         git.run(&["diff", "--name-only", "--no-renames", base, "--"])?.lines().map(str::to_owned).collect();
     changed.extend(git.run(&["ls-files", "--others", "--exclude-standard"])?.lines().map(str::to_owned));
-    let changed: Vec<String> = changed.into_iter().collect();
+    Ok(changed.into_iter().collect())
+}
+
+/// `qualityagent impact --consumer`: değişikliğin bu paketi kullanan diğer depolardaki etkisi.
+fn cross_repo_impact(path: &Path, base: &str, consumers: &[PathBuf], json: bool) -> Result<()> {
+    let root = qa_workspace::Git::new(path).toplevel()?;
+    let changed = changed_since(&root, base)?;
+    let pkgs = qa_impact::consumers::packages(&root, &changed);
+    anyhow::ensure!(!pkgs.is_empty(), "no package manifest (package.json, pyproject.toml, go.mod, Cargo.toml) at {}", root.display());
+    let mut out = vec![];
+    for c in consumers {
+        let croot = qa_workspace::Git::new(c).toplevel().with_context(|| format!("{} is not a git repository", c.display()))?;
+        out.push(qa_impact::consumers::consumer_impact(&pkgs, &croot));
+    }
+    if json {
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({"packages": pkgs, "consumers": out}))?);
+        return Ok(());
+    }
+    for p in &pkgs {
+        println!("{} {}: {} changed module(s)", p.ecosystem, p.import_name, p.changed_modules.len());
+    }
+    for c in &out {
+        let direct = c.uses.iter().filter(|u| u.direct).count();
+        println!("{}: {} file(s) import a changed module, {} import the package", c.repo, direct, c.uses.len() - direct);
+        for u in &c.uses {
+            println!("  {} {}:{}  {}", if u.direct { "direct " } else { "package" }, u.file, u.line, u.import);
+        }
+    }
+    Ok(())
+}
+
+/// `qualityagent impact`: `base` ile çalışma ağacı arasındaki değişikliğin etkisi.
+fn impact(path: &Path, base: &str, tests_only: bool, json: bool) -> Result<()> {
+    let root = qa_workspace::Git::new(path).toplevel()?;
+    let changed = changed_since(&root, base)?;
     let i = qa_impact::graph_of(&root).impact(&changed, &qa_impact::test_set(&[]));
     if json {
         println!("{}", serde_json::to_string_pretty(&i)?);
